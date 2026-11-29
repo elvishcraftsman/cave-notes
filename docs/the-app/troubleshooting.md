@@ -35,6 +35,20 @@ What to look for:
 | `window … UNRESPONSIVE` | the window's page stopped handling events |
 | `received SIGTERM: quitting, keeping the N open window(s)` | a kill from a terminal; windows come back at next start |
 
+## When Cave Notes does not start properly
+
+If the window does not come up, or breaks, a dialog offers to reload it, to restart in **safe mode**, to **go back to the version before the last update**, or to show the log. If the program does not start at all, the AppImage's start script says so in the terminal (or in a dialog) and offers the earlier version. All of this is described in [Updating the app](updates.md#when-the-new-version-does-not-start).
+
+**Safe mode** starts the app with the things that can stop it from working turned off:
+
+- the custom CSS files ([Developer mode and themes](developer-mode.md)) are not applied;
+- no automation runs (rules, their timers and plugins' rules stay as they are, and run again after a normal start);
+- a message at the start says that it is in safe mode.
+
+Your notes, settings and workspaces are used as usual. Start it with `Cave_Notes-….AppImage --safe-mode`, or from the dialog above. Restart Cave Notes normally to leave it.
+
+If the log shows a problem you cannot fix, **Help → Copy Diagnostic Report** and the log are what to send with a bug report; the AppImage that failed is kept as `Cave_Notes-failed-<version>.AppImage` when you went back to an earlier version, in case it is asked for.
+
 ## A page edited elsewhere does not update
 
 An open page follows its file: a change made by another program, device or sync tool is merged in within a moment, without losing what you are typing. As a safety net for file events that never arrive (some sync tools and network folders), the open page is also compared with its file whenever the window gets the focus back and every few seconds. Views, embedded text (`![[page]]`) and query links (`[[?query]]`) refresh when any page changes. If a page still looks stale, tell me what changed it and how; the log (see above) records each external change it noticed.

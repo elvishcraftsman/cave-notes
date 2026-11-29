@@ -30,6 +30,7 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 |---|---|
 | `F6` | Move the keyboard between the page tree and the editor |
 | `F9 / Shift+F9` | Show or hide the page sidebar / the outline sidebar |
+| `F12` or `Ctrl+Shift+I` | Show or hide the developer tools (only when developer mode is on in Preferences → Developer) |
 | `Ctrl+Shift+F` | Search all pages |
 | `F2` | Rename the open page (in the tree: the selected one) |
 

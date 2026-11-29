@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { compareVersions, findUpdate, installUpdate, looksLikeAppImage, parseVersion, pickAsset, sourceRequest, UpdateError, variantOf } from '../src/main/updater';
+import { compareVersions, findUpdate, installUpdate, keepPrevious, listPrevious, looksLikeAppImage, parseVersion, pickAsset, previousName, sourceRequest, UpdateError, variantOf } from '../src/main/updater';
 import { UpdateManager, CHECK_EVERY_MS, RETRY_AFTER_MS } from '../src/main/update-manager';
 
 const asset = (name: string, extra: object = {}) => ({ name, browser_download_url: `https://example.org/dl/${name}`, size: 123, ...extra });
@@ -108,10 +108,11 @@ describe('putting the new file in place', () => {
     const fresh = fakeAppImage('new');
     const backup = path.join(dir, 'backup');
     const seen: number[] = [];
-    await installUpdate({ offer: { version: '0.2.0', url: 'https://example.org/x', name: 'x', sha256: crypto.createHash('sha256').update(fresh).digest('hex') }, target, fetch: stream(fresh), backupDir: backup, onProgress: (d) => seen.push(d) });
+    await installUpdate({ offer: { version: '0.2.0', url: 'https://example.org/x', name: 'x', sha256: crypto.createHash('sha256').update(fresh).digest('hex') }, target, fetch: stream(fresh), backupDir: backup, currentVersion: '0.1.0', onProgress: (d) => seen.push(d) });
     expect(fs.readFileSync(target).equals(fresh)).toBe(true);
     expect(fs.statSync(target).mode & 0o111).not.toBe(0);
-    expect(fs.readFileSync(path.join(backup, path.basename(target))).equals(old)).toBe(true);
+    expect(fs.readFileSync(path.join(backup, 'Cave_Notes-previous-0.1.0.AppImage')).equals(old)).toBe(true);
+    expect(fs.statSync(path.join(backup, 'Cave_Notes-previous-0.1.0.AppImage')).mode & 0o111).not.toBe(0);
     expect(fs.readdirSync(dir).sort()).toEqual(['Cave_Notes-0.1.0-x86_64.AppImage', 'backup']);
     expect(seen.at(-1)).toBe(fresh.length);
   });
@@ -145,10 +146,54 @@ describe('putting the new file in place', () => {
   });
 });
 
+describe('keeping the earlier version', () => {
+  const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'cn-prev-'));
+  it('names the copy by its version and keeps only the newest ones', () => {
+    const dir = tmp();
+    const target = path.join(dir, 'Cave_Notes-0.1.0-x86_64.AppImage');
+    fs.writeFileSync(target, fakeAppImage('v1'), { mode: 0o755 });
+    keepPrevious(target, dir, '0.1.0', 'fuse2', 2);
+    fs.writeFileSync(target, fakeAppImage('v2'));
+    keepPrevious(target, dir, '0.2.0', 'fuse2', 2);
+    fs.writeFileSync(target, fakeAppImage('v3'));
+    keepPrevious(target, dir, '0.10.0', 'fuse2', 2);
+    expect(listPrevious(dir).map((p) => p.version)).toEqual(['0.10.0', '0.2.0']);
+    expect(fs.existsSync(path.join(dir, previousName('0.1.0')))).toBe(false);
+    expect(fs.existsSync(target)).toBe(true);
+    expect(fs.readdirSync(dir).filter((n) => n.endsWith('.part'))).toEqual([]);
+  });
+  it('puts the runtime in the name, and keeps none when asked to', async () => {
+    expect(previousName('1.0.0', 'uruntime')).toBe('Cave_Notes-previous-1.0.0-uruntime.AppImage');
+    const dir = tmp();
+    const target = path.join(dir, 'App.AppImage');
+    fs.writeFileSync(target, fakeAppImage('old'));
+    await installUpdate({ offer: { version: '2.0.0', url: 'https://example.org/x', name: 'x' }, target, fetch: stream(fakeAppImage('new')), backupDir: dir, currentVersion: '1.0.0', keep: 0 });
+    expect(listPrevious(dir)).toEqual([]);
+  });
+  it('does not remove files that only look a little like a kept copy', () => {
+    const dir = tmp();
+    const target = path.join(dir, 'App.AppImage');
+    fs.writeFileSync(target, fakeAppImage('a'));
+    fs.writeFileSync(path.join(dir, 'Cave_Notes-previous-notes.txt'), 'mine');
+    fs.writeFileSync(path.join(dir, 'Cave_Notes-previous-9.9.9.AppImage'), 'not a program');
+    keepPrevious(target, dir, '1.0.0', 'fuse2', 1);
+    expect(fs.existsSync(path.join(dir, 'Cave_Notes-previous-notes.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'Cave_Notes-previous-9.9.9.AppImage'))).toBe(true);
+  });
+  it('does not replace the old file when the self-test of the new one fails', async () => {
+    const dir = tmp();
+    const target = path.join(dir, 'App.AppImage');
+    fs.writeFileSync(target, fakeAppImage('old'));
+    await expect(installUpdate({ offer: { version: '2.0.0', url: 'https://example.org/x', name: 'x' }, target, fetch: stream(fakeAppImage('new')), backupDir: dir, currentVersion: '1.0.0', selfTest: async () => { throw new UpdateError('it failed its test'); } })).rejects.toThrow(/failed its test/);
+    expect(fs.readFileSync(target).subarray(100, 103).toString()).toBe('old');
+    expect(fs.readdirSync(dir)).toEqual(['App.AppImage']);
+  });
+});
+
 describe('the daily look', () => {
   function manager(over: { mode?: 'install' | 'notify' | 'off'; last?: number; version?: string; appImage?: string | null; fetchImpl?: (url: string) => Promise<unknown> } = {}) {
     let clock = 10 * CHECK_EVERY_MS;
-    const settings = { updateMode: over.mode ?? 'install', updateUrl: '', lastUpdateCheck: over.last ?? 0 };
+    const settings = { updateMode: over.mode ?? 'install', updateUrl: '', lastUpdateCheck: over.last ?? 0, keepPreviousVersions: 1 };
     const events: string[] = [];
     const m = new UpdateManager({
       version: over.version ?? '0.1.0',

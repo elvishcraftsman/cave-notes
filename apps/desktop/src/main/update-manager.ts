@@ -3,7 +3,7 @@
  * place. The steps themselves are in updater.ts; this keeps the schedule and what the window is told.
  */
 import type { Settings } from '../shared/api';
-import { findUpdate, installUpdate, UpdateError, type UpdateOffer, type Variant } from './updater';
+import { compareVersions, findUpdate, parseVersion, installUpdate, UpdateError, type UpdateOffer, type Variant } from './updater';
 
 export type UpdatePhase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'error';
 
@@ -30,8 +30,15 @@ export interface UpdateDeps {
   /** the AppImage that runs ($APPIMAGE), or null when the app runs some other way */
   appImage: string | null;
   variant: Variant;
+  /** the folder earlier versions are kept in (next to the AppImage, where the person can see them) */
   backupDir: string;
-  settings(): Pick<Settings, 'updateMode' | 'updateUrl' | 'lastUpdateCheck'>;
+  /** Start a downloaded file and see that it works (see `installUpdate`); left out, nothing is tried. */
+  selfTest?(file: string): Promise<void>;
+  /** A version that was given up on (it failed to start and the person went back): it is not offered again, a newer one is. */
+  skipVersion?(): string | null;
+  /** Called once the new file is in place, with what the failsafe needs to know. */
+  installed?(info: { from: string; to: string; appImage: string }): void;
+  settings(): Pick<Settings, 'updateMode' | 'updateUrl' | 'lastUpdateCheck' | 'keepPreviousVersions'>;
   remember(patch: { lastUpdateCheck: number }): void;
   fetch: Parameters<typeof findUpdate>[0]['fetch'];
   emit(state: UpdateState): void;
@@ -110,6 +117,12 @@ export class UpdateManager {
         this.set({ phase: 'current', latest: null, notes: null, message: `Cave Notes ${this.d.version} is the newest version.` });
         return this.state();
       }
+      const skip = this.d.skipVersion?.() ?? null;
+      if (skip && parseVersion(skip) && compareVersions(offer.version, skip) <= 0) {
+        this.offer = null;
+        this.set({ phase: 'current', latest: null, notes: null, message: `Cave Notes ${this.d.version} is the version in use. Version ${offer.version} did not start on this computer, so it is not offered again; a newer one will be.` });
+        return this.state();
+      }
       this.offer = offer;
       this.set({ phase: 'available', latest: offer.version, notes: offer.notes ?? null, message: `Version ${offer.version} is available.` });
       if (this.st.canInstall && s.updateMode === 'install') {
@@ -143,6 +156,10 @@ export class UpdateManager {
         target,
         fetch: this.d.fetch,
         backupDir: this.d.backupDir,
+        currentVersion: this.d.version,
+        keep: this.d.settings().keepPreviousVersions,
+        variant: this.d.variant,
+        ...(this.d.selfTest ? { selfTest: this.d.selfTest } : {}),
         onProgress: (done, total) => {
           if (!total) return;
           const p = Math.min(1, done / total);
@@ -152,6 +169,7 @@ export class UpdateManager {
           }
         },
       });
+      this.d.installed?.({ from: this.d.version, to: offer.version, appImage: target });
       this.set({ phase: 'ready', progress: 1, message: `Version ${offer.version} is in place. Restart Cave Notes to use it.` });
     } catch (e) {
       this.set({ phase: 'error', progress: null, message: e instanceof UpdateError ? e.message : `The update could not be installed: ${(e as Error).message}` });

@@ -995,7 +995,7 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
               <>
                 <section>
                   <h3>Updating the app</h3>
-                  <p class="pref-hint">A newer AppImage is looked for about once a day. When there is one, it can be put in the old one’s place under the same file name, so launchers and shortcuts keep working. A copy of the old file is kept in the app’s data folder.</p>
+                  <p class="pref-hint">A newer AppImage is looked for about once a day. When there is one, it can be put in the old one’s place under the same file name, so launchers and shortcuts keep working. Before the new file is used it is started once as a test, and the old version is kept next to it as a file of its own that can be started instead.</p>
                   <div class="pref-choices" role="radiogroup" aria-label="Updates">
                     {UPDATE_CHOICES.map((c) => (
                       <label key={c.value} class={`pref-choice ${s.updateMode === c.value ? 'on' : ''}`}>
@@ -1013,6 +1013,46 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
                     <input type="text" value={s.updateUrl} placeholder="https://github.com/owner/repository" spellcheck={false} onChange={(e) => ctl.setPreferences({ updateUrl: (e.currentTarget as HTMLInputElement).value.trim() })} />
                   </label>
                   <UpdateRow ctl={ctl} />
+                  <label class="pref-row">
+                    <span class="pref-text">
+                      <span class="pref-label">Earlier versions to keep</span>
+                      <span class="pref-hint">After an update, the version it replaced stays next to the AppImage as <code>Cave_Notes-previous-&lt;version&gt;.AppImage</code>. If an update does not start, Cave Notes offers to go back to it.</span>
+                    </span>
+                    <select value={String(s.keepPreviousVersions)} onChange={(e) => ctl.setPreferences({ keepPreviousVersions: Number((e.currentTarget as HTMLSelectElement).value) })}>
+                      {[0, 1, 2, 3].map((n) => <option key={n} value={String(n)}>{n === 0 ? 'None' : n === 1 ? 'The last one' : `The last ${n}`}</option>)}
+                    </select>
+                  </label>
+                  <PreviousVersions ctl={ctl} />
+                </section>
+              </>
+            ),
+          },
+        ]
+      : []),
+    ...(ctl.caps.windows
+      ? [
+          {
+            id: 'developer',
+            title: 'Developer',
+            body: (
+              <>
+                <section>
+                  <h3>Developer mode</h3>
+                  <Switch label="Developer mode" hint="Adds an Inspect item at the end of every right-click menu, which opens the developer tools on what you clicked, so the page’s HTML and CSS can be looked at and tried out. F12 shows and hides the developer tools too." checked={s.developerMode} onChange={(v) => ctl.setPreferences({ developerMode: v })} />
+                  {s.developerMode && (
+                    <div class="dialog-actions start">
+                      <button class="pill-button" onClick={() => ctl.toggleDevTools()}>Show or hide the developer tools</button>
+                    </div>
+                  )}
+                </section>
+                <section>
+                  <h3>Custom CSS</h3>
+                  <p class="pref-hint">Change how Cave Notes looks with your own CSS. It is read from a file, <code>custom.css</code>, in the app’s settings folder (for every workspace) and in a workspace’s <code>.cave-notes</code> folder (for that workspace only, applied after the first). A saved change shows within a couple of seconds. The page “Developer mode and themes” lists the variables to change.</p>
+                  <Switch label="Use custom CSS" hint="Turn this off to get the plain look back without deleting your files. Starting Cave Notes with --safe-mode does the same for one start." checked={s.customCss} onChange={(v) => ctl.setPreferences({ customCss: v })} />
+                  <div class="dialog-actions start">
+                    <button class="pill-button" onClick={() => void ctl.openCustomCss('app')}>Edit the app’s custom.css…</button>
+                    {ctl.activeRoot() && <button class="pill-button" onClick={() => void ctl.openCustomCss('workspace')}>Edit this workspace’s custom.css…</button>}
+                  </div>
                 </section>
               </>
             ),
@@ -2625,6 +2665,28 @@ function PluginsDialog({ ctl }: { ctl: Controller }): JSX.Element {
 }
 
 /** The state of the updater, with the buttons that go with it: look now, install what was found, restart into it. */
+/** The earlier versions kept next to the AppImage, each with a button that shows it in the file manager. */
+function PreviousVersions({ ctl }: { ctl: Controller }): JSX.Element | null {
+  const [list, setList] = useState<Array<{ file: string; version: string }>>([]);
+  const phase = ctl.update.value?.phase;
+  useEffect(() => {
+    let live = true;
+    void ctl.previousVersions().then((l) => { if (live) setList(l); });
+    return () => { live = false; };
+  }, [ctl, phase]);
+  if (list.length === 0) return null;
+  return (
+    <ul class="update-previous" aria-label="Earlier versions kept">
+      {list.map((p) => (
+        <li key={p.file}>
+          <span class="update-msg">Version {p.version} is kept as <code>{p.file.split('/').pop()}</code></span>
+          <button type="button" class="pill-button" onClick={() => ctl.showInFileManager(p.file)}>Show in folder</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function UpdateRow({ ctl }: { ctl: Controller }): JSX.Element | null {
   const st = ctl.update.value;
   if (!st) return null;

@@ -26,6 +26,9 @@ export const DEFAULT_SETTINGS: Settings = {
   updateMode: 'install',
   updateUrl: '',
   lastUpdateCheck: 0,
+  keepPreviousVersions: 1,
+  developerMode: false,
+  customCss: true,
   presentScreen: 'auto',
   presenterWindow: false,
   presenterScreen: 'auto',
@@ -268,6 +271,9 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   if (v.updateMode !== 'install' && v.updateMode !== 'notify' && v.updateMode !== 'off') v.updateMode = 'install';
   v.updateUrl = typeof raw.updateUrl === 'string' ? raw.updateUrl.trim().slice(0, 500) : '';
   v.lastUpdateCheck = typeof raw.lastUpdateCheck === 'number' && Number.isFinite(raw.lastUpdateCheck) && raw.lastUpdateCheck > 0 ? Math.floor(raw.lastUpdateCheck) : 0;
+  v.keepPreviousVersions = typeof raw.keepPreviousVersions === 'number' && Number.isFinite(raw.keepPreviousVersions) ? Math.max(0, Math.min(3, Math.round(raw.keepPreviousVersions))) : 1;
+  v.developerMode = raw.developerMode === true;
+  v.customCss = raw.customCss !== false;
   v.presentScreen = typeof raw.presentScreen === 'string' && /^(auto|\d{1,12})$/.test(raw.presentScreen) ? raw.presentScreen : 'auto';
   v.presenterScreen = typeof raw.presenterScreen === 'string' && /^(auto|\d{1,12})$/.test(raw.presenterScreen) ? raw.presenterScreen : 'auto';
   v.presenterWindow = raw.presenterWindow === true;

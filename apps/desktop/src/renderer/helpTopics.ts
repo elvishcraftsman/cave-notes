@@ -26,5 +26,6 @@ export const HELP_TOPICS: Array<[string, string, string]> = [
   ['the-app/updates.md', 'Updating the app', 'How the AppImage updates itself, and how to change where it looks.'],
   ['the-app/packaging.md', 'Packaging as an AppImage', 'Building the AppImage.'],
   ['the-app/troubleshooting.md', 'Troubleshooting and logs', 'When something goes wrong.'],
+  ['the-app/developer-mode.md', 'Developer mode and themes', 'Inspecting the app’s HTML and CSS, and changing how it looks with your own CSS.'],
   ['the-app/android.md', 'The Android app', 'What is different on a phone: the progress dialog, the page list, the toolbar, and big folders.'],
 ];

@@ -181,7 +181,7 @@ export class WorkspaceService implements WorkerApi {
 
   // ---------------------------------------------------------------- workspace
 
-  async openWorkspace(rootDir: string, opts: { file?: string; config?: boolean; docs?: boolean; deferIndexing?: boolean; dataDir?: string; notes?: NoteTypes; deviceName?: string; firstDay?: number; globalDir?: string; globalsEnabled?: boolean; appConfigDir?: string; shippedDefaultsDir?: string } = {}): Promise<WorkspaceInfo> {
+  async openWorkspace(rootDir: string, opts: { file?: string; config?: boolean; docs?: boolean; deferIndexing?: boolean; dataDir?: string; notes?: NoteTypes; deviceName?: string; firstDay?: number; globalDir?: string; globalsEnabled?: boolean; appConfigDir?: string; shippedDefaultsDir?: string; safeMode?: boolean } = {}): Promise<WorkspaceInfo> {
     await this.closeWorkspace();
     const root = path.resolve(rootDir);
     const tOpen = performance.now();
@@ -250,6 +250,7 @@ export class WorkspaceService implements WorkerApi {
     this.appConfigDir = lite || single || config ? null : (opts.appConfigDir ?? null);
     this.shippedDefaultsDir = opts.shippedDefaultsDir ?? null;
     this.globalsEnabled = opts.globalsEnabled !== false;
+    this.safeMode = opts.safeMode === true;
     o.inheritedSig = '';
     await this.refreshGlobals(o).catch((e) => log.warn('globally global settings could not be read', e));
     const stopFiles = watchWorkspace(root, (b) => void this.onFilesChanged(b.files, b.folders, b.schema, b.others, b.automations, b.ignores), this.options.watchDebounceMs ?? 150, single ?? undefined, () => this.globalIgnoreText);
@@ -390,6 +391,8 @@ export class WorkspaceService implements WorkerApi {
     return this.appConfigDir ? path.join(this.appConfigDir, 'templates') : null;
   }
   private globalsEnabled = true;
+  /** started with --safe-mode: no automations run (the plugins and rules that could stop the app from working are left alone) */
+  private safeMode = false;
 
   /** Read the settings other workspaces offer and this person approved, and give them to the index. */
   private async refreshGlobals(o: Open): Promise<boolean> {
@@ -555,7 +558,7 @@ export class WorkspaceService implements WorkerApi {
 
   /** Start the engine when the workspace has an automations file; read the file again when it has one already. */
   private async ensureAutomation(o: Open): Promise<void> {
-    if (o.single || o.config) return;
+    if (o.single || o.config || this.safeMode) return;
     try {
       await this.refreshAppLayer(o);
       if (o.automation) {

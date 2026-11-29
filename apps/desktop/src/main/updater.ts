@@ -184,20 +184,87 @@ export function looksLikeAppImage(head: Buffer): boolean {
   return head.length >= 11 && head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46 && head[8] === 0x41 && head[9] === 0x49 && (head[10] === 0x01 || head[10] === 0x02);
 }
 
+
+/** The name a kept copy of an earlier version has: `Cave_Notes-previous-0.21.2.AppImage` (`…-uruntime` for that runtime). */
+export function previousName(version: string, variant: Variant = 'fuse2'): string {
+  return `Cave_Notes-previous-${version.replace(/[^0-9A-Za-z.+-]/g, '_')}${variant === 'fuse2' ? '' : `-${variant}`}.AppImage`;
+}
+
+/** The earlier versions kept in a folder, newest first. */
+export function listPrevious(dir: string): Array<{ file: string; version: string }> {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const found: Array<{ file: string; version: string }> = [];
+  for (const n of names) {
+    const m = /^Cave_Notes-previous-(.+?)(?:-(?:uruntime|type2))?\.AppImage$/.exec(n);
+    if (m && looksLikeAppImageFile(path.join(dir, n))) found.push({ file: path.join(dir, n), version: m[1]! });
+  }
+  return found.sort((a, b) => compareVersions(b.version, a.version));
+}
+
+function looksLikeAppImageFile(file: string): boolean {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const head = Buffer.alloc(16);
+      fs.readSync(fd, head, 0, 16, 0);
+      return looksLikeAppImage(head);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Copy the file that is about to be replaced into `dir` under a name with its version, and remove the older copies beyond
+ * the `keep` newest. Only files with the exact name pattern above are ever removed. The copy is made through a temporary
+ * name, so a copy that was cut short (a full disk) never looks like a working program.
+ */
+export function keepPrevious(target: string, dir: string, version: string, variant: Variant, keep: number): string {
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, previousName(version, variant));
+  const tmp = `${dest}.${process.pid}.part`;
+  try {
+    fs.copyFileSync(target, tmp);
+    fs.chmodSync(tmp, 0o755);
+    fs.renameSync(tmp, dest);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  for (const old of listPrevious(dir).slice(Math.max(0, keep))) {
+    if (old.file !== dest) fs.rmSync(old.file, { force: true });
+  }
+  return dest;
+}
+
 export interface InstallOptions {
   offer: UpdateOffer;
   /** the AppImage that runs now; the new file takes its place under this very name */
   target: string;
   fetch: Fetcher;
-  /** where the old file is kept (one copy, replaced each time), so a bad update can be undone by hand */
+  /** the folder the old file is copied into, under a name that says its version (`Cave_Notes-previous-0.21.2.AppImage`) */
   backupDir: string;
+  /** the version of the file that is being replaced: it names the copy, and the copy is kept only when this is known */
+  currentVersion?: string;
+  /** how many earlier versions to keep (the newest ones); 0 keeps none. Default 1. */
+  keep?: number;
+  /** the runtime of the running build, which the copy has too (it is part of the copy's name unless it is the common one) */
+  variant?: Variant;
+  /** Start the downloaded file and see that it works, before it replaces anything; throws an UpdateError with the reason when it does not. */
+  selfTest?: (file: string) => Promise<void>;
   onProgress?: (done: number, total: number | null) => void;
   signal?: AbortSignal;
 }
 
 /**
- * Download the new AppImage next to the old one, check it, keep a copy of the old one in `backupDir`, and rename the new one
- * over the old one. Renaming is one step the file system does whole: either the old file is there or the new one, and the
+ * Download the new AppImage next to the old one, check it (its size, checksum and kind, then that it starts: `selfTest`), keep a
+ * copy of the old one in `backupDir` under a name with its version, and rename the new one over the old one. Renaming is one step the file system does whole: either the old file is there or the new one, and the
  * running program (which has the old file open) is not disturbed. Returns the path written (the same as `target`).
  */
 export async function installUpdate(o: InstallOptions): Promise<string> {
@@ -234,11 +301,13 @@ export async function installUpdate(o: InstallOptions): Promise<string> {
     }
     if (!looksLikeAppImage(head)) throw new UpdateError('The downloaded file is not an AppImage, so it was thrown away.');
     fs.chmodSync(part, 0o755);
-    fs.mkdirSync(o.backupDir, { recursive: true });
-    try {
-      fs.copyFileSync(o.target, path.join(o.backupDir, path.basename(o.target)));
-    } catch {
-      /* the old file may already be gone; the update goes on */
+    if (o.selfTest) await o.selfTest(part);
+    if ((o.keep ?? 1) > 0 && o.currentVersion) {
+      try {
+        keepPrevious(o.target, o.backupDir, o.currentVersion, o.variant ?? 'fuse2', o.keep ?? 1);
+      } catch {
+        /* the old file may already be gone, or the folder full; the update goes on */
+      }
     }
     fs.renameSync(part, o.target);
     return o.target;

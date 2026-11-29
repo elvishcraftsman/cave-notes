@@ -139,7 +139,7 @@ export interface RelationMemory {
 export class Controller {
   // ---- UI state
   readonly settings = signal<Settings>({
-    theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
+    theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
     lastWorkspace: null, showLeft: true, showRight: true, leftWidth: 280, rightWidth: 300, rightTab: 'outline', childrenDocked: false, bounds: null, maximized: false,
     autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: true, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
   });
@@ -553,6 +553,112 @@ export class Controller {
     return this.deps.main;
   }
 
+
+  // ---------------------------------------------------------------- developer mode, custom CSS, start-up health
+
+  /**
+   * Developer mode, the custom CSS files and the signal that the window is up. Developer mode is a flag on <html>
+   * (`data-developer-mode`) that the menus of the editor and the canvas read too; a menu's Inspect item announces itself with a
+   * `cave:inspect` event, which opens the developer tools on what is at that point of the window.
+   */
+  private startDeveloperSupport(): void {
+    const root = document.documentElement;
+    const sync = (): void => {
+      root.dataset.developerMode = this.settings.value.developerMode ? 'true' : 'false';
+    };
+    const inspect = (e: Event): void => {
+      const d = (e as CustomEvent<{ x: number; y: number }>).detail;
+      if (d && Number.isFinite(d.x) && Number.isFinite(d.y)) void this.main.inspectAt(d.x, d.y).catch(() => undefined);
+    };
+    document.addEventListener('cave:inspect', inspect);
+
+    const style = (id: string): HTMLStyleElement => {
+      let el = document.getElementById(id) as HTMLStyleElement | null;
+      if (!el) {
+        el = document.createElement('style');
+        el.id = id;
+        document.head.appendChild(el);
+      }
+      return el;
+    };
+    let lastKey = '';
+    let busy = false;
+    const refresh = async (): Promise<void> => {
+      if (busy) return;
+      busy = true;
+      try {
+        const css = await this.main.customCss(this.activeRoot() ?? null);
+        const key = `${css.app.length}:${css.workspace.length}:${css.app}\u0000${css.workspace}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        style('cave-custom-css-app').textContent = css.app;
+        style('cave-custom-css-workspace').textContent = css.workspace;
+      } catch {
+        /* a device without custom CSS files */
+      } finally {
+        busy = false;
+      }
+    };
+    this.refreshCustomCss = () => void refresh();
+    const timer = window.setInterval(() => void refresh(), 2000);
+    window.addEventListener('focus', this.refreshCustomCss);
+    this.disposers.push(
+      effect(() => {
+        void this.settings.value.developerMode;
+        void this.settings.value.customCss;
+        sync();
+        lastKey = '';
+        void refresh();
+      }),
+      effect(() => {
+        void this.activeTabId.value;
+        void refresh();
+      }),
+      () => {
+        document.removeEventListener('cave:inspect', inspect);
+        window.removeEventListener('focus', this.refreshCustomCss);
+        window.clearInterval(timer);
+      },
+    );
+
+    // the window is up: tell the main process (its watch on a window that never starts, and the launcher's test of a start, wait for this)
+    requestAnimationFrame(() => {
+      void this.main.rendererReady().catch(() => undefined);
+    });
+    void this.main.bootInfo().then((b) => {
+      if (b.safeMode) this.toast('Safe mode: custom CSS and automations are off. Restart Cave Notes normally to turn them back on.');
+    }).catch(() => undefined);
+  }
+
+  /** Read the custom CSS files again now (set when the developer support starts). */
+  refreshCustomCss: () => void = () => undefined;
+
+  /** Open the custom CSS file of the app, or of the shown workspace, in the program that handles CSS files (made with a short comment if it is not there yet). */
+  async openCustomCss(scope: 'app' | 'workspace'): Promise<void> {
+    try {
+      const file = await this.main.customCssFile(scope, this.activeRoot() ?? null);
+      const err = await this.main.openPath(file);
+      if (err) this.toast(`Could not open ${file}: ${err}`);
+    } catch (e) {
+      this.toast(`Could not make the custom CSS file: ${explain(e)}`);
+    }
+  }
+
+  /** The earlier versions of the AppImage kept next to it (empty when this is not an AppImage). */
+  previousVersions(): Promise<Array<{ file: string; version: string }>> {
+    return this.main.previousVersions().catch(() => []);
+  }
+
+  /** Show a file in the system file manager. */
+  showInFileManager(abs: string): void {
+    void this.main.showInFolder(abs).then((err) => { if (err) this.toast(err); }).catch(() => undefined);
+  }
+
+  /** Developer mode: show or hide the developer tools of this window. */
+  toggleDevTools(): void {
+    void this.main.toggleDevTools().catch(() => undefined);
+  }
+
   // ---------------------------------------------------------------- startup
 
   async init(): Promise<void> {
@@ -560,6 +666,7 @@ export class Controller {
     const s = await this.main.getSettings();
     this.settings.value = s;
     this.applyThemeToDom(s.theme);
+    this.startDeveloperSupport();
     void this.loadFonts();
     void this.refreshIgnoredWorkspaces();
     // a .caveignore may have changed while the app was somewhere else
@@ -1304,7 +1411,7 @@ export class Controller {
   }
 
   /** Change one or more preferences (from the preferences dialog). */
-  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'updateMode' | 'updateUrl' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
+  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
     const next = { ...patch };
     if (next.autoCollapseSeconds !== undefined) next.autoCollapseSeconds = Math.max(1, Math.min(3600, Math.round(Number(next.autoCollapseSeconds)) || 10));
     if (next.globalsEnabled !== undefined && next.globalsEnabled !== this.settings.value.globalsEnabled) {

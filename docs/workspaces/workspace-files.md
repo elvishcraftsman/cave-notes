@@ -27,6 +27,8 @@ Each section is a top-level key. The name tells the app what it is.
 
 A key that is not in this list is reported as a warning and ignored, so a typo does not go unnoticed.
 
+A file named `custom.css` in the folder is not read as settings: it is the workspace's own CSS for the look of the app itself (see [Developer mode and themes](../the-app/developer-mode.md)). The `css:` section above is something else: extra CSS for *exported* pages.
+
 ## One file for everything
 
 ```yaml

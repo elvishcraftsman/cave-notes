@@ -31,6 +31,8 @@ Chromium uses its user-namespace sandbox. `packaging/AppRun` adds `--no-sandbox`
 user namespaces disabled, or Ubuntu 23.10+/24.04's AppArmor restriction), and prints a note. `CAVE_SANDBOX=1` never adds it,
 `CAVE_SANDBOX=0` always does. On Ubuntu 24.04 the proper alternative is an AppArmor profile that allows `userns` for the AppImage.
 
+`AppRun` also supervises the start (the failsafe): it runs the program, and if the program ends with an error before its window came up it offers the version from before the last update. The program tells `AppRun` that its window is up by creating the file named in `CAVE_STARTUP_MARK`. `--self-test`, `--background` and the desktop-integration options are not supervised, and `CAVE_NO_FAILSAFE=1` turns the watch off. What is offered, and where its notes are kept, is described in [Updating the app](updates.md#when-the-new-version-does-not-start); `test/apprun.test.ts` runs `AppRun` against a fake program to check each case.
+
 ## Desktop file and icon
 
 On first run of an **installed** app (and when it is moved, renamed or updated) the app writes

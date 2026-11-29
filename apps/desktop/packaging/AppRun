@@ -50,5 +50,140 @@ esac
 # Wayland when the session is one, X11 otherwise
 EXTRA="$EXTRA --ozone-platform-hint=auto"
 
-# shellcheck disable=SC2086  # EXTRA is a list of plain flags
-exec "$HERE/app/cave-notes" $EXTRA "$@"
+# ---------------------------------------------------------------------------------------------------------------------
+# The failsafe. This script runs before the app, so it is the one place that can tell when the app never got going (a
+# native module that does not fit, a missing library, a crash at start) and offer the version from before the last update.
+#
+# The app touches the file named by CAVE_STARTUP_MARK once its window is up. If it ends with an error before that, within
+# two minutes of starting, the start failed. The kept earlier versions are listed in $STATE/previous (written by the app when
+# it updates; see src/main/failsafe.ts). Off with CAVE_NO_FAILSAFE=1. CAVE_FAILSAFE_ANSWER=restore|once|quit answers the
+# question without asking (for tests and scripts).
+# ---------------------------------------------------------------------------------------------------------------------
+STATE="${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/cave-notes"
+TAB="$(printf '\t')"
+
+supervise=1
+[ "${CAVE_NO_FAILSAFE:-0}" = "1" ] && supervise=0
+for a in "$@"; do
+  case "$a" in --self-test|--background|--remove-desktop-integration|--install-desktop-integration) supervise=0 ;; esac
+done
+
+if [ "$supervise" = "0" ]; then
+  # shellcheck disable=SC2086  # EXTRA is a list of plain flags
+  exec "$HERE/app/cave-notes" $EXTRA "$@"
+fi
+
+MARK="${XDG_RUNTIME_DIR:-/tmp}/cave-notes-start-$$"
+rm -f "$MARK"
+export CAVE_STARTUP_MARK="$MARK"
+STARTED="$(date +%s)"
+
+# shellcheck disable=SC2086
+"$HERE/app/cave-notes" $EXTRA "$@" &
+CHILD=$!
+trap 'kill -TERM "$CHILD" 2>/dev/null' TERM INT HUP
+STATUS=0
+while :; do
+  wait "$CHILD"
+  STATUS=$?
+  kill -0 "$CHILD" 2>/dev/null || break
+done
+trap - TERM INT HUP
+
+UP=0
+[ -e "$MARK" ] && UP=1
+rm -f "$MARK"
+ELAPSED=$(( $(date +%s) - STARTED ))
+
+# a clean end, an end the person asked for (a signal), the app up for a while, or a start that worked: nothing to do
+[ "$STATUS" -eq 0 ] && exit 0
+case "$STATUS" in 129|130|143) exit "$STATUS" ;; esac
+[ "$UP" = "1" ] && exit "$STATUS"
+[ "$ELAPSED" -gt 120 ] && exit "$STATUS"
+
+# ---- the start failed
+PREV=""
+PREV_VER=""
+if [ -r "$STATE/previous" ]; then
+  while IFS="$TAB" read -r f v; do
+    if [ -n "${f:-}" ] && [ -x "$f" ] && [ "$f" != "${APPIMAGE:-}" ]; then PREV="$f"; PREV_VER="${v:-earlier}"; break; fi
+  done < "$STATE/previous"
+fi
+TARGET="${APPIMAGE:-}"
+PENDING_TO=""
+if [ -r "$STATE/pending" ]; then
+  PENDING_TO="$(sed -n 's/.*"to"[[:space:]]*:[[:space:]]*"\([0-9A-Za-z.+-]*\)".*/\1/p' "$STATE/pending" | head -n 1)"
+fi
+
+say() { printf 'cave-notes: %s\n' "$*" >&2; }
+
+restore_previous() {
+  [ -n "$PREV" ] && [ -n "$TARGET" ] || return 1
+  dir="$(dirname "$TARGET")"
+  [ -w "$dir" ] || return 1
+  tmp="$dir/.$(basename "$TARGET").restore-$$.part"
+  aside="$dir/Cave_Notes-failed-${PENDING_TO:-unknown}.AppImage"
+  cp "$PREV" "$tmp" && chmod 755 "$tmp" || { rm -f "$tmp"; return 1; }
+  rm -f "$aside"
+  mv "$TARGET" "$aside" || { rm -f "$tmp"; return 1; }
+  mv "$tmp" "$TARGET" || { mv "$aside" "$TARGET"; rm -f "$tmp"; return 1; }
+  if [ -n "$PENDING_TO" ]; then mkdir -p "$STATE" && printf '%s\n' "$PENDING_TO" > "$STATE/skip-version"; fi
+  rm -f "$STATE/pending"
+  say "version $PREV_VER is the main AppImage again; the one that failed is kept as $aside"
+  return 0
+}
+
+run_other() {
+  prog="$1"
+  shift
+  unset APPIMAGE APPDIR ARGV0 OWD APPIMAGE_SILENT_INSTALL CAVE_STARTUP_MARK
+  exec "$prog" "$@"
+}
+
+say "Cave Notes did not start (exit status $STATUS). The log is in the app's data folder, under logs/ (Help > View Logs when it runs)."
+[ -n "$PENDING_TO" ] && say "This is the version that was installed by the last update ($PENDING_TO)."
+
+if [ -z "$PREV" ]; then
+  say "There is no earlier version kept to go back to."
+  if [ ! -t 2 ]; then
+    if command -v zenity >/dev/null 2>&1; then zenity --error --title="Cave Notes" --text="Cave Notes did not start (exit status $STATUS).\n\nYour notes have not been touched. Run the AppImage from a terminal to see why." >/dev/null 2>&1 || true
+    elif command -v notify-send >/dev/null 2>&1; then notify-send "Cave Notes did not start" "Run the AppImage from a terminal to see why. Your notes have not been touched." || true
+    fi
+  fi
+  exit "$STATUS"
+fi
+
+ANSWER="${CAVE_FAILSAFE_ANSWER:-}"
+if [ -z "$ANSWER" ]; then
+  if [ -t 0 ] && [ -t 2 ]; then
+    say "Version $PREV_VER, from before the last update, is kept at $PREV"
+    printf '  [1] Go back to version %s (makes it your main AppImage again)\n  [2] Run version %s this once\n  [3] Quit\nChoose 1, 2 or 3: ' "$PREV_VER" "$PREV_VER" >&2
+    read -r choice || choice=3
+    case "$choice" in 1) ANSWER=restore ;; 2) ANSWER=once ;; *) ANSWER=quit ;; esac
+  elif command -v zenity >/dev/null 2>&1; then
+    OUT="$(zenity --question --title="Cave Notes" --text="Cave Notes did not start (exit status $STATUS).\n\nVersion $PREV_VER, from before the last update, is still here. Your notes have not been touched." --ok-label="Go back to version $PREV_VER" --cancel-label="Close" --extra-button="Run $PREV_VER once" 2>/dev/null)"
+    ZS=$?
+    if [ "$ZS" -eq 0 ]; then ANSWER=restore
+    elif [ "$OUT" = "Run $PREV_VER once" ]; then ANSWER=once
+    else ANSWER=quit; fi
+  elif command -v kdialog >/dev/null 2>&1; then
+    if kdialog --yesno "Cave Notes did not start (exit status $STATUS).\n\nGo back to version $PREV_VER, from before the last update? Your notes have not been touched." --yes-label "Go back" --no-label "Close" >/dev/null 2>&1; then ANSWER=restore; else ANSWER=quit; fi
+  elif [ -n "$PENDING_TO" ]; then
+    # nothing to ask with, and the app has never worked since it was updated: go back by itself
+    ANSWER=restore
+    command -v notify-send >/dev/null 2>&1 && notify-send "Cave Notes went back to version $PREV_VER" "Version $PENDING_TO did not start." || true
+  else
+    command -v notify-send >/dev/null 2>&1 && notify-send "Cave Notes did not start" "Version $PREV_VER is kept at $PREV" || true
+    ANSWER=quit
+  fi
+fi
+
+case "$ANSWER" in
+  restore)
+    if restore_previous; then run_other "$TARGET" "$@"; fi
+    say "could not go back (is the AppImage's folder writable?); running version $PREV_VER once instead"
+    run_other "$PREV" "$@"
+    ;;
+  once) run_other "$PREV" "$@" ;;
+esac
+exit "$STATUS"

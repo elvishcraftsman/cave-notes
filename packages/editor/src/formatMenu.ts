@@ -229,7 +229,7 @@ export function closeFormatMenu(): void {
  * Show the menu with its top left corner at (x, y), in page coordinates. With `dock` (touch) it instead spans the bottom edge
  * of the window, and has Indent / Outdent buttons for list items, which a phone keyboard has no Tab key for.
  */
-export function showFormatMenu(view: EditorView, x: number, y: number, spelling?: { target: SpellTarget; host: SpellHost }, synonyms?: SynonymTarget, opts: { dock?: boolean; selectOnly?: boolean } = {}): void {
+export function showFormatMenu(view: EditorView, x: number, y: number, spelling?: { target: SpellTarget; host: SpellHost }, synonyms?: SynonymTarget, opts: { dock?: boolean; selectOnly?: boolean; inspectAt?: { x: number; y: number } } = {}): void {
   const dock = opts.dock === true;
   // a docked menu that is already up is replaced in one step, once the new one is in place: closing it first made it vanish
   // and come back at every change of the selection
@@ -550,6 +550,23 @@ export function showFormatMenu(view: EditorView, x: number, y: number, spelling?
     menu.append(r);
   } else menu.append(row(styles, divider(), blocks), row(lists, divider(), inserts, divider(), selects));
 
+  // developer mode (the app sets data-developer-mode on <html>): a last row that opens the developer tools on what was right-clicked
+  if (!dock && opts.inspectAt && document.documentElement.dataset.developerMode === 'true') {
+    const at = opts.inspectAt;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cm-format-btn cm-format-inspect';
+    b.textContent = 'Inspect';
+    b.title = 'Inspect this element in the developer tools';
+    keepFocus(b);
+    b.addEventListener('click', () => {
+      closeFormatMenu();
+      view.focus();
+      setTimeout(() => document.dispatchEvent(new CustomEvent('cave:inspect', { detail: at })), 60);
+    });
+    menu.append(b);
+  }
+
   if (dock) menu.classList.add('cm-format-dock');
   document.body.appendChild(menu);
   if (dock) dockHeight = menu.offsetHeight;
@@ -762,12 +779,12 @@ export function formatMenu(options: FormatMenuOptions = {}): Extension {
         const sel = view.state.selection.main;
         if (pos !== null && (pos < sel.from || pos > sel.to)) view.dispatch({ selection: { anchor: pos } });
         if (readOnly) {
-          showFormatMenu(view, e.clientX, e.clientY, undefined, undefined, { selectOnly: true });
+          showFormatMenu(view, e.clientX, e.clientY, undefined, undefined, { selectOnly: true, inspectAt: { x: e.clientX, y: e.clientY } });
           return true;
         }
         const target = misspeltAt(view, pos, options.spell);
         const synonyms = target ? null : synonymsAt(view, pos, options.thesaurus);
-        showFormatMenu(view, e.clientX, e.clientY, target && options.spell ? { target, host: options.spell } : undefined, synonyms ?? undefined);
+        showFormatMenu(view, e.clientX, e.clientY, target && options.spell ? { target, host: options.spell } : undefined, synonyms ?? undefined, { inspectAt: { x: e.clientX, y: e.clientY } });
         return true;
       },
       mouseup: (e, view) => {

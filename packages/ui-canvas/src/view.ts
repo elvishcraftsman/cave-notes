@@ -1384,6 +1384,12 @@ export class CanvasView {
       items.push({ label: 'Select All', run: () => this.select(this.canvas.nodes.map((n) => n.id)) }, { label: 'Show Everything', run: () => this.fit() });
     }
     const d = this.root.ownerDocument;
+    // developer mode (the app sets data-developer-mode on <html>): a last item that opens the developer tools on what was right-clicked
+    if (d.documentElement.dataset.developerMode === 'true') {
+      sep();
+      const where = { x: ev.clientX, y: ev.clientY };
+      items.push({ label: 'Inspect', run: () => void setTimeout(() => d.dispatchEvent(new CustomEvent('cave:inspect', { detail: where })), 60) });
+    }
     const menu = d.createElement('div');
     menu.className = 'cv-menu';
     menu.setAttribute('role', 'menu');

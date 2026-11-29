@@ -775,6 +775,12 @@ export interface Settings {
   updateUrl: string;
   /** when the last look for an update was made (milliseconds since 1970); this computer only */
   lastUpdateCheck: number;
+  /** how many earlier versions of the AppImage an update leaves next to it (0 to 3; 0 keeps none), so a bad update can be gone back from */
+  keepPreviousVersions: number;
+  /** developer mode: the Inspect item in right-click menus and the developer tools (F12) */
+  developerMode: boolean;
+  /** apply the custom CSS files (see docs/the-app/developer-mode-and-themes.md); turning this off is the quick way to get the plain look back */
+  customCss: boolean;
   /** the screen a presentation is shown on: `auto` (a screen other than the one with the app, if there is one) or a screen's id */
   presentScreen: string;
   /** also open a presenter window (the next slide and the notes) */
@@ -848,6 +854,20 @@ export interface MainApi {
   installUpdate(): Promise<UpdateStatus>;
   /** Start the app again (after an update was put in place). */
   restartApp(): Promise<void>;
+  /** How the app was started: in safe mode (`--safe-mode`) the custom CSS and the automations are off. */
+  bootInfo(): Promise<{ safeMode: boolean }>;
+  /** The window's page is up and showing: lets the launcher and the updater know that this start worked. */
+  rendererReady(): Promise<void>;
+  /** Developer mode: open the developer tools on the element at this point of the window (what a right-click was on). */
+  inspectAt(x: number, y: number): Promise<void>;
+  /** Developer mode: show or hide the developer tools of this window. */
+  toggleDevTools(): Promise<void>;
+  /** The custom CSS of the app and of the workspace (empty when custom CSS is off or in safe mode). */
+  customCss(root: string | null): Promise<{ app: string; workspace: string }>;
+  /** The custom CSS file of the app, or of a workspace, made with a short comment when it does not exist yet. */
+  customCssFile(scope: 'app' | 'workspace', root: string | null): Promise<string>;
+  /** The earlier versions of the AppImage kept next to it, newest first. */
+  previousVersions(): Promise<Array<{ file: string; version: string }>>;
   /** Is this folder a workspace, and which workspace (if any) is it inside? */
   workspaceStatus(folder: string): Promise<{ isWorkspace: boolean; containing: string | null }>;
   /** Make a folder a workspace of its own. `copySettingsFrom`: the workspace to take schema and shared settings from. */
@@ -1050,7 +1070,7 @@ export interface RawBridge {
 }
 
 export const MAIN_METHODS = [
-  'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'installUpdate', 'restartApp',
+  'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
   'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 

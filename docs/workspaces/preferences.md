@@ -18,7 +18,8 @@ Open **Preferences** from the main menu (the button at the right of the title ba
 | Ignore Files | every [`.caveignore`](caveignore.md) (the whole computer's, the workspace's and those in folders) listed and edited in place; add one for any folder |
 | Presentations | which screen the slides are shown on, and whether a presenter window opens (and on which screen); see [Presentations](../exporting/presentations.md) |
 | Sync and automation | what to do with Syncthing conflict copies, shell commands, JavaScript (**Let automations run JavaScript**, and **Ask before running a rule's JavaScript**, which is on until you turn it off) and background running of automations, and **Forget all approvals and refusals** (the commands and scripts automations may run, and the ones you refused, and the workspaces whose scripts the Run button of a [code block](../writing/code-blocks.md) may run) |
-| Updates | how often and whether the AppImage looks for a newer version and replaces itself, and the address it looks at; see [Updating the app](../the-app/updates.md) |
+| Updates | how often and whether the AppImage looks for a newer version and replaces itself, the address it looks at, and how many earlier versions are kept next to it; see [Updating the app](../the-app/updates.md) |
+| Developer | developer mode (an *Inspect* item in right-click menus and the developer tools) and the custom CSS files; see [Developer mode and themes](../the-app/developer-mode.md) |
 | Import and export | export styles, and saving your preferences to a file or loading them from one |
 
 ## Help

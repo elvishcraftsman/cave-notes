@@ -17,7 +17,8 @@ import { integrate, removeIntegration } from './appimage-integration';
 import { appConfigFolder } from '@cave-notes/service/app-config';
 import { syncBuiltins } from '@cave-notes/service/builtins';
 import { UpdateManager } from './update-manager';
-import { variantOf } from './updater';
+import { listPrevious, variantOf } from './updater';
+import { clearPending, readPending, readPreviousIndex, readSkipVersion, restorePrevious, runSelfTest, SELF_TEST_OK, stateDirOf, writePending, writePreviousIndex, writeSkipVersion } from './failsafe';
 import { readConfigSync } from '@cave-notes/core-index/config';
 import { handleJs } from './automation-js';
 import { Approvals, handleShell, type ShellRequest } from './automation-shell';
@@ -27,6 +28,14 @@ import { readPluginSources } from './pluginSource';
 import { zipFolder } from './zip';
 import { listLogSources, readLogSource, type AutomationLogRef } from './logs';
 import { configureLog, isLevel, log, logFile, logLevel, rotateLog, setLogLevel, watchEventLoop, type Level } from '../shared/log';
+
+// ---------------------------------------------------------------- start-up flags
+/** `--self-test`: an updater is trying this file before it replaces the one in use (see failsafe.ts). It uses a throw-away data folder and touches nothing of the person's. */
+const SELF_TEST = process.argv.includes('--self-test');
+if (SELF_TEST) app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'cave-notes-selftest-')));
+/** `--safe-mode`: start without custom CSS and without automations, to get at the settings that stop the app from working. */
+const SAFE_MODE = process.argv.includes('--safe-mode');
+const STATE_DIR = stateDirOf();
 
 // ---------------------------------------------------------------- logging
 // One file for the whole app (main, workers, and the windows' console errors): <userData>/logs/cave-notes.log.
@@ -773,7 +782,7 @@ async function openForAutomations(root: string): Promise<void> {
   if (!readConfigSync(path.join(root, '.cave-notes')).present.has('rules')) return;
   const a = attach(root, BACKGROUND);
   try {
-    a.opened ??= (workerFor(root).call('openWorkspace', [root, { dataDir: dataDirFor(root), notes: noteTypesNow(), deviceName: settings.get().deviceName, firstDay: settings.get().firstDayOfWeek, globalDir: globalDir(), globalsEnabled: settings.get().globalsEnabled, appConfigDir: appConfigDir(), shippedDefaultsDir: shippedDefaultsDir() }]) as Promise<WorkspaceInfo>).catch((err) => {
+    a.opened ??= (workerFor(root).call('openWorkspace', [root, { dataDir: dataDirFor(root), notes: noteTypesNow(), deviceName: settings.get().deviceName, firstDay: settings.get().firstDayOfWeek, globalDir: globalDir(), globalsEnabled: settings.get().globalsEnabled, appConfigDir: appConfigDir(), shippedDefaultsDir: shippedDefaultsDir(), safeMode: SAFE_MODE }]) as Promise<WorkspaceInfo>).catch((err) => {
       a.opened = null;
       throw err;
     });
@@ -883,6 +892,185 @@ function applySpelling(): void {
     .catch((e) => log.warn(`spell checker setup failed: ${e instanceof Error ? e.message : String(e)}`));
 }
 
+
+// ---------------------------------------------------------------- custom CSS, developer mode, the failsafe
+
+const CUSTOM_CSS_MAX = 1_000_000;
+const CUSTOM_CSS_STUB = `/* Cave Notes custom CSS. Saved changes show in the open windows within a couple of seconds.
+ * The look is built on CSS variables; the docs page "Developer mode and themes" lists them. For example, to change the
+ * colours of the dark and the light look (a plain :root rule would lose against these two):
+ *
+ * :root[data-theme='dark']  { --view-bg: #1b1b1b; --sidebar-bg: #222; }
+ * :root[data-theme='light'] { --view-bg: #fffdf7; }
+ */
+`;
+
+function readCssFile(file: string): string {
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    return text.length > CUSTOM_CSS_MAX ? text.slice(0, CUSTOM_CSS_MAX) : text;
+  } catch {
+    return '';
+  }
+}
+
+/** The custom CSS of the app and (when a workspace is named) of that workspace. Nothing when it is turned off or in safe mode. */
+function customCssOf(root: string | null | undefined): { app: string; workspace: string } {
+  if (SAFE_MODE || !settings.get().customCss) return { app: '', workspace: '' };
+  const abs = typeof root === 'string' && root ? path.resolve(root) : null;
+  return {
+    app: readCssFile(path.join(appConfigDir(), 'custom.css')),
+    workspace: abs && attached.has(abs) ? readCssFile(path.join(abs, '.cave-notes', 'custom.css')) : '',
+  };
+}
+
+/** The file of custom CSS of the app or of a workspace, made with a short comment when it does not exist yet. */
+async function customCssFileFor(scope: 'app' | 'workspace', root: string | null | undefined): Promise<string> {
+  let dir: string;
+  if (scope === 'app') {
+    dir = appConfigDir();
+    await syncBuiltins(shippedDefaultsDir(), dir);
+  } else {
+    const abs = typeof root === 'string' && root ? path.resolve(root) : '';
+    if (!attached.has(abs)) throw Object.assign(new Error('That workspace is not open'), { code: 'NO_WORKSPACE' });
+    dir = path.join(abs, '.cave-notes');
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'custom.css');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, CUSTOM_CSS_STUB);
+  return file;
+}
+
+/** The AppImage that runs, and the earlier versions kept next to it (newest first). */
+function previousVersionsNow(): Array<{ file: string; version: string }> {
+  const appImage = process.env.APPIMAGE;
+  return appImage && path.isAbsolute(appImage) ? listPrevious(path.dirname(appImage)) : [];
+}
+
+/** The window's page is up: stop the watch on it, tell AppRun the start worked, and count a just-installed update as good. */
+const windowWatch = new Map<number, NodeJS.Timeout>();
+let startupConfirmed = false;
+function windowIsUp(w: BrowserWindow): void {
+  const t = windowWatch.get(w.id);
+  if (t) clearTimeout(t);
+  windowWatch.delete(w.id);
+  if (startupConfirmed) return;
+  startupConfirmed = true;
+  const mark = process.env.CAVE_STARTUP_MARK;
+  if (mark) {
+    try {
+      fs.writeFileSync(mark, 'ok\n');
+    } catch {
+      /* the launcher's folder is gone; nothing to tell it */
+    }
+  }
+  try {
+    const pending = readPending(STATE_DIR);
+    if (pending && pending.to === app.getVersion()) {
+      clearPending(STATE_DIR);
+      log.info(`update to ${pending.to} confirmed: the window started`);
+    }
+  } catch (e) {
+    log.warn(`could not update the failsafe notes: ${(e as Error).message}`);
+  }
+}
+
+const recoveryShown = new Set<number>();
+/**
+ * The window broke (its page never came up, its process died, it would not load): say so in a dialog that does not depend on the
+ * page, with the ways out. Shown once per window.
+ */
+function offerRecovery(w: BrowserWindow, reason: string): void {
+  if (w.isDestroyed() || recoveryShown.has(w.id) || quitting || SELF_TEST) return;
+  recoveryShown.add(w.id);
+  const appImage = process.env.APPIMAGE && path.isAbsolute(process.env.APPIMAGE) ? process.env.APPIMAGE : null;
+  const previous = appImage ? previousVersionsNow()[0] ?? null : null;
+  const buttons = ['Reload the window', 'Restart in safe mode', ...(previous ? [`Go back to version ${previous.version}`] : []), 'Show the log', 'Do nothing'];
+  log.error(`recovery offered: ${reason}`);
+  void dialog
+    .showMessageBox(w, {
+      type: 'error',
+      title: 'Cave Notes',
+      message: 'Cave Notes did not start properly',
+      detail: `${reason}\n\nYour notes are files in your folders and have not been touched.${previous ? `\n\nThe version before the last update (${previous.version}) is kept next to this file and can be started again.` : ''}`,
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1,
+      noLink: true,
+    })
+    .then((r) => {
+      const chosen = buttons[r.response];
+      recoveryShown.delete(w.id);
+      if (chosen === 'Reload the window') {
+        if (!w.isDestroyed()) {
+          watchWindow(w);
+          w.webContents.reload();
+        }
+      } else if (chosen === 'Restart in safe mode') restartForUpdate(['--safe-mode']);
+      else if (previous && appImage && chosen?.startsWith('Go back')) {
+        try {
+          restorePrevious(appImage, previous.file, app.getVersion());
+          writeSkipVersion(STATE_DIR, app.getVersion());
+          log.info(`went back to ${previous.version}; ${app.getVersion()} is not offered again`);
+          restartForUpdate();
+        } catch (e) {
+          void dialog.showMessageBox(w, { type: 'error', message: 'Could not go back', detail: (e as Error).message });
+        }
+      } else if (chosen === 'Show the log') void shell.openPath(LOG_DIR);
+    });
+}
+
+/** Give the window's page this long to say that it is up. */
+const WINDOW_START_MS = 30_000;
+function watchWindow(w: BrowserWindow): void {
+  if (SELF_TEST) return;
+  const old = windowWatch.get(w.id);
+  if (old) clearTimeout(old);
+  const timer = setTimeout(() => {
+    windowWatch.delete(w.id);
+    offerRecovery(w, `The window's page did not report that it had started within ${WINDOW_START_MS / 1000} seconds.`);
+  }, WINDOW_START_MS);
+  timer.unref?.();
+  windowWatch.set(w.id, timer);
+}
+
+/** `--self-test`: what an updater asks of a downloaded file (see failsafe.ts). Exits when done. */
+async function runAppSelfTest(): Promise<void> {
+  const fail = (why: string): void => {
+    process.stdout.write(`CAVE_NOTES_SELF_TEST_FAILED ${why}\n`);
+    app.exit(1);
+  };
+  const guard = setTimeout(() => fail('it took too long'), 80_000);
+  let worker: WorkerClient | null = null;
+  let win: BrowserWindow | null = null;
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cave-notes-selftest-ws-'));
+    fs.writeFileSync(path.join(dir, 'Test.md'), '# Test\n');
+    worker = new WorkerClient(path.join(__dirname, 'worker.mjs'), 'selftest');
+    await worker.call('openWorkspace', [dir, { dataDir: path.join(dir, '.data'), globalsEnabled: false }]);
+    win = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    let broken = '';
+    win.webContents.on('render-process-gone', (_e, d) => (broken = `its window's process ended (${d.reason})`));
+    win.webContents.on('did-fail-load', (_e, code, desc) => (broken = `its window did not load (${code} ${desc})`));
+    await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+    const until = Date.now() + 40_000;
+    for (;;) {
+      if (broken) throw new Error(broken);
+      const up = await win.webContents.executeJavaScript(`!!document.getElementById('app') && document.getElementById('app').childElementCount > 0`);
+      if (up) break;
+      if (Date.now() > until) throw new Error('its window stayed empty');
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    clearTimeout(guard);
+    worker.kill();
+    process.stdout.write(`${SELF_TEST_OK}\n`);
+    app.exit(0);
+  } catch (e) {
+    worker?.kill();
+    fail((e as Error).message);
+  }
+}
+
 const mainApiFor = (w: BrowserWindow | null): MainApi => {
   const info = (): WinInfo | null => (w ? (wins.get(w.id) ?? null) : null);
   return {
@@ -936,6 +1124,10 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       if (shared.dictionary !== undefined) shared.dictionary = cleanDictionary(shared.dictionary);
       const v = settings.set(shared);
       if (shared.dictionary !== undefined || shared.spellcheck !== undefined) applySpelling();
+      if (shared.developerMode !== undefined) {
+        buildMenu();
+        if (shared.developerMode === false) for (const i of wins.values()) if (!i.win.isDestroyed()) i.win.webContents.closeDevTools();
+      }
       if (shared.deviceName !== undefined) for (const [root, a] of attached) if (a.opened && !a.file) void workerFor(root).call('automationSetDevice', [v.deviceName]).catch(() => undefined);
       if (shared.firstDayOfWeek !== undefined) for (const [root, a] of attached) if (a.opened && !a.file) void workerFor(root).call('setFirstDay', [v.firstDayOfWeek]).catch(() => undefined);
       if (shared.automationBackground === false) for (const a of attached.values()) if (a.windows.has(BACKGROUND)) void detach(a.root, BACKGROUND).then(() => maybeQuitIdle());
@@ -999,6 +1191,29 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     },
     async restartApp() {
       restartForUpdate();
+    },
+    async bootInfo() {
+      return { safeMode: SAFE_MODE };
+    },
+    async rendererReady() {
+      if (w) windowIsUp(w);
+    },
+    async inspectAt(x, y) {
+      if (!w || !settings.get().developerMode) return;
+      const z = w.webContents.getZoomFactor();
+      w.webContents.inspectElement(Math.round(x * z), Math.round(y * z));
+    },
+    async toggleDevTools() {
+      if (w && settings.get().developerMode) w.webContents.toggleDevTools();
+    },
+    async customCss(root) {
+      return customCssOf(root);
+    },
+    async customCssFile(scope, root) {
+      return customCssFileFor(scope, root);
+    },
+    async previousVersions() {
+      return previousVersionsNow();
     },
     async showInFolder(abs) {
       if (!path.isAbsolute(abs)) return 'Not an absolute path';
@@ -1407,7 +1622,7 @@ function registerIpc(): void {
             ? [a.root, { docs: true, dataDir: dataDirFor(a.root), notes: DOCS_NOTES, firstDay: settings.get().firstDayOfWeek }]
             : a.config
             ? [a.root, { config: true, dataDir: dataDirFor(a.root), notes: CONFIG_NOTES, firstDay: settings.get().firstDayOfWeek }]
-            : [given[0], { dataDir: dataDirFor(a.root), notes: noteTypesNow(), deviceName: settings.get().deviceName, firstDay: settings.get().firstDayOfWeek, globalDir: globalDir(), globalsEnabled: settings.get().globalsEnabled, appConfigDir: appConfigDir(), shippedDefaultsDir: shippedDefaultsDir() }];
+            : [given[0], { dataDir: dataDirFor(a.root), notes: noteTypesNow(), deviceName: settings.get().deviceName, firstDay: settings.get().firstDayOfWeek, globalDir: globalDir(), globalsEnabled: settings.get().globalsEnabled, appConfigDir: appConfigDir(), shippedDefaultsDir: shippedDefaultsDir(), safeMode: SAFE_MODE }];
           a.opened = (worker.call('openWorkspace', callArgs) as Promise<WorkspaceInfo>).then((r) => (a.file ? { ...r, root: a.root } : r)).catch((err) => {
             a.opened = null;
             throw err;
@@ -1530,7 +1745,13 @@ function buildMenu(): void {
         { type: 'separator' },
         { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
         { type: 'separator' },
-        { role: 'toggleDevTools' },
+        // developer mode only: the developer tools (Ctrl+Shift+I, and F12 through an item that is not shown)
+        ...(settings.get().developerMode
+          ? [
+              { label: 'Developer Tools', accelerator: 'CmdOrCtrl+Shift+I', click: (_i: unknown, bw: unknown) => asWin(bw)?.webContents.toggleDevTools() },
+              { label: 'Developer Tools (F12)', accelerator: 'F12', visible: false, click: (_i: unknown, bw: unknown) => asWin(bw)?.webContents.toggleDevTools() },
+            ]
+          : []),
       ],
     },
     {
@@ -1597,13 +1818,20 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
     const lv = e.level === 'error' ? 'error' : e.level === 'warning' ? 'warn' : 'debug';
     wl[lv](`console: ${e.message}${e.sourceId ? ` (${e.sourceId.split('/').pop()}:${e.lineNumber})` : ''}`);
   });
-  w.webContents.on('render-process-gone', (_e, d) => wl.error(`the window's renderer process is gone: reason=${d.reason} exitCode=${d.exitCode}`));
+  w.webContents.on('render-process-gone', (_e, d) => {
+    wl.error(`the window's renderer process is gone: reason=${d.reason} exitCode=${d.exitCode}`);
+    if (d.reason !== 'clean-exit' && d.reason !== 'killed') offerRecovery(w, `The window's process stopped (${d.reason}).`);
+  });
   w.on('unresponsive', () => wl.error('window became UNRESPONSIVE (its renderer is not handling events)'));
   w.on('responsive', () => wl.warn('window is responsive again'));
-  w.webContents.on('did-fail-load', (_e, code, desc, url) => wl.error(`failed to load ${url}: ${code} ${desc}`));
+  w.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    wl.error(`failed to load ${url}: ${code} ${desc}`);
+    if (isMainFrame && code !== -3) offerRecovery(w, `The window's page could not be loaded (${desc}).`);
+  });
   nativeTheme.themeSource = s.theme;
   w.setMenuBarVisibility(false);
   w.once('ready-to-show', () => w.show());
+  watchWindow(w);
   void w.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   w.webContents.setWindowOpenHandler(({ url }) => {
@@ -1650,6 +1878,9 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
     }, 4000);
   });
   w.on('closed', () => {
+    const watch = windowWatch.get(id);
+    if (watch) clearTimeout(watch);
+    windowWatch.delete(id);
     const others = wins.size - 1;
     const gone = wins.get(id);
     const goneState = gone && gone.state.tabs.length > 0 ? gone.state : gone?.lastState;
@@ -1794,7 +2025,7 @@ function runningVariant(appImage: string | null): ReturnType<typeof variantOf> {
  * So the lock is given up first, and an AppImage is started by a small detached shell that waits a moment (until this process
  * and its mount are gone) and then runs the new file.
  */
-function restartForUpdate(): void {
+function restartForUpdate(extraArgs: string[] = []): void {
   const appImage = process.env.APPIMAGE;
   log.info(`restarting${appImage ? ` from ${appImage}` : ''}`);
   app.releaseSingleInstanceLock();
@@ -1803,25 +2034,40 @@ function restartForUpdate(): void {
       // what the old AppImage runtime put in the environment describes the old mount: the new runtime sets its own
       const env = { ...process.env };
       for (const k of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'APPIMAGE_SILENT_INSTALL']) delete env[k];
-      const child = spawn('/bin/sh', ['-c', 'sleep 1; exec "$0"', appImage], { detached: true, stdio: 'ignore', env });
+      const child = spawn('/bin/sh', ['-c', 'sleep 1; exec "$0" "$@"', appImage, ...extraArgs], { detached: true, stdio: 'ignore', env });
       child.on('error', (e) => log.warn(`restart: could not start ${appImage}: ${e.message}`));
       child.unref();
     } catch (e) {
       log.warn(`restart: ${(e as Error).message}; trying the ordinary relaunch`);
-      app.relaunch({ execPath: appImage, args: [] });
+      app.relaunch({ execPath: appImage, args: extraArgs });
     }
-  } else app.relaunch();
+  } else app.relaunch(extraArgs.length ? { args: [...process.argv.slice(1).filter((a) => a !== '--safe-mode'), ...extraArgs] } : {});
   app.quit();
 }
 
 app.whenReady().then(() => {
+  if (SELF_TEST) {
+    void runAppSelfTest();
+    return;
+  }
   settings = new SettingsStore(path.join(app.getPath('userData'), 'settings.json'));
   const appImagePath = process.env.APPIMAGE && path.isAbsolute(process.env.APPIMAGE) ? process.env.APPIMAGE : null;
   updates = new UpdateManager({
     version: app.getVersion(),
     appImage: appImagePath,
     variant: runningVariant(appImagePath),
-    backupDir: path.join(app.getPath('userData'), 'previous-appimage'),
+    // the earlier version is kept next to the AppImage, where it can be seen and started
+    backupDir: appImagePath ? path.dirname(appImagePath) : path.join(app.getPath('userData'), 'previous-appimage'),
+    selfTest: (file) => runSelfTest(file),
+    skipVersion: () => readSkipVersion(STATE_DIR),
+    installed: ({ from, to, appImage }) => {
+      try {
+        writePreviousIndex(STATE_DIR, path.dirname(appImage));
+        writePending(STATE_DIR, { from, to, appImage });
+      } catch (e) {
+        log.warn(`could not write the failsafe notes: ${(e as Error).message}`);
+      }
+    },
     settings: () => settings.get(),
     remember: (patch) => settings.set(patch),
     fetch: (url, init) => net.fetch(url, init) as never,
@@ -1830,6 +2076,13 @@ app.whenReady().then(() => {
     },
   });
   updates.start();
+  if (appImagePath) {
+    try {
+      writePreviousIndex(STATE_DIR, path.dirname(appImagePath));
+    } catch {
+      /* the notes for AppRun are a convenience */
+    }
+  }
   const s0 = settings.get();
   applySpelling();
   log.info(`=== Cave Notes ${app.getVersion()} starting: electron ${process.versions.electron}, ${process.platform} ${process.arch}, pid ${process.pid}, log level ${logLevel()}`);

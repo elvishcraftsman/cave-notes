@@ -25,6 +25,10 @@ function Portal({ children }: { children: ComponentChildren }): null {
   return null;
 }
 
+/** The last right-click, when it was: a menu that opens from it can offer to inspect what was under the pointer (developer mode). */
+let lastContext: { x: number; y: number; t: number } | null = null;
+if (typeof document !== 'undefined') document.addEventListener('contextmenu', (e) => { lastContext = { x: e.clientX, y: e.clientY, t: performance.now() }; }, true);
+
 /**
  * A menu at a screen position (a context menu, or one hanging under a button). It is drawn on the page itself rather
  * than inside whatever opened it, so a scrolling or clipping parent (the tab strip) cannot cut it off or scroll when
@@ -34,6 +38,8 @@ function Portal({ children }: { children: ComponentChildren }): null {
 export function FloatingMenu({ x, y, onClose, children, ignore }: { x: number; y: number; onClose: () => void; children: ComponentChildren; ignore?: HTMLElement | null }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
+  // opened by a right-click (the menu is made in the same moment): developer mode adds Inspect at its end
+  const [inspectAt] = useState(() => (lastContext && performance.now() - lastContext.t < 400 ? { x: lastContext.x, y: lastContext.y } : null));
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -66,6 +72,12 @@ export function FloatingMenu({ x, y, onClose, children, ignore }: { x: number; y
     <Portal>
       <div class="popover floating" role="menu" ref={ref} style={{ left: `${pos.left}px`, top: `${pos.top}px` }}>
         {children}
+        {inspectAt && document.documentElement.dataset.developerMode === 'true' && (
+          <>
+            <div class="menu-separator" role="separator" />
+            <MenuItem label="Inspect" onClick={() => { onClose(); setTimeout(() => document.dispatchEvent(new CustomEvent('cave:inspect', { detail: inspectAt })), 60); }} />
+          </>
+        )}
       </div>
     </Portal>
   );
