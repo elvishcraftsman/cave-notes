@@ -453,3 +453,102 @@ export function withViewFileConfig(text: string, next: string): string {
   const at = viewFileConfig(text);
   return `${text.slice(0, at.from)}${next.replace(/\n+$/, '')}${at.from === 0 && at.to === text.length ? '\n' : ''}${text.slice(at.to)}`;
 }
+
+// ---------------------------------------------------------------- column options (the column menu of a table)
+
+/**
+ * Set or remove the format (`formats:`) or the summary (`footer:`) of one column of a view in the block's text. Column
+ * names are written in lower case, as the settings are read. `null` removes it, and the setting goes when it is empty.
+ */
+export function setColumnOption(source: string, index: number, kind: 'formats' | 'footer', column: string, value: string | null): string {
+  const doc = YAML.parseDocument(protectShortcodes(source));
+  if (doc.errors.length > 0) return source;
+  const map = viewMap(doc, index);
+  if (!map) return source;
+  const key = column.trim().toLowerCase();
+  let sub: unknown = map.get(kind, true);
+  if (!YAML.isMap(sub)) {
+    if (value === null) return source;
+    sub = doc.createNode({}) as YAML.YAMLMap;
+    map.set(kind, sub);
+  }
+  const m = sub as YAML.YAMLMap;
+  // an entry may be written in another case than the lower-case key: find it either way
+  const at = m.items.find((p) => String((p.key as { value?: unknown })?.value ?? p.key).trim().toLowerCase() === key);
+  if (value === null) {
+    if (at) m.items.splice(m.items.indexOf(at), 1);
+    if (m.items.length === 0) map.delete(kind);
+  } else if (at) at.value = doc.createNode(value) as never;
+  else m.set(key, value);
+  return dump(doc);
+}
+
+/**
+ * Add a formula column to a view, or change or remove one (`expr` null): `computed:` is written as `Name: ${expression}`. The
+ * expression is given without the `${ }`.
+ */
+export function setComputedColumn(source: string, index: number, name: string, expr: string | null): string {
+  const doc = YAML.parseDocument(protectShortcodes(source));
+  if (doc.errors.length > 0) return source;
+  const map = viewMap(doc, index);
+  if (!map) return source;
+  const parsed = parseViewConfig(dumpOne(doc, map));
+  const list: ComputedColumn[] = parsed.ok ? [...(parsed.config.computed ?? [])] : [];
+  const at = list.findIndex((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+  if (expr === null) {
+    if (at >= 0) list.splice(at, 1);
+  } else if (at >= 0) list[at] = { name: list[at]!.name, expr: expr.trim() };
+  else list.push({ name: name.trim(), expr: expr.trim() });
+  if (list.length === 0) map.delete('computed');
+  else map.set('computed', doc.createNode(Object.fromEntries(list.map((c) => [c.name, `\${${c.expr}}`]))));
+  return dump(doc);
+}
+
+/** The settings of one view of a document as text (to read them with `parseViewConfig`). */
+function dumpOne(doc: YAML.Document, map: YAML.YAMLMap): string {
+  const copy = new YAML.Document(map.toJSON());
+  void doc;
+  return copy.toString({ lineWidth: 0 });
+}
+
+/** What kinds of property the “+” of a table offers. */
+export const PROPERTY_TYPES = [
+  { id: 'text', label: 'Text', hint: 'Any words' },
+  { id: 'number', label: 'Number', hint: 'Can be added up and sorted as numbers' },
+  { id: 'date', label: 'Date', hint: 'Picked from a calendar; shows in calendars' },
+  { id: 'select', label: 'Select', hint: 'One choice from a list you write' },
+  { id: 'checkbox', label: 'Checkbox', hint: 'Yes or no' },
+  { id: 'links', label: 'Links to pages', hint: 'A list of pages, written as [[Page]]' },
+  { id: 'formula', label: 'Formula', hint: 'Worked out from other properties or related pages' },
+] as const;
+export type PropertyType = (typeof PROPERTY_TYPES)[number]['id'];
+
+/** The schema entry for a property type (`choices` for a select). Formulas are not properties of a page, so they have none. */
+export function schemaDefFor(type: PropertyType, choices: string[] = []): Record<string, unknown> | null {
+  switch (type) {
+    case 'text': return { type: 'string' };
+    case 'number': return { type: 'number' };
+    case 'date': return { type: 'date' };
+    case 'checkbox': return { type: 'bool' };
+    case 'links': return { type: 'list' };
+    case 'select': return { type: 'enum', values: choices };
+    default: return null;
+  }
+}
+
+/**
+ * Declare a property in the text of a workspace's `schema:` section (`name: { type: date }`). Returns the new text, or null
+ * when the text cannot be read or the name is already declared.
+ */
+export function addSchemaEntry(text: string, name: string, def: Record<string, unknown>): string | null {
+  const doc = YAML.parseDocument(text);
+  if (doc.errors.length > 0) return null;
+  if (doc.contents === null || (YAML.isScalar(doc.contents) && doc.contents.value === null)) doc.contents = new YAML.YAMLMap() as never;
+  if (!YAML.isMap(doc.contents)) return null;
+  const map = doc.contents as YAML.YAMLMap;
+  if (map.items.some((p) => String((p.key as { value?: unknown })?.value ?? p.key).toLowerCase() === name.toLowerCase())) return null;
+  const node = doc.createNode(def) as YAML.YAMLMap;
+  node.flow = true;
+  map.set(name, node);
+  return doc.toString({ lineWidth: 0, flowCollectionPadding: true }).trimEnd();
+}

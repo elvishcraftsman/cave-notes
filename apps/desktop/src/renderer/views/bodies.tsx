@@ -1,6 +1,7 @@
+import { ColumnMenu } from './ColumnMenu';
 import type { AttributeKey, RelationDef } from '../../shared/api';
 import {
-  attrsOf, summarize, calendarMonth, colorValue, dayOf, formatAttr, clipTitle, groupRows, initialMonth, pickColumns, viewColumns, relationAliases, shiftMonth, sortRows, valuesOf,
+  attrsOf, summarize, setComputedColumn, updateViewSource, calendarMonth, colorValue, dayOf, formatAttr, clipTitle, groupRows, initialMonth, pickColumns, viewColumns, relationAliases, shiftMonth, sortRows, valuesOf,
   type Row, type ViewConfig,
 } from '@cave-notes/ui-views';
 import type { JSX } from 'preact';
@@ -18,6 +19,8 @@ export interface BodyProps {
   keys: AttributeKey[];
   /** change the block's settings */
   update: (patch: Partial<Record<keyof ViewConfig, string | number | boolean | string[] | null>>) => void;
+  /** change the settings text of this view in a way `update` cannot say (formats, summaries, formula columns): gets the block's text and this view's number */
+  edit: (change: (source: string, index: number) => string) => void;
   /** the query the view runs (`$this` already worked out): what a page dropped on the view has to satisfy */
   query: string;
   /** the rows ticked for a bulk action (tables and lists) */
@@ -256,10 +259,17 @@ function GroupCheck({ paths, selection, name, class: cls }: { paths: string[]; s
   return <input ref={ref} type="checkbox" class={cls} aria-label={`Select all in ${name}`} title={`Select all in ${name}`} checked={all} onChange={(e) => selection.setMany(paths, (e.currentTarget as HTMLInputElement).checked)} />;
 }
 
-export function TableBody({ ctl, config, rows, keys, update, selection, query }: BodyProps): JSX.Element {
+export function TableBody({ ctl, config, rows, keys, update, edit, selection, query }: BodyProps): JSX.Element {
   const cols = viewColumns(config, rows, 4, relationAliases(ctl.saved.value.relations));
   const hideTitle = config.hideTitle === true;
   const [dragCol, setDragCol] = useState<string | null>(null);
+  // the menu of a column header, and the “+” that adds a property
+  const [colMenu, setColMenu] = useState<{ column: string; x: number; y: number } | null>(null);
+  const addProperty = (): void =>
+    ctl.askNewProperty(cols, ({ name, formula }) => {
+      if (formula !== null) edit((src, i) => (config.columns ? updateViewSource(setComputedColumn(src, i, name, formula), i, { columns: [...cols, name] }) : setComputedColumn(src, i, name, formula)));
+      else update({ columns: [...cols, name] });
+    });
   const dropCol = (target: string): void => {
     if (!dragCol || dragCol === target) return setDragCol(null);
     const list = cols.filter((c) => c !== dragCol);
@@ -318,6 +328,7 @@ export function TableBody({ ctl, config, rows, keys, update, selection, query }:
   });
   return (
     <div class="vb-scroll">
+      {colMenu && <ColumnMenu ctl={ctl} config={config} cols={cols} column={colMenu.column} x={colMenu.x} y={colMenu.y} update={update} edit={edit} onClose={() => setColMenu(null)} />}
       <table ref={table} class={`vb-table ${config.wrap ? 'vb-wrap' : ''}`} onKeyDown={(e) => onGridKeyDown(e as KeyboardEvent, grid)} onPaste={(e) => onGridPaste(e as ClipboardEvent, grid)}>
         <thead>
           <tr>
@@ -328,13 +339,17 @@ export function TableBody({ ctl, config, rows, keys, update, selection, query }:
             )}
             {hideTitle && <th class="vb-open" aria-label="Open" />}
             {cols.map((c) => (
-              <th key={c} class={`${isFit(ctl, c, keys) ? 'fit' : ''} ${dragCol && dragCol !== c ? 'drop' : ''}`} draggable onDragStart={() => setDragCol(c)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); dropCol(c); }} onDragEnd={() => setDragCol(null)} aria-sort={sort?.key === c ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+              <th key={c} class={`${isFit(ctl, c, keys) ? 'fit' : ''} ${dragCol && dragCol !== c ? 'drop' : ''}`} draggable onDragStart={() => setDragCol(c)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); dropCol(c); }} onDragEnd={() => setDragCol(null)} aria-sort={sort?.key === c ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} onContextMenu={(e) => { e.preventDefault(); setColMenu({ column: c, x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY }); }}>
                 <button class="vb-th" onClick={() => setSort(sort?.key === c ? (sort.dir === 'asc' ? { key: c, dir: 'desc' } : null) : { key: c, dir: 'asc' })}>
                   {label(c)}
                   {sort?.key === c && <span class="vb-sort">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
                 </button>
+                <button class="vb-th-menu" aria-label={`Menu of the column ${label(c)}`} aria-haspopup="menu" title="Sort, group, hide, format, summarize, freeze and more" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setColMenu({ column: c, x: r.left, y: r.bottom + 2 }); }}>▾</button>
               </th>
             ))}
+            <th class="vb-add-col">
+              <button class="vb-add-prop" aria-label="Add a property" title="Add a property (choose its kind) or a formula column" onClick={addProperty}>+</button>
+            </th>
           </tr>
         </thead>
         {groups.map((g) => (

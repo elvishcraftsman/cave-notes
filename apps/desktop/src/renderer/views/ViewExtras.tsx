@@ -450,8 +450,8 @@ export function SelectionBar({ count, keys, blocked, onDuplicate, onMove, onDele
       <button class="pill-button small" disabled={blocked} title={blocked ? 'Available when the index is up to date' : undefined} onClick={onMove}>Move…</button>
       <button class="pill-button small destructive" onClick={onDelete}>Delete</button>
       <span class="vb-set">
-        <select aria-label="Attribute to set" value={key} onChange={(e) => { setKey((e.currentTarget as HTMLSelectElement).value); setValue(''); }}>
-          <option value="">Set attribute…</option>
+        <select aria-label="Property to set" value={key} onChange={(e) => { setKey((e.currentTarget as HTMLSelectElement).value); setValue(''); }}>
+          <option value="">Set property…</option>
           {keys.map((k) => <option key={k.key} value={k.key}>{k.key}</option>)}
         </select>
         {key && (info?.type === 'bool' ? (
@@ -462,7 +462,7 @@ export function SelectionBar({ count, keys, blocked, onDuplicate, onMove, onDele
           <input aria-label="Value" type={info?.type === 'date' ? 'date' : info?.type === 'number' ? 'number' : 'text'} placeholder={info?.list ? 'a, b, c' : 'value'} value={value} onInput={(e) => setValue((e.currentTarget as HTMLInputElement).value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') apply(false); }} />
         ))}
         {key && <button class="pill-button small" disabled={blocked} title={blocked ? 'Available when the index is up to date' : undefined} onClick={() => apply(false)}>Apply</button>}
-        {key && <button class="pill-button small" disabled={blocked} title={blocked ? 'Available when the index is up to date' : 'Take the attribute away from every selected page'} onClick={() => apply(true)}>Remove</button>}
+        {key && <button class="pill-button small" disabled={blocked} title={blocked ? 'Available when the index is up to date' : 'Take the property away from every selected page'} onClick={() => apply(true)}>Remove</button>}
       </span>
       <button class="pill-button small flat" onClick={onClear}>Clear selection</button>
     </div>

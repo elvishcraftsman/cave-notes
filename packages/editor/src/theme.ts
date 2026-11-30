@@ -227,6 +227,8 @@ export const formatMenuCss = `
   font-family: var(--ui-font, inherit); font-size: 14px; }
 .cm-format-row { display: flex; align-items: center; gap: 2px; }
 .cm-format-group { display: flex; align-items: center; gap: 1px; }
+.cm-format-lint { display: flex; flex-direction: column; align-items: stretch; border-bottom: 1px solid var(--border); margin-bottom: 4px; padding-bottom: 2px; }
+.cm-format-lintrow { justify-content: flex-start; padding: 0 8px; font-size: 13px; width: auto; }
 .cm-format-inspect { align-self: stretch; justify-content: flex-start; margin-top: 2px; border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; padding: 0 8px; font-size: 13px; opacity: .85; }
 .cm-format-divider { align-self: stretch; width: 1px; margin: 4px 4px; background: var(--border); }
 .cm-format-split { display: flex; align-items: center; }

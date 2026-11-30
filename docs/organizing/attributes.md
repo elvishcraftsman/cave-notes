@@ -6,6 +6,8 @@ order: 1
 
 Attributes are facts about a page: `status: done`, `due: 2026-12-01`, `tags: [a, b]`. Search and database views use them.
 
+**Property or attribute?** The same thing. In the app's menus, dialogs and messages these are called **properties** (and a database view is a **view**); this documentation and the settings text, where they are written as YAML, say **attributes**, and call the text that finds pages a **query**.
+
 A page starts with **no attributes**. It gets them from three places.
 
 ## Where attributes come from
@@ -232,7 +234,7 @@ In a page's frontmatter and in a ```` ```view ```` block, the editor helps with 
 
 - **Hover hints.** A name Cave Notes itself reads (the table above, and the settings of a view) is underlined with dots in the accent colour; rest the pointer on it to read what it does. An attribute that your **schema** declares is underlined in a different colour (teal by default); its hint says what the schema knows: the type, the choices of a select, what choosing a value sets (`implies`) and on how many pages it is used. Reserved names win: if the schema declares an attribute with a reserved name, the reserved explanation is shown.
 - **Completion.** At the start of a line the editor offers the reserved names and your attributes; after `name:` it offers the values that fit: the choices of a select, `true`/`false`, and the words that `hidden`, `defaults` and `inheritance` take. In a view block it offers the settings, the values of `type`, `groupDir` and `relationFiles`, attribute names for `sort`, `group`, `date`, `cover`, `columns` and `newFields`, and inside a query the names of attributes (and the choices after `name:`) and, after `!`, your saved queries. `[[` still completes page names. Press `Ctrl+Space` to ask for a list.
-- **Checks.** A wavy underline marks something that cannot work, with the reason on hover (red: it will not work; amber: it is doubtful). Frontmatter: a value that does not fit the schema (a choice that is not listed, a number, date or yes/no that is none), `order` that is not a number, `hidden` with a word that hides nothing, `defaults` or `inheritance` with an unknown value, and a `children:` or `files:` that has no attributes below it. View blocks: a setting that does not exist, an unknown `type`, a `limit` or `pageSize` that is not a number, a board without `group:`, a calendar without `date:`, and a `query: !Name` that names no view or saved query. Wrong YAML is still shown with the red outline and the *Invalid YAML* tag.
+- **Checks.** A wavy underline marks something that cannot work, with the reason on hover (red: it will not work; amber: it is doubtful). Frontmatter: a value that does not fit the schema (a choice that is not listed, a number, date or yes/no that is none), `order` that is not a number, `hidden` with a word that hides nothing, `defaults` or `inheritance` with an unknown value, and a `children:` or `files:` that has no attributes below it. View blocks: a setting that does not exist, an unknown `type`, a `limit` or `pageSize` that is not a number, a board without `group:`, a calendar without `date:`, and a `query: !Name` that names no view or saved query. Wrong YAML is still shown with the red outline and the *Invalid YAML* tag. **Right-click an underlined mistake** for **Fix:** (when the likely cure is clear: the nearest choice of a select, the nearest view type or setting name) and **Learn more…**, which opens this documentation at the right place.
 
 ## Examples
 

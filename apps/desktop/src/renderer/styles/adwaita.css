@@ -1400,3 +1400,28 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .vb-peek-prop dd { margin: 0; min-width: 0; }
 .vb-peek-btn { opacity: 0; margin-left: 6px; background: none; border: 0; cursor: pointer; color: inherit; padding: 0 4px; }
 .vb-table tr:hover .vb-peek-btn, .vb-peek-btn:focus-visible { opacity: 0.7; }
+
+/* a view with nothing to show: why, and what to do about it */
+.vb-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 8px 0; padding: 12px 14px; border: 1px dashed var(--border); border-radius: var(--radius-lg); color: var(--dim-fg); }
+.vb-empty-msg { margin: 0; color: var(--view-fg); }
+.vb-empty-code { padding: 2px 6px; border-radius: 6px; background: var(--card-bg); color: var(--view-fg); font-family: var(--mono-font); font-size: 13px; }
+.vb-empty-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* the filter builder: counts per row, the total, and the same filters as text */
+.fb-count { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--card-bg); color: var(--dim-fg); font-size: 12px; white-space: nowrap; }
+.fb-total { margin: 4px 0 0; font-size: 12px; color: var(--dim-fg); }
+.fb-text { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
+.fb-text-label { font-size: 12px; color: var(--dim-fg); }
+.fb-text-input { font-family: var(--mono-font); font-size: 13px; }
+.fb-text-hint { font-size: 12px; color: var(--dim-fg); }
+.view-block.error { flex-wrap: wrap; }
+.view-error-msg { flex: 1 1 240px; }
+.view-error-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* the column menu button and the “+” in a table header */
+.vb-th-menu { all: unset; cursor: pointer; padding: 0 4px; margin-left: 2px; border-radius: 4px; color: var(--dim-fg); font-size: 11px; opacity: 0; }
+.vb-table th:hover .vb-th-menu, .vb-th-menu:focus-visible { opacity: 1; }
+.vb-th-menu:hover { background: var(--hover-bg); }
+.vb-add-col { width: 1%; }
+.vb-add-prop { all: unset; cursor: pointer; padding: 0 8px; border-radius: 6px; color: var(--dim-fg); font-size: 16px; line-height: 1.4; }
+.vb-add-prop:hover, .vb-add-prop:focus-visible { background: var(--hover-bg); color: var(--view-fg); }

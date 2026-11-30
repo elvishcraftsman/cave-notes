@@ -6,7 +6,7 @@ import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { createSearchPanel } from './searchPanel';
 import { type SchemaHint, refreshHints, yamlDocument, yamlHints } from './yamlHints';
 import { yamlCompletionSource } from './yamlComplete';
-import { slashCompletionSource } from './slashMenu';
+import { slashCompletionSource, slashExtras } from './slashMenu';
 import type { FootnoteOrphan } from './footnotes';
 import { addFrontmatter, attributeBar, hasFrontmatter } from './attributes';
 import { viewBlockHost, type ViewBlockHost } from './blocks';
@@ -109,6 +109,8 @@ export interface EditorOptions {
   onFootnoteOrphan?: (o: FootnoteOrphan) => void;
   /** A slash at the start of a line lists what the selection menu offers (for a keyboard; a touch screen has its own bar). */
   slashMenu?: boolean;
+  /** More entries for the `/` menu (starter pages); each is run, after the slash is taken away, with the editor view. */
+  slashItems?: Array<{ label: string; detail: string; run: (view: EditorView) => void }>;
   /** The editor lost focus. */
   onBlur?: () => void;
   /** Suggestions for text typed after "[[". */
@@ -402,6 +404,7 @@ export class NoteEditor {
       codeActionsTheme,
       divs(),
       conflicts(),
+      o.slashMenu && o.slashItems?.length ? slashExtras.of(o.slashItems) : [],
       o.codeRun ? codeRunHost.of(o.codeRun) : [],
       o.viewBlock ? viewBlockHost.of(o.viewBlock) : [],
       o.onExportTable ? tableExportHost.of(o.onExportTable) : [],

@@ -58,7 +58,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 
 function helpPanel(): HTMLElement {
   const box = el('div', 'cm-attr-help');
-  box.append(el('strong', undefined, 'Page attributes are YAML frontmatter'));
+  box.append(el('strong', undefined, 'Page properties are YAML frontmatter'));
   box.append(el('p', undefined, 'A block of key: value lines between two --- lines, at the very top of the page. Indent with spaces, not tabs. A # starts a comment.'));
   box.append(el('pre', undefined, EXAMPLE));
   const list = el('dl');
@@ -87,7 +87,7 @@ class AttributeBarWidget extends WidgetType {
     const wrap = el('div', `cm-attrbar${this.help ? ' cm-attrbar-open' : ''}${this.has ? ' cm-attrbar-float' : ''}`);
     const row = el('div', 'cm-attrbar-row');
     if (!this.has) {
-      const add = el('button', 'cm-attr-add', '+ Add attributes');
+      const add = el('button', 'cm-attr-add', '+ Add properties');
       add.type = 'button';
       add.title = 'Add a YAML frontmatter block to this page';
       add.addEventListener('mousedown', (e) => e.preventDefault());
@@ -96,8 +96,8 @@ class AttributeBarWidget extends WidgetType {
     }
     const info = el('button', 'cm-attr-info', 'i');
     info.type = 'button';
-    info.title = 'How attributes are written';
-    info.setAttribute('aria-label', 'Show how attributes are written');
+    info.title = 'How properties are written';
+    info.setAttribute('aria-label', 'Show how properties are written');
     info.setAttribute('aria-expanded', String(this.help));
     info.addEventListener('mousedown', (e) => e.preventDefault());
     info.addEventListener('click', () => view.dispatch({ effects: setAttributeHelp.of(!this.help) }));

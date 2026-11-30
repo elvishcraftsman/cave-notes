@@ -155,7 +155,7 @@ export class InputWidget extends WidgetType {
     if (this.key === null) {
       const bad = document.createElement('span');
       bad.className = 'cm-expression cm-expression-bad';
-      bad.textContent = 'An input box names one attribute of this page: ${=this.name}';
+      bad.textContent = 'An input box names one property of this page: ${=this.name}';
       bad.title = `\${${this.expr}}`;
       return bad;
     }
@@ -166,7 +166,7 @@ export class InputWidget extends WidgetType {
     input.value = this.value;
     input.placeholder = key;
     input.spellcheck = false;
-    input.title = `${key}: Enter or Tab saves it in the page's attributes, Esc puts it back`;
+    input.title = `${key}: Enter or Tab saves it in the page's properties, Esc puts it back`;
     input.setAttribute('aria-label', key);
     input.disabled = view.state.readOnly;
     if (/^-?[\d.,$() ]*$/.test(this.value)) input.inputMode = 'decimal';

@@ -1,5 +1,5 @@
 import type { ViewBlockApi, ViewBlockHost, ViewFileEditorHost } from '@cave-notes/editor';
-import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, clausesOf, csvRecords, duplicateViewInSource, newPageContent, newPageDefaults, fieldsFor, ownQueryOf, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
+import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, csvRecords, duplicateViewInSource, newPageContent, newPageDefaults, fieldsFor, ownQueryOf, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
 import { type JSX, render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AttributeKey } from '../../shared/api';
@@ -7,6 +7,8 @@ import type { Controller } from '../controller';
 import { Icon, type IconName } from '../components/icons';
 import { FloatingMenu, MenuItem } from '../components/Overlays';
 import { CalendarBody, GalleryBody, KanbanBody, ListBody, TableBody, type BodyProps } from './bodies';
+import { EmptyView } from './EmptyView';
+import { ViewError } from './ViewError';
 import { FilterBuilder } from './FilterBuilder';
 import { ColorRules, NewRow, Pager, PropsPanel, SelectionBar, SortEditor } from './ViewExtras';
 
@@ -171,15 +173,12 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
 
   if (!config) {
     return (
-      <div class="view-block error" data-view-error>
-        <Icon name="warning" size={14} />
-        <span>{parsed.ok ? '' : parsed.error}</span>
-        <button class="pill-button small" onClick={() => api.edit()}>Edit settings</button>
-      </div>
+      <ViewError message={parsed.ok ? '' : parsed.error} source={source} onFix={(text) => api.updateSource(text)} onEdit={() => api.edit()} onLearn={(page, heading) => void ctl.openDocumentation(page, heading)} />
     );
   }
 
   const update: BodyProps['update'] = (patch) => api.updateSource(updateViewSource(source, idx, patch));
+  const edit: BodyProps['edit'] = (change) => api.updateSource(change(source, idx));
   // the filter builder works on the view's own filters; a `!Name` shortcode in front is kept as it is
   const ownQuery = ownQueryOf(source, idx);
   const shortcode = shortcodeOf(ownQuery);
@@ -232,24 +231,19 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
     if (records.length === 0) { ctl.toast('That file has no records.'); return; }
     const batch = records.slice(0, 500);
     const titleCol = columns.find((c) => c.toLowerCase() === 'title') ?? (config.hideTitle ? undefined : columns[0]);
-    const ok = await ctl.confirm({
-      title: `Import ${batch.length} ${batch.length === 1 ? 'record' : 'records'}?`,
-      body: `${file.name}: each row becomes a page here${titleCol ? `, titled by “${titleCol}”` : ' (named with a number)'}; the other columns (${columns.filter((c) => c !== titleCol).join(', ') || 'none'}) become attributes.${records.length > batch.length ? ` Only the first ${batch.length} are imported.` : ''}`,
-      confirm: 'Import',
-    });
-    if (!ok) return;
     const defaults = newPageDefaults(query);
     const types = Object.fromEntries(keys.map((k) => [k.key, { type: k.type, list: !!k.list }]));
     let made = 0;
+    const madePaths: string[] = [];
     for (const rec of batch) {
       const title = titleCol ? (rec[titleCol] ?? '') : '';
       if (!title && !config.hideTitle) continue;
       const values: Record<string, string> = { ...defaults.attrs };
       for (const [c, v] of Object.entries(rec)) if (c !== titleCol) values[c] = types[c]?.list ? v.split(/;|,/).map((x) => x.trim()).filter(Boolean).join(', ') : v;
-      const created = await ctl.createViewPage(title, newPageContent(title, values, types, {}, !config.hideTitle), defaults.under, { numbered: config.hideTitle === true, startAt: total + 1 + made, quiet: true });
+      const created = await ctl.createViewPage(title, newPageContent(title, values, types, {}, !config.hideTitle), defaults.under, { numbered: config.hideTitle === true, startAt: total + 1 + made, quiet: true, collect: madePaths });
       if (created) made++;
     }
-    ctl.toast(`Imported ${made} ${made === 1 ? 'record' : 'records'}.`);
+    ctl.toast(`Imported ${made} ${made === 1 ? 'record' : 'records'} from ${file.name}.`, made > 0 ? { label: 'Undo', run: () => void ctl.trashMade(madePaths) } : undefined);
   };
 
   const panelButton = (id: 'filter' | 'props' | 'sort' | 'colors', content: JSX.Element): JSX.Element => (
@@ -407,7 +401,15 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
 
       {panel === 'filter' && (
         <PanelBox onClose={() => setPanel(null)} id="filter" label="filters">
-          <FilterBuilder query={builderQuery} fields={fieldsFor(keys)} onChange={setBuilderQuery} loadValues={async (k) => (await ctl.facetValues(k, '')).map((v) => v.value)} />
+          <FilterBuilder query={builderQuery} fields={fieldsFor(keys)} onChange={setBuilderQuery} loadValues={async (k) => (await ctl.facetValues(k, '')).map((v) => v.value)} count={async (q) => {
+            const resolved = resolveQuery({ query: q }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) });
+            if (resolved.trim() === '') return null;
+            try {
+              return (await ctl.queryView(resolved, null, 1, 0, [])).total;
+            } catch {
+              return null;
+            }
+          }} />
           <div class="vb-saved">
             {saved.queries.length > 0 && (
               <label>Saved query <select aria-label="Add a saved query" value="" onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) setBuilderQuery(`${builderQuery} saved:${/^[\w-]+$/.test(v) ? v : `"${v}"`}`.trim()); }}>
@@ -472,7 +474,15 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
       )}
 
       {data.failure && <p class="vb-note warn">Could not run this view: {data.failure}</p>}
-      {data.errors.length > 0 && <p class="vb-note warn">{data.errors.join(' ')}</p>}
+      {data.errors.length > 0 && (
+        <p class="vb-note warn">
+          {data.errors.join(' ')}
+          {(() => {
+            const h = data.errors.map(helpForQueryNote).find((x) => x);
+            return h ? <> <button type="button" class="about-link" data-learn onClick={() => void ctl.openDocumentation(h.page, h.heading)}>Learn more</button></> : null;
+          })()}
+        </p>
+      )}
       {!ctl.indexFresh.value && query.trim() !== '' && (
         <p class="vb-note vb-stale" role="status" data-stale>
           The index is still being brought up to date, so these rows may be out of date. Moving and changing many pages at once wait until it is done.
@@ -481,7 +491,14 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
       {query.trim() === '' ? (
         <p class="vb-note">Add a filter to choose which pages appear here.</p>
       ) : data.rows.length === 0 && !data.loading && !data.failure ? (
-        <p class="vb-note" data-empty>No pages match.</p>
+        <EmptyView
+          explanation={explainEmpty(builderQuery, keys.map((k) => k.key), { canAdd: config.type !== 'calendar' })}
+          onFix={(f) => {
+            if (f.kind === 'add-page') setAdding(true);
+            else if (f.kind === 'edit-filters') setPanel('filter');
+            else setBuilderQuery(applyFix(builderQuery, f));
+          }}
+        />
       ) : (
         <div class={`vb-body ${data.loading ? 'loading' : ''}`}>
           {selection && selected.size > 0 && (
@@ -496,7 +513,7 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
               onClear={() => setSelected(new Set())}
             />
           )}
-          <BodyView ctl={ctl} config={config} rows={rowsShown} keys={keys} update={update} selection={selection} query={query} />
+          <BodyView ctl={ctl} config={config} rows={rowsShown} keys={keys} update={update} edit={edit} selection={selection} query={query} />
         </div>
       )}
       {paged && <Pager page={pageNo} size={pageSize} total={total} onPage={setPageNo} onSize={(n) => update({ pageSize: n })} />}
@@ -506,9 +523,10 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
       {menu && (
         <FloatingMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           <MenuItem icon="settings" label="Edit Settings as Text" onClick={() => { setMenu(null); api.edit(); }} />
-          <MenuItem icon="trash" label="Delete Query View…" destructive onClick={() => {
+          <MenuItem icon="trash" label="Delete View" destructive onClick={() => {
             setMenu(null);
-            void ctl.confirm({ title: 'Delete this query view?', body: 'The view is removed from this page. The pages it shows are not touched. Undo (Ctrl+Z) brings the view back.', confirm: 'Delete View', destructive: true }).then((ok) => { if (ok) api.remove(); });
+            api.remove();
+            ctl.toast('View deleted. The pages it showed are not touched.', { label: 'Undo', run: () => ctl.undoEdit() });
           }} />
         </FloatingMenu>
       )}

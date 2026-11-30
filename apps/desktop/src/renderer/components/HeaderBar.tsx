@@ -109,11 +109,13 @@ export function MainMenuItems({ ctl, run }: { ctl: Controller; run: (fn: () => v
     <>
       <MenuToolbar ctl={ctl} run={run} />
       {ctl.caps.softKeyboard && <MenuItem icon="cave" label="Workspaces and tabs…" onClick={run(() => { ctl.tabSwitcherOpen.value = true; })} />}
+      {ws && <MenuItem icon="plus" label="New Page" shortcut="Ctrl+N" onClick={run(() => void ctl.newPage())} />}
       <MenuItem icon="folder" label="Open Folder…" shortcut="Ctrl+O" onClick={run(() => void ctl.chooseWorkspace())} />
       {ws && ctl.caps.exportDocuments && ctl.current.value?.exists && <MenuItem icon="page" label="Export Page…" shortcut="Ctrl+Shift+E" onClick={run(() => ctl.openExport())} />}
       <div class="menu-separator" />
       <MenuItem icon="menu" label="Preferences…" shortcut="Ctrl+," onClick={run(() => ctl.openPreferences())} />
       <div class="menu-separator" />
+      {ctl.caps.windows && <MenuItem icon="help" label="Keyboard Shortcuts" shortcut="Ctrl+/" onClick={run(() => ctl.openHelp('shortcuts'))} />}
       <MenuItem icon="help" label="Help" shortcut="F1" onClick={run(() => ctl.openHelp('docs'))} />
     </>
   );

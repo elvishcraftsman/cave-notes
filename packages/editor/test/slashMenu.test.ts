@@ -31,4 +31,29 @@ describe('the slash menu', () => {
     (opt.apply as (v: unknown, c: unknown, f: number, t: number) => void)(ed.view, opt, 1, 3);
     expect(ed.text()).toBe('## ');
   });
+  const run = (text: string, label: string): NoteEditor => {
+    const { ed, res } = at(text);
+    const slash = text.indexOf('/');
+    const opt = res!.options.find((o) => o.label === label)!;
+    expect(opt, label).toBeTruthy();
+    (opt.apply as (v: unknown, c: unknown, f: number, t: number) => void)(ed.view, opt, slash + 1, text.indexOf('|'));
+    return ed;
+  };
+  it('also offers what is not formatting: links, embeds, a divider, the date, properties', () => {
+    const labels = at('/|').res!.options.map((o) => o.label);
+    expect(labels).toEqual(expect.arrayContaining(['Link to a page', 'Embed a page or file', 'Divider', 'Today’s date', 'Properties']));
+  });
+  it('writes a link or an embed with the cursor inside it', () => {
+    expect(run('/|', 'Link to a page').text()).toBe('[[]]');
+    expect(run('/|', 'Embed a page or file').text()).toBe('![[]]');
+  });
+  it('puts a blank line before a divider that follows text, so the text does not become a heading', () => {
+    expect(run('Some text\n/|', 'Divider').text()).toBe('Some text\n\n---\n\n');
+    expect(run('Some text\n\n/|', 'Divider').text()).toBe('Some text\n\n---\n\n');
+  });
+  it('writes today’s date, and offers properties only on a page without them', () => {
+    expect(run('/|', 'Today’s date').text()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(run('/|', 'Properties').text()).toBe('---\n\n---\n');
+    expect(at('---\ntitle: x\n---\n/|').res!.options.map((o) => o.label)).not.toContain('Properties');
+  });
 });

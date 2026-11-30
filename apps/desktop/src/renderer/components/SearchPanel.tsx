@@ -51,7 +51,7 @@ function Facets({ ctl }: { ctl: Controller }): JSX.Element {
 const KIND_LABELS: Array<{ key: 'text' | 'headings' | 'attributes' | 'code'; label: string; title: string }> = [
   { key: 'text', label: 'Text', title: 'Paragraphs, lists, quotations and tables' },
   { key: 'headings', label: 'Headings', title: 'Heading lines' },
-  { key: 'attributes', label: 'Attributes', title: 'The attributes at the top of a page' },
+  { key: 'attributes', label: 'Properties', title: 'The properties at the top of a page' },
   { key: 'code', label: 'Code', title: 'Fenced code blocks' },
 ];
 

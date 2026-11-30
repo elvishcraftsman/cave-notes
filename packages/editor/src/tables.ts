@@ -676,7 +676,7 @@ class TableEditor {
       // an input cell shows the attribute; typing in it writes the attribute, not the table
       td.dataset.attr = key;
       td.dataset.placeholder = key; // shown, dimmed, while the field is empty
-      td.title = `${key} (saved in the page's attributes)`;
+      td.title = `${key} (saved in the page's properties)`;
       td.textContent = frontmatterValue(this.view.state.doc, key);
       return;
     }

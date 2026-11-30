@@ -1,8 +1,11 @@
 export { COLOR_NAMES, colorValue, type ColorRule } from './config';
 export type { ComputedColumn } from './config';
 export { FOOTER_NAMES, FORMAT_NAMES, applyFormat, coerceValue, csvRecords, parseCsv, summarize, withComputed, type Shown } from './format';
-export { duplicateViewInSource } from './config';
+export { duplicateViewInSource, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, setColumnOption, setComputedColumn, type PropertyType } from './config';
 export { NEW_VIEW_FILE, VIEW_FILE_EXT, viewFileConfig, withViewFileConfig, NEW_VIEW_TEMPLATE, addViewToSource, ownQueryOf, parseViewConfig, parseViewSet, protectShortcodes, removeViewFromSource, setOpenView, savedViewTemplate, shortcodeOf, updateConfigSource, updateViewSource, VIEW_TYPES, type ParseResult, type ViewConfig, type ViewSet, type ViewType } from './config';
+export { STARTERS, starterMarkdown, starterPageText, type Starter } from './starters';
+export { helpForQueryNote, helpForViewError, type ErrorHelp } from './errorHelp';
+export { SEARCH_KEYS, applyFix, closestName, distance, explainEmpty, type EmptyExplanation, type Fix } from './diagnose';
 export { parseForeign, splitForeign, withoutSort, type ForeignRef, type Split } from './federate';
 export { expandSaved, newPageContent, newPageDefaults, placementOf, resolveQuery } from './query';
 export {

@@ -402,9 +402,24 @@ A view can be a page of its own: a file ending in `.view` (**New → New View…
 - Other front matter keys and any text after the front matter belong to the page (attributes, a description).
 - `![[Tasks.view]]` embeds it in a page, drawn as the view. There `$this` is the page that holds the embed, so one view file can serve many pages; tab and filter changes made in an embed last only while it is shown. **Open** goes to the file itself.
 
+## Working in a view
+
+Everything a view's settings say can be done with menus, and what you do is written into the settings for you. The text stays underneath, for anyone who likes it.
+
+- **The Filter button** (in the controls, under the arrow at the toolbar's end) lists the filters as rows. Beside each row is **how many pages that filter matches by itself**, and under them how many match all together, so you see what a filter does before you rely on it. Under the rows, **the same filters as text** (for example `under:$this status:todo`) is a text box: change the rows and the text follows; type in the text and the rows follow. That is the way to learn the query language: watch what the rows write.
+- **The column menu.** Point at a table header and use the small ▾ (or right-click the header): sort ascending or descending, group by this property, hide the column, give it a **format** (money, percent, rating, progress bar, web link…), a **summary** under it (sum, average, count…), freeze the columns up to it, wrap long text, and add or remove a **formula column**. These are the `sort`, `group`, `columns`, `formats`, `footer`, `freeze`, `wrap` and `computed` settings below.
+- **The + at the end of the headers** adds a property with a kind: *Text, Number, Date, Select* (you write the choices), *Checkbox*, *Links to pages* or *Formula*. The property is declared in the workspace's schema, so it has its kind everywhere, and it is added to the view as a column. (To make a two-way connection between two kinds of pages, see Relations below.)
+- **An empty view says why.** A view of `under:$this` on a page with no sub-pages says so, and offers **Add a page here**. A filter naming a property that no page has gives a **did you mean** (for `staus:todo`, “Use status”) or offers to remove the filter; any empty view offers to open its filters.
+- **A view whose settings cannot be read** shows the problem, a **Learn more** button that opens this documentation at the right heading, and, where the cure is obvious (a misspelt `type:`, nothing written yet), a button that applies it.
+- **No question asked, but Undo.** Deleting a view and importing records from a CSV happen at once, and the message that follows has an **Undo** button (for an import it moves the pages it made to the trash).
+
+### Starter pages
+
+Typing `/` and choosing **Task board**, **Reading list** or **Budget with totals** puts a working view into the page, declares the properties it uses in the workspace's schema and makes a few sample sub-pages under the page, so there is something to change at once: a board and a table of tasks with status, due date and priority; books with a shelf, a star rating and page totals; a budget with amounts, a total, a share of the total and a paid tick box. The samples are ordinary pages: edit or delete them. A property that is already declared keeps its definition.
+
 ## Spreadsheet-style features
 
-All of these are settings of a view (written in its YAML), except where a button is named.
+All of these are settings of a view (written in its YAML), except where a button is named. The column menu, described above, writes the column ones for you.
 
 - **`$self`** is the page the view is written in. It is `$this` except in an embedded view file or template, where `$this` is the page showing it and `$self` the view file or template page itself: `under:$self` lists the view file's own children from any page.
 - **Computed columns** work out a value for each row, with `this` being the row's page. Use them for rollups, lookups and formulas; the whole [expression language](expressions.md) is available:

@@ -30,6 +30,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: 'F9 / Shift+F9', does: 'Show or hide the page sidebar / the outline sidebar' },
       { keys: 'Ctrl+Shift+F', does: 'Search all pages' },
       { keys: 'F2', does: 'Rename the open page (in the tree: the selected one)' },
+      { keys: 'F12 / Ctrl+Shift+I', does: 'Show or hide the developer tools (only when developer mode is on in Preferences → Developer)' },
     ],
   },
   {

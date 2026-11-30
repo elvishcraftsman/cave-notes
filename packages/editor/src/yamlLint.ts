@@ -9,7 +9,40 @@ export interface LintProblem {
   to: number;
   message: string;
   severity: 'error' | 'warning';
+  /** where the documentation says more about it (a page of the docs and a heading on it) */
+  help?: { page: string; heading: string };
+  /** a change that cures it, in columns of the same line: replace from..to with `insert` */
+  fix?: { label: string; from: number; to: number; insert: string };
 }
+
+const distance = (a: string, b: string): number => {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0]!;
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const up = prev[j]!;
+      prev[j] = Math.min(prev[j]! + 1, prev[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = up;
+    }
+  }
+  return prev[b.length]!;
+};
+
+/** The name among `names` that `name` most likely meant (one slip in a short name, two in a longer one), or null. */
+export function nearestName(name: string, names: Iterable<string>): string | null {
+  const lower = name.toLowerCase();
+  const limit = lower.length <= 4 ? 1 : 2;
+  let best: { n: string; d: number } | null = null;
+  for (const n of names) {
+    const d = distance(lower, n.toLowerCase());
+    if (d <= limit && (!best || d < best.d)) best = { n, d };
+  }
+  return best ? best.n : null;
+}
+
+const HELP_FRONTMATTER = { page: 'organizing/attributes.md', heading: 'Help while you type: hints, completion and checks' };
+const HELP_VIEW = { page: 'organizing/queries.md', heading: 'View settings' };
 
 export interface LintHost {
   /** the names of saved queries (for `query: !Name`) */
@@ -68,7 +101,7 @@ const isLink = (s: string): boolean => /^\[\[.+\]\]$/.test(s) || /^\[.*\]\(.*\)$
 /** Mistakes in the names and values Cave Notes reads from a page's frontmatter, and values that do not fit the schema. */
 export function lintFrontmatter(body: string, schema: Map<string, SchemaHint>): LintProblem[] {
   const out: LintProblem[] = [];
-  const add = (e: Entry, from: number, to: number, message: string, severity: 'error' | 'warning' = 'warning'): void => void out.push({ line: e.line, from, to, message, severity });
+  const add = (e: Entry, from: number, to: number, message: string, severity: 'error' | 'warning' = 'warning', fix?: LintProblem['fix']): void => void out.push({ line: e.line, from, to, message, severity, help: HELP_FRONTMATTER, ...(fix ? { fix } : {}) });
   const all = entries(body);
   const lines = body.split('\n');
   for (const e of all) {
@@ -91,7 +124,10 @@ export function lintFrontmatter(body: string, schema: Map<string, SchemaHint>): 
       // a value that does not fit what the schema declares for the attribute
       const a = schema.get(key);
       if (a && !(key in RESERVED_FRONTMATTER) && !empty && !KEYWORDS.has(e.value.toLowerCase()) && !e.value.startsWith('[') && !e.value.startsWith('{') && !e.value.startsWith('|') && !e.value.startsWith('>') && !isLink(e.value)) {
-        if (a.schemaType === 'enum' && a.values && !a.values.some((v) => v.toLowerCase() === e.value.toLowerCase())) add(e, e.valueFrom, e.valueTo, `\u201c${e.value}\u201d is not one of the choices for ${e.key}: ${a.values.join(', ')}.`);
+        if (a.schemaType === 'enum' && a.values && !a.values.some((v) => v.toLowerCase() === e.value.toLowerCase())) {
+          const near = nearestName(e.value, a.values);
+          add(e, e.valueFrom, e.valueTo, `\u201c${e.value}\u201d is not one of the choices for ${e.key}: ${a.values.join(', ')}.`, 'warning', near ? { label: `Use \u201c${near}\u201d`, from: e.valueFrom, to: e.valueTo, insert: near } : undefined);
+        }
         else if (a.schemaType === 'number' && !isNumber(e.value)) add(e, e.valueFrom, e.valueTo, `${e.key} is a number in the schema.`);
         else if (a.schemaType === 'bool' && !BOOL.has(e.value.toLowerCase())) add(e, e.valueFrom, e.valueTo, `${e.key} is true or false in the schema.`);
         else if (a.schemaType === 'date' && !isDate(e.value)) add(e, e.valueFrom, e.valueTo, `${e.key} is a date in the schema, written like 2026-11-19.`);
@@ -136,14 +172,20 @@ export function lintView(body: string, host: LintHost = {}): LintProblem[] {
   const known = new Set([...Object.keys(RESERVED_VIEW), 'open']);
   const names = new Set(views.map((v) => v.settings.get('name')?.value.toLowerCase()).filter((n): n is string => !!n));
   const saved = new Set((host.savedQueries ?? []).map((n) => n.toLowerCase()));
-  const add = (e: Entry, from: number, to: number, message: string, severity: 'error' | 'warning' = 'warning'): void => void out.push({ line: e.line, from, to, message, severity });
+  const add = (e: Entry, from: number, to: number, message: string, severity: 'error' | 'warning' = 'warning', fix?: LintProblem['fix']): void => void out.push({ line: e.line, from, to, message, severity, help: HELP_VIEW, ...(fix ? { fix } : {}) });
   for (const v of views) {
     const type = (v.settings.get('type')?.value || 'table').toLowerCase();
     for (const [key, e] of v.settings) {
-      if (!known.has(key) && key !== 'views') add(e, e.keyFrom, e.keyTo, `\u201c${key}\u201d is not a view setting, so it is ignored.`);
+      if (!known.has(key) && key !== 'views') {
+        const near = nearestName(key, known);
+        add(e, e.keyFrom, e.keyTo, `\u201c${key}\u201d is not a view setting, so it is ignored.`, 'warning', near ? { label: `Use \u201c${near}\u201d`, from: e.keyFrom, to: e.keyTo, insert: near } : undefined);
+      }
     }
     const tEntry = v.settings.get('type');
-    if (tEntry && !VIEW_TYPES.includes(type)) add(tEntry, tEntry.valueFrom, tEntry.valueTo, `Unknown view type \u201c${tEntry.value}\u201d. Use ${VIEW_TYPES.join(', ')}.`, 'error');
+    if (tEntry && !VIEW_TYPES.includes(type)) {
+      const near = nearestName(type, VIEW_TYPES);
+      add(tEntry, tEntry.valueFrom, tEntry.valueTo, `Unknown view type \u201c${tEntry.value}\u201d. Use ${VIEW_TYPES.join(', ')}.`, 'error', near ? { label: `Use \u201c${near}\u201d`, from: tEntry.valueFrom, to: tEntry.valueTo, insert: near } : undefined);
+    }
     const anchor = tEntry ?? v.settings.values().next().value ?? undefined;
     const at = (message: string): void => {
       if (anchor) add(anchor, anchor.keyFrom, anchor.keyTo, message);

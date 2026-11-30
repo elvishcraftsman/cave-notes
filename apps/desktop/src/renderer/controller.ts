@@ -7,7 +7,7 @@ import { BackgroundIndexer } from './background';
 import { type FollowableLink, type FootnoteOrphan, NoteEditor, type OutlineItem, type SpellHost, type ThesaurusHost, findFirstH1 } from '@cave-notes/editor';
 import { SearchSession, setSort, toggleToken, type SessionState } from '@cave-notes/ui-search';
 import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-notes/ui-tree';
-import { expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
+import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
 import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withImageAttrs, type ImageAttrs, type ImageRef, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
 import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
@@ -571,6 +571,18 @@ export class Controller {
       if (d && Number.isFinite(d.x) && Number.isFinite(d.y)) void this.main.inspectAt(d.x, d.y).catch(() => undefined);
     };
     document.addEventListener('cave:inspect', inspect);
+    // an action in the editor that was done at once and can be taken back (the editor announces it; see blocks.ts)
+    const undoable = (e: Event): void => {
+      const d = (e as CustomEvent<{ text: string }>).detail;
+      if (d && typeof d.text === 'string') this.toast(d.text, { label: 'Undo', run: () => this.undoEdit() });
+    };
+    document.addEventListener('cave:undoable', undoable);
+    // a mistake underlined in the editor, with a link to the documentation (see the editor's menu)
+    const docs = (e: Event): void => {
+      const d = (e as CustomEvent<{ page: string; heading: string }>).detail;
+      if (d && typeof d.page === 'string') void this.openDocumentation(d.page, d.heading);
+    };
+    document.addEventListener('cave:docs', docs);
 
     const style = (id: string): HTMLStyleElement => {
       let el = document.getElementById(id) as HTMLStyleElement | null;
@@ -616,6 +628,8 @@ export class Controller {
       }),
       () => {
         document.removeEventListener('cave:inspect', inspect);
+        document.removeEventListener('cave:undoable', undoable);
+        document.removeEventListener('cave:docs', docs);
         window.removeEventListener('focus', this.refreshCustomCss);
         window.clearInterval(timer);
       },
@@ -626,8 +640,28 @@ export class Controller {
       void this.main.rendererReady().catch(() => undefined);
     });
     void this.main.bootInfo().then((b) => {
+      this.canRestoreTrash = b.canRestoreTrash;
       if (b.safeMode) this.toast('Safe mode: custom CSS and automations are off. Restart Cave Notes normally to turn them back on.');
     }).catch(() => undefined);
+  }
+
+  /** Whether deleted pages can be put back from the trash by the app (then deleting asks nothing and offers Undo). Learned at start. */
+  canRestoreTrash = false;
+
+  /** Put pages back that were moved to the trash a moment ago, show them in the tree again and, when one was open, open it again. */
+  async restoreDeleted(trash: string[], reopen: string | null): Promise<void> {
+    try {
+      const back = await this.main.restoreTrash(trash);
+      if (back.length < trash.length) this.toast(back.length === 0 ? 'The trash no longer has them, so they could not be put back. Look in your file manager’s trash.' : 'Some could not be put back; they are still in the trash.');
+      else this.toast('Put back.');
+      if (back.length > 0) {
+        await this.tree.refresh(this.tree.loadedParents());
+        this.viewTick.value++;
+        if (reopen) window.setTimeout(() => void this.openPage(reopen, { reveal: true }), 800); // the index notices the files first
+      }
+    } catch (e) {
+      this.toast(explain(e));
+    }
   }
 
   /** Read the custom CSS files again now (set when the developer support starts). */
@@ -1059,10 +1093,10 @@ export class Controller {
     const inside = outerName ? ` It is inside the workspace “${outerName}”.` : '';
     return this.choose({
       title: `Make “${name}” its own workspace?`,
-      body: `${inside} As a workspace of its own, its notes will no longer inherit attributes from “${outerName ?? 'the workspace around it'}” and will not show up in that workspace’s queries or search. A .cave-notes folder is added to it; none of your notes change.`.trim(),
+      body: `${inside} As a workspace of its own, its notes will no longer inherit properties from “${outerName ?? 'the workspace around it'}” and will not show up in that workspace’s queries or search. A .cave-notes folder is added to it; none of your notes change.`.trim(),
       options: [
-        { label: 'Make it a workspace and keep the settings', detail: `Copies the schema, saved queries and shared attributes of “${outerName ?? 'the workspace'}”`, value: 'keep' },
-        { label: 'Make it a workspace with fresh settings', detail: 'Starts without a schema, saved queries or shared attributes', value: 'fresh' },
+        { label: 'Make it a workspace and keep the settings', detail: `Copies the schema, saved queries and shared properties of “${outerName ?? 'the workspace'}”`, value: 'keep' },
+        { label: 'Make it a workspace with fresh settings', detail: 'Starts without a schema, saved queries or shared properties', value: 'fresh' },
       ],
     }).then((v) => (v === 'keep' || v === 'fresh' ? v : null));
   }
@@ -1112,7 +1146,7 @@ export class Controller {
     const ok = await this.confirm({
       title: `Stop using “${name}” as a workspace?`,
       body: 'This deletes the .cave-notes folder inside it. Your notes and other files are not touched.',
-      details: ['Its saved queries, shared attributes, schema and appearance (colour, icon, page text) are deleted', 'The search index is deleted (it is rebuilt if you open the folder again)', 'If it is inside another workspace, its notes become part of that one again'],
+      details: ['Its saved queries, shared properties, schema and appearance (colour, icon, page text) are deleted', 'The search index is deleted (it is rebuilt if you open the folder again)', 'If it is inside another workspace, its notes become part of that one again'],
       confirm: 'Remove Workspace Data',
       destructive: true,
     });
@@ -1738,12 +1772,12 @@ export class Controller {
   }
 
   /** Help > Documentation: the bundled docs as a read-only workspace in a tab, starting at the introduction. */
-  async openDocumentation(page = 'introduction.md'): Promise<void> {
+  async openDocumentation(page = 'introduction.md', heading?: string): Promise<void> {
     try {
       const root = await this.main.docsFolder();
       const had = this.tabs.value.find((t) => t.root === root);
       await this.openWorkspace(root);
-      if (!had || page !== 'introduction.md') await this.openPage(page, { reveal: true });
+      if (!had || page !== 'introduction.md' || heading) await this.openPage(page, { reveal: true, ...(heading ? { fragment: heading } : {}) });
     } catch (e) {
       this.toast(explain(e));
     }
@@ -3948,7 +3982,7 @@ export class Controller {
     const want = new Map<string, string | null>(Object.entries(newPageDefaults(query).attrs));
     if (group) want.set(group.key, group.value);
     if (want.size === 0) {
-      this.toast('Nothing was changed: this view’s filters do not name an attribute that a page would need to appear in it.');
+      this.toast('Nothing was changed: this view’s filters do not name a property that a page would need to appear in it.');
       return false;
     }
     let done = 0;
@@ -4836,7 +4870,7 @@ export class Controller {
     const view = this.editor?.view;
     if (!view || this.current.value?.path !== path) return;
     const { templates } = await this.ws.templatesFor(this.tree.parentPath(path));
-    if (templates.length === 0) { this.toast('There are no templates for this page. Make a page with “template: true” in its attributes (inside the parent page, or in .cave-notes/templates).'); return; }
+    if (templates.length === 0) { this.toast('There are no templates for this page. Make a page with “template: true” in its properties (inside the parent page, or in .cave-notes/templates).'); return; }
     const name = await new Promise<string | null>((resolve) => {
       this.dialog.value = { kind: 'choose', title: 'Apply a template', body: 'The page is filled from the template you pick.', options: templates.map((t) => ({ label: t.name, detail: t.where, value: t.name })), resolve };
     });
@@ -4848,7 +4882,7 @@ export class Controller {
     const hasFrontmatter = /^---[ \t]*\r?\n/.test(text);
     if (body !== '' || hasFrontmatter) {
       const go = await new Promise<boolean>((resolve) => {
-        this.dialog.value = { kind: 'confirm', title: 'Replace this page’s content?', body: `“${name}” replaces everything on this page, attributes included. You can undo it with Ctrl+Z.`, confirm: 'Replace', destructive: true, resolve };
+        this.dialog.value = { kind: 'confirm', title: 'Replace this page’s content?', body: `“${name}” replaces everything on this page, properties included. You can undo it with Ctrl+Z.`, confirm: 'Replace', destructive: true, resolve };
       });
       if (!go) return;
     }
@@ -4960,7 +4994,7 @@ export class Controller {
    * Make a page from a view's "New" row: inside the page `under` names (when the view looks under one), else at the
    * top level. The page is not opened; it appears in the view. Resolves false (and tells the person why) on failure.
    */
-  async createViewPage(title: string, content: string, under: string | null, opts: { quiet?: boolean; rememberQuiet?: () => void; numbered?: boolean; startAt?: number } = {}): Promise<boolean> {
+  async createViewPage(title: string, content: string, under: string | null, opts: { quiet?: boolean; rememberQuiet?: () => void; numbered?: boolean; startAt?: number; /** gets the path of the page that was made */ collect?: string[] } = {}): Promise<boolean> {
     try {
       const cur = this.current.value?.path ?? null;
       // a page made with a view's New button goes under the page its `under:` names; with no `under:` it goes
@@ -5002,8 +5036,8 @@ export class Controller {
         });
         if (!go) return false;
       }
-      if (taken) await this.ws.createPageNumbered(parent, name, content, true);
-      else await this.ws.createPage(parent, title, content, undefined, true, true);
+      const made = taken ? await this.ws.createPageNumbered(parent, name, content, true) : await this.ws.createPage(parent, title, content, undefined, true, true);
+      if (typeof made === 'string') opts.collect?.push(made);
       await this.tree.refresh([parent]);
       this.viewTick.value++;
       void this.loadChildren(); // the sub-page bar of the open page shows the new page at once
@@ -5012,6 +5046,152 @@ export class Controller {
       this.toast(explain(e));
       return false;
     }
+  }
+
+  // ---------------------------------------------------------------- the “+” of a table: new properties and formula columns
+
+  /** Declare a property in the workspace's schema (so it has a type everywhere). Gives an error text, or null when it is done (or was declared already). */
+  async declareProperty(name: string, type: PropertyType, choices: string[] = []): Promise<string | null> {
+    const def = schemaDefFor(type, choices);
+    if (!def) return null;
+    const sections = await this.loadWorkspaceYaml();
+    const next = addSchemaEntry(sections.schema, name, def);
+    if (next === null) return sections.schema.toLowerCase().includes(`${name.toLowerCase()}:`) ? null : 'The schema of this workspace could not be read, so the property was not added. Fix it in Preferences > Workspace first.';
+    const r = await this.saveWorkspaceYaml('schema', next);
+    return r.ok ? null : r.error;
+  }
+
+  /**
+   * Ask for a formula column: its name, then the formula. `done` gets both. The formula is the part of `${ … }` between the braces; the
+   * dialog gives an example, and the documentation (Spreadsheet-style features) lists what can be used.
+   */
+  askFormulaColumn(done: (name: string, expr: string) => void, presetName = ''): void {
+    this.dialog.value = {
+      kind: 'prompt',
+      title: 'New formula column',
+      body: 'A formula column is worked out for each row. Next you write the formula.',
+      label: 'Column name',
+      value: presetName,
+      confirm: 'Next',
+      submit: async (name) => {
+        if (!name.trim()) return 'Enter a name.';
+        const n = name.trim();
+        setTimeout(() => {
+          this.dialog.value = {
+            kind: 'prompt',
+            title: `Formula for “${n}”`,
+            body: 'For example: sum("project:$this", "cost")  or  this.price * this.amount. “this” is the row’s page. Without the ${ } around it.',
+            label: 'Formula',
+            value: '',
+            confirm: 'Add column',
+            submit: async (expr) => {
+              if (!expr.trim()) return 'Enter a formula.';
+              done(n, expr.trim().replace(/^\$\{([\s\S]*)\}$/, '$1'));
+              return null;
+            },
+          };
+        }, 0);
+        return null;
+      },
+    };
+  }
+
+  /**
+   * The “+” of a table: a name and a kind of property. Choosing a select asks for its choices next, a formula for the formula. `done` is called
+   * with what to add to the view; the property is declared in the schema first, so it has its type from the start.
+   */
+  askNewProperty(taken: string[], done: (r: { name: string; formula: string | null }) => void): void {
+    this.dialog.value = {
+      kind: 'prompt',
+      title: 'New property',
+      body: 'Properties are saved at the top of each page (its front matter); choosing a kind here makes the workspace know what it is.',
+      label: 'Name',
+      value: '',
+      confirm: 'Next',
+      select: { label: 'Kind', options: PROPERTY_TYPES.map((t) => ({ label: `${t.label}: ${t.hint}`, value: t.id })), value: 'text' },
+      submit: async (name, choice) => {
+        const n = name.trim();
+        const type = (choice ?? 'text') as PropertyType;
+        if (!n) return 'Enter a name.';
+        if (!/^[A-Za-z_][\w .-]*$/.test(n)) return 'Start with a letter; then letters, digits, spaces, dots, dashes and underscores are fine.';
+        if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return `“${n}” is already a column here.`;
+        if (type === 'formula') {
+          setTimeout(() => this.askFormulaColumn((nm, expr) => done({ name: nm, formula: expr }), n), 0);
+          return null;
+        }
+        if (type === 'select') {
+          setTimeout(() => {
+            this.dialog.value = {
+              kind: 'prompt',
+              title: `Choices for “${n}”`,
+              body: 'The values a page can pick from, separated by commas.',
+              label: 'Choices',
+              value: 'todo, doing, done',
+              confirm: 'Add property',
+              submit: async (list) => {
+                const choices = list.split(',').map((x) => x.trim()).filter(Boolean);
+                if (choices.length === 0) return 'Write at least one choice.';
+                const err = await this.declareProperty(n, 'select', choices);
+                if (err) return err;
+                done({ name: n, formula: null });
+                return null;
+              },
+            };
+          }, 0);
+          return null;
+        }
+        const err = await this.declareProperty(n, type);
+        if (err) return err;
+        done({ name: n, formula: null });
+        return null;
+      },
+    };
+  }
+
+  /** The starter pages for the `/` menu of the editor. */
+  starterItems(): Array<{ label: string; detail: string; run: (view: import('@codemirror/view').EditorView) => void }> {
+    return STARTERS.map((s) => ({ label: s.label, detail: s.detail, run: (view) => void this.insertStarter(view, s) }));
+  }
+
+  /**
+   * Put a starter into the open page: its text where the cursor is, its properties declared in the schema, and a few sample
+   * sub-pages so that the view shows something at once. Nothing is asked; Undo takes the text out again (the sample pages stay, in the page tree).
+   */
+  async insertStarter(view: import('@codemirror/view').EditorView, s: Starter): Promise<void> {
+    const parent = this.current.value?.path ?? null;
+    if (!parent) return;
+    const at = view.state.selection.main.head;
+    const before = at > 0 && view.state.doc.sliceString(at - 1, at) !== '\n' ? '\n\n' : '';
+    const text = starterMarkdown(s);
+    view.dispatch({ changes: { from: at, insert: `${before}${text}` }, selection: { anchor: at + before.length + text.length }, scrollIntoView: true, userEvent: 'input' });
+    view.focus();
+    try {
+      let schema = (await this.loadWorkspaceYaml()).schema;
+      for (const [name, def] of Object.entries(s.schema)) schema = addSchemaEntry(schema, name, def) ?? schema;
+      const saved = await this.saveWorkspaceYaml('schema', schema);
+      if (!saved.ok) this.toast(`The properties could not be declared: ${saved.error}`);
+      const made: string[] = [];
+      for (const sample of s.samples) made.push(await this.ws.createPage(parent, sample.title, starterPageText(s, sample), undefined, false, true));
+      await this.tree.refresh([parent]);
+      this.viewTick.value++;
+      void this.loadChildren();
+      this.toast(`${s.label} added, with ${made.length} sample pages under this page. Change or delete them freely.`, { label: 'Undo', run: () => this.undoEdit() });
+    } catch (e) {
+      this.toast(explain(e));
+    }
+  }
+
+  /** Undo the last change in the open page's editor (what an Undo button on a message does after a change made by an action). */
+  undoEdit(): void {
+    this.editor?.undo();
+    this.editor?.focus();
+  }
+
+  /** Move pages that were just made to the trash, without asking: the Undo of an import. */
+  async trashMade(paths: string[]): Promise<void> {
+    for (const p of paths) await this.deletePage(p, { confirmed: true, quiet: true });
+    this.viewTick.value++;
+    this.toast(`Removed ${paths.length} ${paths.length === 1 ? 'page' : 'pages'} again; they are in the trash.`);
   }
 
   async renamePage(path: string): Promise<void> {
@@ -5278,7 +5458,8 @@ export class Controller {
       const details: string[] = [];
       if (subs > 0) details.push(`This also moves ${subs} sub-page${subs === 1 ? '' : 's'} to the trash.`);
       if (info.backlinks > 0) details.push(`${info.backlinks} link${info.backlinks === 1 ? '' : 's'} from other pages will stop working.`);
-      const ok = opts.confirmed
+      const undoable = this.canRestoreTrash && !opts.quiet;
+      const ok = opts.confirmed || undoable
         ? true
         : await this.confirm({
             title: `Move “${name}” to the trash?`,
@@ -5305,7 +5486,10 @@ export class Controller {
       for (const p of info.pages) this.states.delete(this.stateKey(p));
       await this.tree.refresh(this.tree.loadedParents());
       if (inside) await this.afterOpenPageDeleted(next);
-      if (!opts.quiet) this.toast(`Moved “${name}” to the trash.`);
+      if (!opts.quiet) {
+        const extra = details.length > 0 ? ` ${details.join(' ')}` : '';
+        this.toast(`Moved “${name}” to the trash.${extra}`, undoable ? { label: 'Undo', run: () => void this.restoreDeleted(info.trash, cur && inside ? cur.path : null) } : undefined);
+      }
     } catch (e) {
       this.toast(explain(e));
     }
@@ -5350,7 +5534,7 @@ export class Controller {
       const backlinks = infos.reduce((n, i) => n + i.backlinks, 0);
       const details = [`${top.length} pages${pages > top.length ? `, with ${pages - top.length} sub-page${pages - top.length === 1 ? '' : 's'},` : ''} go to the trash.`];
       if (backlinks > 0) details.push(`${backlinks} link${backlinks === 1 ? '' : 's'} from other pages will stop working.`);
-      const ok = await this.confirm({ title: `Move ${top.length} pages to the trash?`, body: 'You can restore them from the trash later.', details, confirm: 'Move to Trash', destructive: true });
+      const ok = this.canRestoreTrash ? true : await this.confirm({ title: `Move ${top.length} pages to the trash?`, body: 'You can restore them from the trash later.', details, confirm: 'Move to Trash', destructive: true });
       if (!ok) return false;
       const cur = this.current.value;
       const inside = cur && infos.some((i) => i.pages.includes(cur.path));
@@ -5373,7 +5557,7 @@ export class Controller {
       await this.tree.refresh(this.tree.loadedParents());
       if (inside) await this.afterOpenPageDeleted(next);
       this.viewTick.value++;
-      this.toast(`Moved ${top.length} pages to the trash.`);
+      this.toast(`Moved ${top.length} pages to the trash.${backlinks > 0 ? ` ${backlinks} link${backlinks === 1 ? '' : 's'} from other pages will stop working.` : ''}`, this.canRestoreTrash ? { label: 'Undo', run: () => void this.restoreDeleted(infos.flatMap((i) => i.trash), cur && inside ? cur.path : null) } : undefined);
       return true;
     } catch (e) {
       this.toast(explain(e));
@@ -5395,9 +5579,9 @@ export class Controller {
   assignFileAttributes(page: string, file: FileItem): void {
     this.dialog.value = {
       kind: 'prompt',
-      title: `Attributes of “${file.name}”`,
-      body: 'One per line, as name: value. Leave the value empty to remove an attribute. They are kept in this page’s files: block.',
-      label: 'Attributes',
+      title: `Properties of “${file.name}”`,
+      body: 'One per line, as name: value. Leave the value empty to remove a property. They are kept in this page’s files: block.',
+      label: 'Properties',
       value: '',
       confirm: 'Save',
       submit: async (value) => {
@@ -5411,7 +5595,7 @@ export class Controller {
           const v = line.slice(i + 1).trim();
           attrs[k] = v === '' ? null : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v === 'true' ? true : v === 'false' ? false : v.includes(',') ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
         }
-        if (Object.keys(attrs).length === 0) return 'Enter at least one attribute.';
+        if (Object.keys(attrs).length === 0) return 'Enter at least one property.';
         try {
           const r = await this.ws.setFileAttributes(page, file.path, attrs);
           if (!r.ok) return 'The page changed while you were typing. Try again.';
@@ -5430,16 +5614,16 @@ export class Controller {
       const { templates } = await this.ws.templatesFor(this.tree.parentPath(page));
       if (templates.length === 0) { this.toast('There are no templates for this page.'); return; }
       const name = await new Promise<string | null>((resolve) => {
-        this.dialog.value = { kind: 'choose', title: 'Attributes from a template', body: `“${file.name}” gets the attributes of the template you pick.`, options: templates.map((t) => ({ label: t.name, detail: t.where, value: t.name })), resolve };
+        this.dialog.value = { kind: 'choose', title: 'Properties from a template', body: `“${file.name}” gets the properties of the template you pick.`, options: templates.map((t) => ({ label: t.name, detail: t.where, value: t.name })), resolve };
       });
       if (!name) return;
       const r = await this.ws.templateAttributes(page, name);
       if (!r.ok) { this.toast(r.error); return; }
-      if (Object.keys(r.attrs).length === 0) { this.toast(`“${name}” has no attributes to give.`); return; }
+      if (Object.keys(r.attrs).length === 0) { this.toast(`“${name}” has no properties to give.`); return; }
       const w = await this.ws.setFileAttributes(page, file.path, r.attrs);
       if (!w.ok) { this.toast('The page changed meanwhile. Try again.'); return; }
       this.viewTick.value++;
-      this.toast(`“${file.name}” now has the attributes of “${name}”.`);
+      this.toast(`“${file.name}” now has the properties of “${name}”.`);
     } catch (e) {
       this.toast(explain(e));
     }
@@ -5454,7 +5638,7 @@ export class Controller {
       void this.loadChildren();
       this.viewTick.value++;
       const name = r.path.split('/').pop();
-      this.toast(r.attributes === 'left' ? `Moved “${name}”, but its attributes could not follow it: they are still listed in the old page.` : `Moved “${name}”.`);
+      this.toast(r.attributes === 'left' ? `Moved “${name}”, but its properties could not follow it: they are still listed in the old page.` : `Moved “${name}”.`);
     } catch (e) {
       this.toast(explain(e));
     }

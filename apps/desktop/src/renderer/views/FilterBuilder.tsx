@@ -1,6 +1,6 @@
 import { appendClause, clauseToToken, clausesOf, controlFor, defaultClause, opsFor, replaceClause, type Clause, type FieldInfo, type Op } from '@cave-notes/ui-views';
 import type { JSX } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../components/icons';
 
 interface Props {
@@ -9,7 +9,14 @@ interface Props {
   onChange: (query: string) => void;
   /** values seen for an attribute, for suggestions */
   loadValues: (field: string) => Promise<string[]>;
+  /** how many pages a filter text matches (null when it cannot say); lets each row show what it does by itself */
+  count?: (query: string) => Promise<number | null>;
 }
+
+const pagesText = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'page' : 'pages'}`;
+
+/** Written example for the empty text field: what the rows above would be written as. */
+export const FILTER_EXAMPLE = 'under:$this status:todo';
 
 const fieldLabel = (f: FieldInfo): string => (f.builtin ? ({ title: 'Title', under: 'Under page', is: 'Page kind', 'links-to': 'Links to', 'linked-from': 'Linked from' } as Record<string, string>)[f.key] ?? f.key : f.key);
 
@@ -84,7 +91,7 @@ function ValueControl({ field, clause, onChange, loadValues }: { field: FieldInf
   }
 }
 
-function Row({ fields, clause, onChange, onRemove, loadValues }: { fields: FieldInfo[]; clause: Clause; onChange: (c: Clause) => void; onRemove: () => void; loadValues: Props['loadValues'] }): JSX.Element {
+function Row({ fields, clause, onChange, onRemove, loadValues, count }: { fields: FieldInfo[]; clause: Clause; onChange: (c: Clause) => void; onRemove: () => void; loadValues: Props['loadValues']; count?: number | null }): JSX.Element {
   const field = fields.find((f) => f.key === clause.field) ?? { key: clause.field, type: 'string' };
   const ops = opsFor(field);
   return (
@@ -106,6 +113,7 @@ function Row({ fields, clause, onChange, onRemove, loadValues }: { fields: Field
         {ops.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
       </select>
       <ValueControl field={field} clause={clause} onChange={(values) => onChange({ ...clause, values })} loadValues={loadValues} />
+      {count !== undefined && count !== null && <span class="fb-count" data-fb-count title="How many pages match this filter by itself">{pagesText(count)}</span>}
       <button class="icon-button small" aria-label="Remove filter" title="Remove filter" onClick={onRemove}>
         <Icon name="close" size={12} />
       </button>
@@ -118,9 +126,39 @@ function Row({ fields, clause, onChange, onRemove, loadValues }: { fields: Field
  * input that fits the property (dropdowns for enums, date pickers, number boxes, tag text).
  * The query text stays the single source of truth, so anything written by hand still shows up.
  */
-export function FilterBuilder({ query, fields, onChange, loadValues }: Props): JSX.Element {
+export function FilterBuilder({ query, fields, onChange, loadValues, count }: Props): JSX.Element {
   const rows = clausesOf(query);
   const [drafts, setDrafts] = useState<Clause[]>([]);
+  // the text of the filters, editable: the rows and the text are two views of the same string
+  const [text, setText] = useState(query);
+  const typing = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (!typing.current) setText(query);
+  }, [query]);
+  const commit = (value: string): void => {
+    clearTimeout(timer.current);
+    typing.current = false;
+    if (value.trim() !== query.trim()) onChange(value.trim());
+  };
+  // how many pages each filter matches by itself, and all together
+  const tokens = rows.map((r) => r.token.raw);
+  const countKey = `${tokens.join('\u0000')}\u0001${query}`;
+  const [counts, setCounts] = useState<{ key: string; each: Array<number | null>; all: number | null } | null>(null);
+  useEffect(() => {
+    if (!count) return;
+    let live = true;
+    const t = setTimeout(() => {
+      void Promise.all([Promise.all(tokens.map((tk) => count(tk))), tokens.length > 1 ? count(query) : Promise.resolve(null)]).then(([each, all]) => {
+        if (live) setCounts({ key: countKey, each, all });
+      });
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [countKey]);
+  const shown = counts && counts.key === countKey ? counts : null;
 
   const edit = (i: number, next: Clause): void => {
     const row = rows[i]!;
@@ -142,7 +180,7 @@ export function FilterBuilder({ query, fields, onChange, loadValues }: Props): J
     <div class="filter-builder">
       {rows.length === 0 && drafts.length === 0 && <p class="empty-note small">No filters yet. Add one to narrow the pages.</p>}
       {rows.map((r, i) => (
-        <Row key={`${i}-${r.clause.field}`} fields={fields} clause={r.clause} onChange={(c) => edit(i, c)} onRemove={() => onChange(replaceClause(query, r.token, null))} loadValues={loadValues} />
+        <Row key={`${i}-${r.clause.field}`} fields={fields} clause={r.clause} onChange={(c) => edit(i, c)} onRemove={() => onChange(replaceClause(query, r.token, null))} loadValues={loadValues} count={shown?.each[i]} />
       ))}
       {drafts.map((c, i) => (
         <Row key={`d${i}-${c.field}`} fields={fields} clause={c} onChange={(n) => editDraft(i, n)} onRemove={() => setDrafts((d) => d.filter((_, j) => j !== i))} loadValues={loadValues} />
@@ -163,6 +201,28 @@ export function FilterBuilder({ query, fields, onChange, loadValues }: Props): J
         <option value="">+ Add filter…</option>
         {fields.map((f) => <option key={f.key} value={f.key}>{fieldLabel(f)}</option>)}
       </select>
+      {shown && shown.all !== null && <p class="fb-total" data-fb-total>All the filters together: {pagesText(shown.all)}</p>}
+      <label class="fb-text">
+        <span class="fb-text-label">The same filters as text</span>
+        <input
+          class="fb-text-input"
+          type="text"
+          aria-label="Filter text"
+          placeholder={`for example ${FILTER_EXAMPLE}`}
+          value={text}
+          spellcheck={false}
+          onInput={(e) => {
+            typing.current = true;
+            const v = (e.currentTarget as HTMLInputElement).value;
+            setText(v);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => commit(v), 600);
+          }}
+          onChange={(e) => commit((e.currentTarget as HTMLInputElement).value)}
+          onBlur={(e) => commit((e.currentTarget as HTMLInputElement).value)}
+        />
+        <span class="fb-text-hint">Rows and text change each other. <code>$this</code> means this page.</span>
+      </label>
     </div>
   );
 }

@@ -229,7 +229,7 @@ export function closeFormatMenu(): void {
  * Show the menu with its top left corner at (x, y), in page coordinates. With `dock` (touch) it instead spans the bottom edge
  * of the window, and has Indent / Outdent buttons for list items, which a phone keyboard has no Tab key for.
  */
-export function showFormatMenu(view: EditorView, x: number, y: number, spelling?: { target: SpellTarget; host: SpellHost }, synonyms?: SynonymTarget, opts: { dock?: boolean; selectOnly?: boolean; inspectAt?: { x: number; y: number } } = {}): void {
+export function showFormatMenu(view: EditorView, x: number, y: number, spelling?: { target: SpellTarget; host: SpellHost }, synonyms?: SynonymTarget, opts: { dock?: boolean; selectOnly?: boolean; inspectAt?: { x: number; y: number }; lint?: { help?: { page: string; heading: string }; fix?: { label: string; from: number; to: number; insert: string } } } = {}): void {
   const dock = opts.dock === true;
   // a docked menu that is already up is replaced in one step, once the new one is in place: closing it first made it vanish
   // and come back at every change of the selection
@@ -550,6 +550,37 @@ export function showFormatMenu(view: EditorView, x: number, y: number, spelling?
     menu.append(r);
   } else menu.append(row(styles, divider(), blocks), row(lists, divider(), inserts, divider(), selects));
 
+  // right-click on an underlined mistake in front matter or a view's settings: the cure, when there is one, and where the docs say more
+  if (!dock && opts.lint && (opts.lint.fix || opts.lint.help)) {
+    const lint = opts.lint;
+    const block = document.createElement('div');
+    block.className = 'cm-format-lint';
+    const add = (label: string, act: () => void): void => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cm-format-btn cm-format-lintrow';
+      b.textContent = label;
+      keepFocus(b);
+      b.addEventListener('click', () => {
+        closeFormatMenu();
+        act();
+      });
+      block.append(b);
+    };
+    if (lint.fix) {
+      const fix = lint.fix;
+      add(`Fix: ${fix.label}`, () => {
+        if (fix.to <= view.state.doc.length) view.dispatch({ changes: { from: fix.from, to: fix.to, insert: fix.insert }, userEvent: 'input' });
+        view.focus();
+      });
+    }
+    if (lint.help) {
+      const help = lint.help;
+      add('Learn more…', () => document.dispatchEvent(new CustomEvent('cave:docs', { detail: help })));
+    }
+    menu.prepend(block);
+  }
+
   // developer mode (the app sets data-developer-mode on <html>): a last row that opens the developer tools on what was right-clicked
   if (!dock && opts.inspectAt && document.documentElement.dataset.developerMode === 'true') {
     const at = opts.inspectAt;
@@ -784,7 +815,15 @@ export function formatMenu(options: FormatMenuOptions = {}): Extension {
         }
         const target = misspeltAt(view, pos, options.spell);
         const synonyms = target ? null : synonymsAt(view, pos, options.thesaurus);
-        showFormatMenu(view, e.clientX, e.clientY, target && options.spell ? { target, host: options.spell } : undefined, synonyms ?? undefined, { inspectAt: { x: e.clientX, y: e.clientY } });
+        const mark = (e.target as HTMLElement | null)?.closest?.('.cm-yaml-lint') as HTMLElement | null;
+        const lint: { help?: { page: string; heading: string }; fix?: { label: string; from: number; to: number; insert: string } } = {};
+        try {
+          if (mark?.dataset.help) lint.help = JSON.parse(mark.dataset.help);
+          if (mark?.dataset.fix) lint.fix = JSON.parse(mark.dataset.fix);
+        } catch {
+          /* a mark without usable data has no help */
+        }
+        showFormatMenu(view, e.clientX, e.clientY, target && options.spell ? { target, host: options.spell } : undefined, synonyms ?? undefined, { inspectAt: { x: e.clientX, y: e.clientY }, lint });
         return true;
       },
       mouseup: (e, view) => {

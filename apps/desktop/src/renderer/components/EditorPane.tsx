@@ -25,7 +25,7 @@ function originLabel(o: AttributeSource['source']): string {
     case 'inherited':
       return `handed down by ${stripExt(o.page)}`;
     case 'workspace':
-      return 'a workspace-wide attribute';
+      return 'a workspace-wide property';
     default:
       return 'a default (schema or template)';
   }
@@ -66,15 +66,15 @@ function AttributeIndicator({ ctl }: { ctl: Controller }): JSX.Element | null {
   if (!cur?.exists) return null;
   return (
     <div class="attribute-indicator">
-      <button class={`automation-button ${open ? 'open' : ''}`} title="Attributes of this page" aria-label="Attributes of this page" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button class={`automation-button ${open ? 'open' : ''}`} title="Properties of this page" aria-label="Properties of this page" aria-expanded={open} onClick={() => setOpen(!open)}>
         <WorkspaceIcon name="list" size={15} />
       </button>
       {open && (
-        <div class="automation-popover attribute-popover" role="dialog" aria-label="Attributes of this page">
+        <div class="automation-popover attribute-popover" role="dialog" aria-label="Properties of this page">
           {list === null ? (
             <p class="attribute-none">Loading…</p>
           ) : list.length === 0 ? (
-            <p class="attribute-none">This page has no attributes.</p>
+            <p class="attribute-none">This page has no properties.</p>
           ) : (
             <table class="attribute-table">
               <tbody>
@@ -176,6 +176,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       savedQueryNames: () => ctl.saved.value.queries.map((q) => q.name),
       onFootnoteOrphan: (o) => void ctl.askOrphanFootnote(o),
       slashMenu: !ctl.caps.softKeyboard,
+      ...(ctl.caps.softKeyboard ? {} : { slashItems: ctl.starterItems() }),
       viewProblem: (src: string) => {
         const r = parseViewSet(src);
         return r.ok ? (r.set.warnings[0] ?? null) : r.error;

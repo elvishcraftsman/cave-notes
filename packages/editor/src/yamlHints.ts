@@ -188,7 +188,10 @@ function build(state: EditorState, getSchema?: () => SchemaHint[], lint?: YamlLi
       const from = Math.min(line.from + p.from, line.to);
       const to = Math.max(from + 1, Math.min(line.from + p.to, line.to));
       if (to > line.to && from >= line.to) continue;
-      out.push(Decoration.mark({ class: `cm-yaml-lint cm-yaml-lint-${p.severity}`, attributes: { title: p.message } }).range(from, Math.min(to, line.to)));
+      const attributes: Record<string, string> = { title: `${p.message}${p.help || p.fix ? ' (Right-click for help)' : ''}` };
+      if (p.help) attributes['data-help'] = JSON.stringify(p.help);
+      if (p.fix) attributes['data-fix'] = JSON.stringify({ label: p.fix.label, from: line.from + p.fix.from, to: line.from + p.fix.to, insert: p.fix.insert });
+      out.push(Decoration.mark({ class: `cm-yaml-lint cm-yaml-lint-${p.severity}`, attributes }).range(from, Math.min(to, line.to)));
     }
   };
   const flag = (from: number, to: number, problem: string): void => {

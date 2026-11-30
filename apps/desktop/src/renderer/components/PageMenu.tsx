@@ -101,8 +101,8 @@ export function FileMenuHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       <MenuItem icon="page" label="Open" onClick={on(() => void ctl.openFolderFile(menu.file))} />
       {ctl.caps.systemFileActions && <MenuItem icon="folder" label="Reveal in File Explorer" onClick={on(() => void ctl.revealFile(menu.file))} />}
       <div class="menu-separator" />
-      <MenuItem icon="rename" label="Set Attributes…" onClick={on(() => ctl.assignFileAttributes(menu.page, menu.file))} />
-      <MenuItem icon="page" label="Attributes from Template…" onClick={on(() => void ctl.assignFileFromTemplate(menu.page, menu.file))} />
+      <MenuItem icon="rename" label="Set Properties…" onClick={on(() => ctl.assignFileAttributes(menu.page, menu.file))} />
+      <MenuItem icon="page" label="Properties from Template…" onClick={on(() => void ctl.assignFileFromTemplate(menu.page, menu.file))} />
       <div class="menu-separator" />
       <MenuItem icon="back" label="Move to Top Level" onClick={on(() => void ctl.moveFileInto(menu.file.path, null))} />
     </FloatingMenu>

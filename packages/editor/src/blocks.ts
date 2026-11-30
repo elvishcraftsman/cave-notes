@@ -203,8 +203,8 @@ class DeleteViewWidget extends WidgetType {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'cm-view-delete';
-    b.title = 'Delete this query view';
-    b.setAttribute('aria-label', 'Delete this query view');
+    b.title = 'Delete this view';
+    b.setAttribute('aria-label', 'Delete this view');
     b.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1.5M4 4.5l.6 8a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8M6.5 7v4M9.5 7v4"/></svg>';
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', (e) => {
@@ -216,6 +216,8 @@ class DeleteViewWidget extends WidgetType {
       const to = Math.min(view.state.doc.length, node.to + (view.state.doc.sliceString(node.to, node.to + 1) === '\n' ? 1 : 0));
       view.dispatch({ changes: { from: node.from, to }, selection: { anchor: node.from }, userEvent: 'delete' });
       view.focus();
+      // the app may offer an Undo button for it
+      document.dispatchEvent(new CustomEvent('cave:undoable', { detail: { text: 'View deleted. The pages it showed are not touched.' } }));
     });
     return b;
   }

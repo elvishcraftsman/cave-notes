@@ -17,6 +17,7 @@ import { integrate, removeIntegration } from './appimage-integration';
 import { appConfigFolder } from '@cave-notes/service/app-config';
 import { syncBuiltins } from '@cave-notes/service/builtins';
 import { UpdateManager } from './update-manager';
+import { canRestoreTrash, restoreFromTrash } from './trash';
 import { listPrevious, variantOf } from './updater';
 import { clearPending, readPending, readPreviousIndex, readSkipVersion, restorePrevious, runSelfTest, SELF_TEST_OK, stateDirOf, writePending, writePreviousIndex, writeSkipVersion } from './failsafe';
 import { readConfigSync } from '@cave-notes/core-index/config';
@@ -1193,7 +1194,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       restartForUpdate();
     },
     async bootInfo() {
-      return { safeMode: SAFE_MODE };
+      return { safeMode: SAFE_MODE, canRestoreTrash: canRestoreTrash() };
     },
     async rendererReady() {
       if (w) windowIsUp(w);
@@ -1334,6 +1335,13 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
         if (!workspaceOf(abs) || attached.has(abs)) throw new Error(`Refusing to trash ${p}`);
       }
       for (const p of absPaths) await shell.trashItem(path.resolve(p));
+    },
+    async restoreTrash(absPaths) {
+      for (const p of absPaths) {
+        const abs = path.resolve(p);
+        if (!workspaceOf(abs) || attached.has(abs)) throw new Error(`Refusing to restore ${p}`);
+      }
+      return canRestoreTrash() ? restoreFromTrash(absPaths) : [];
     },
     async setTitle(title) {
       w?.setTitle(title ? `${title} — Cave Notes` : 'Cave Notes');

@@ -855,7 +855,7 @@ export interface MainApi {
   /** Start the app again (after an update was put in place). */
   restartApp(): Promise<void>;
   /** How the app was started: in safe mode (`--safe-mode`) the custom CSS and the automations are off. */
-  bootInfo(): Promise<{ safeMode: boolean }>;
+  bootInfo(): Promise<{ safeMode: boolean; /** pages moved to the trash can be put back by the app (so deleting needs no question, only an Undo) */ canRestoreTrash: boolean }>;
   /** The window's page is up and showing: lets the launcher and the updater know that this start worked. */
   rendererReady(): Promise<void>;
   /** Developer mode: open the developer tools on the element at this point of the window (what a right-click was on). */
@@ -887,6 +887,8 @@ export interface MainApi {
   /** Make a `.caveignore` in a folder the person chose (a folder picker is shown when none is given); returns its path, or null when cancelled. */
   addIgnoreFolder(folder?: string): Promise<string | null>;
   trash(absPaths: string[]): Promise<void>;
+  /** Put things that were just moved to the trash back where they were (Linux). Gives the paths that were restored. */
+  restoreTrash(absPaths: string[]): Promise<string[]>;
   setTitle(title: string): Promise<void>;
   setTheme(theme: 'dark' | 'light'): Promise<void>;
   closeNow(): Promise<void>;
@@ -1070,7 +1072,7 @@ export interface RawBridge {
 }
 
 export const MAIN_METHODS = [
-  'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
+  'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
   'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
