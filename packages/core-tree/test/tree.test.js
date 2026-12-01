@@ -134,7 +134,8 @@ test('createPage rejects collisions (case-insensitive), bad names, missing paren
   await rejectsWith(assert, tree.createPage(null, 'Grace'), 'COLLISION');
   await rejectsWith(assert, tree.createPage(null, 'GRACE'), 'COLLISION');
   await rejectsWith(assert, tree.createPage(null, 'folder'), 'COLLISION'); // different case than Folder/
-  await rejectsWith(assert, tree.createPage(null, 'a/b'), 'INVALID_NAME');
+  assert.equal(await tree.createPage(null, 'a/b'), 'a-b.md'); // what a file name cannot hold becomes a placeholder
+  await rejectsWith(assert, tree.createPage(null, '???'), 'INVALID_NAME');
   await rejectsWith(assert, tree.createPage(null, 'assets'), 'INVALID_NAME');
   await rejectsWith(assert, tree.createPage('Missing.md', 'X'), 'NOT_FOUND');
 });
@@ -253,7 +254,7 @@ test('renamePage renames page and folder, including case-only renames', async (t
   ]);
   assert.deepEqual(await snapshot(root), ['Foo.md', 'Foo/', 'Foo/Bar.md', 'Other.md']);
   await rejectsWith(assert, tree.renamePage('Foo.md', 'other'), 'COLLISION');
-  await rejectsWith(assert, tree.renamePage('Foo.md', 'bad/name'), 'INVALID_NAME');
+  assert.equal((await tree.renamePage('Foo.md', 'bad/name')).pageMoves[0].to, 'bad-name.md');
 });
 
 test('renamePage to the same name is a no-op', async (t) => {

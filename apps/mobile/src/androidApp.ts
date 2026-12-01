@@ -22,6 +22,7 @@ export const ANDROID_CAPABILITIES: Capabilities = {
   ...Object.fromEntries(Object.keys(DESKTOP_CAPABILITIES).map((k) => [k, false])),
   keyboardAndMouse: false,
   softKeyboard: true,
+  quickOpen: true, // the last page opens as plain text at once (see Controller.quickOpen)
   appUpdates: true, // looks for a newer APK and opens its download (see androidUpdate.ts)
 } as unknown as Capabilities;
 
@@ -38,7 +39,7 @@ interface Attached {
 }
 
 export async function createAndroidDeps(): Promise<{ deps: Deps; settings: AndroidSettings; plog: PhoneLog; flush: () => Promise<void> }> {
-  const fs = createPluginFs(CaveFs);
+  const fs = createPluginFs(CaveFs, { fileUrl: (p) => Capacitor.convertFileSrc(`file://${p}`) });
   const paths = await CaveFs.appPaths();
   // the app's own files (settings, log) go through a layer of their own: a write through the layer the service uses makes it
   // forget the listings it has just been given, which is what indexing runs on
@@ -223,6 +224,9 @@ export async function createAndroidDeps(): Promise<{ deps: Deps; settings: Andro
     async checkForUpdate() {
       return updater.check();
     },
+    async checkForLaterUpdate() {
+      return updater.check();
+    },
     async installUpdate() {
       return updater.install();
     },
@@ -324,6 +328,18 @@ export async function createAndroidDeps(): Promise<{ deps: Deps; settings: Andro
         plog.line('DEBUG', 'main', `session saved: ${tabs.length} tab(s)`);
         void settings.flush();
       }
+    },
+    async quickReadFile(absPath) {
+      try {
+        const s = await own.stat(absPath);
+        if (!s.isFile() || s.size > 1_000_000) return null;
+        return (await own.readFile(absPath, 'utf8')) as string;
+      } catch {
+        return null;
+      }
+    },
+    async quickWriteFile(absPath, text) {
+      await own.writeFile(absPath, text);
     },
     async isFile(absPath) {
       const s = await fs.stat(absPath).catch(() => null);

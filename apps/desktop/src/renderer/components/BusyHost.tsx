@@ -9,7 +9,8 @@ export function BusyHost({ ctl }: { ctl: Controller }): JSX.Element | null {
   const C = 2 * Math.PI * R;
   const known = b.fraction !== null;
   // a page is already on screen (another workspace is being opened behind it): the card says so, but you can keep working
-  const passive = !!ctl.current.value?.exists;
+  const quick = !!ctl.quick.value;
+  const passive = !!ctl.current.value?.exists || quick;
   const pct = known ? Math.round(Math.max(0, Math.min(1, b.fraction!)) * 100) : null;
   return (
     <div class={`busy-overlay ${passive ? 'passive' : ''}`} role={passive ? 'status' : 'alertdialog'} aria-modal={passive ? undefined : 'true'} aria-label={b.label} aria-live="polite">
@@ -21,6 +22,7 @@ export function BusyHost({ ctl }: { ctl: Controller }): JSX.Element | null {
         <div class="busy-text">
           <div class="busy-label">{b.label}</div>
           {pct !== null && <div class="busy-pct">{pct}%</div>}
+          {quick && <div class="busy-warning">You can type, but this is plain text only: links, embedded content and views are not shown, and changes are saved straight to the file. Nothing else works until the workspace has opened.</div>}
         </div>
       </div>
     </div>

@@ -12,3 +12,9 @@ declare module '@cave-notes/thesaurus/data' {
   const text: string;
   export default text;
 }
+
+/** The one rule that turns a typed name or title into a file name (see packages/core-tree). */
+declare module '@cave-notes/core-tree/paths' {
+  export function cleanStem(name: string): string;
+  export function safeStem(title: string): string;
+}

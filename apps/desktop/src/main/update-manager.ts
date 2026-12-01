@@ -23,6 +23,8 @@ export interface UpdateState {
   lastCheck: number;
   /** is this an AppImage that can replace itself? (otherwise the app only says that there is a newer version) */
   canInstall: boolean;
+  /** a look for a version later than the one found (or put in place) is under way; the phase stays as it was */
+  checkingLater?: boolean;
 }
 
 export interface UpdateDeps {
@@ -54,6 +56,9 @@ export class UpdateManager {
   private st: UpdateState;
   private offer: UpdateOffer | null = null;
   private busy = false;
+  /** a newer version is already in the AppImage's place (waiting for a restart): the copy of the running version was made then */
+  private placed = false;
+  private installedVersion: string | null = null;
   private lastAttempt = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private first: ReturnType<typeof setTimeout> | null = null;
@@ -138,6 +143,40 @@ export class UpdateManager {
     }
   }
 
+  /**
+   * Look for a version later than the one already found or put in place, and keep what is open. A later one found replaces
+   * the offer; if the earlier one is already installed, the later one is put in its place (the running version's copy, made
+   * then, is kept and the installed one is not copied as if it were the running one).
+   */
+  async checkLater(): Promise<UpdateState> {
+    const baseline = this.st.phase === 'available' || this.st.phase === 'ready' ? this.st.latest : null;
+    if (!baseline) return this.check(true);
+    if (this.busy) return this.state();
+    this.busy = true;
+    this.set({ checkingLater: true });
+    let found: UpdateOffer | null = null;
+    try {
+      const s = this.d.settings();
+      found = await findUpdate({ current: baseline, source: s.updateUrl, variant: this.d.variant, fetch: this.d.fetch });
+      this.d.remember({ lastUpdateCheck: this.now() });
+      const skip = this.d.skipVersion?.() ?? null;
+      if (found && skip && parseVersion(skip) && compareVersions(found.version, skip) <= 0) found = null;
+      if (!found) {
+        this.set({ checkingLater: false, message: this.st.phase === 'ready' ? `Version ${baseline} is in place, and it is the newest. Restart Cave Notes to use it.` : `Version ${baseline} is the newest.` });
+        return this.state();
+      }
+      this.offer = found;
+      this.set({ checkingLater: false, ...(this.st.phase === 'available' ? { phase: 'available' as const } : {}), latest: found.version, notes: found.notes ?? null, message: `Version ${found.version} is available, later than ${baseline}.` });
+    } catch (e) {
+      this.set({ checkingLater: false, message: e instanceof UpdateError ? e.message : `The look for a later version failed: ${(e as Error).message}` });
+      return this.state();
+    } finally {
+      this.busy = false;
+    }
+    // already installed: the later one goes over it, so no one has to press anything twice
+    return this.st.phase === 'ready' && this.st.canInstall ? await this.install() : this.state();
+  }
+
   /** Download the version found and put it in the old file's place. */
   async install(): Promise<UpdateState> {
     const offer = this.offer;
@@ -157,7 +196,7 @@ export class UpdateManager {
         fetch: this.d.fetch,
         backupDir: this.d.backupDir,
         currentVersion: this.d.version,
-        keep: this.d.settings().keepPreviousVersions,
+        keep: this.placed ? 0 : this.d.settings().keepPreviousVersions,
         variant: this.d.variant,
         ...(this.d.selfTest ? { selfTest: this.d.selfTest } : {}),
         onProgress: (done, total) => {
@@ -169,10 +208,15 @@ export class UpdateManager {
           }
         },
       });
+      this.placed = true;
+      this.installedVersion = offer.version;
       this.d.installed?.({ from: this.d.version, to: offer.version, appImage: target });
       this.set({ phase: 'ready', progress: 1, message: `Version ${offer.version} is in place. Restart Cave Notes to use it.` });
     } catch (e) {
-      this.set({ phase: 'error', progress: null, message: e instanceof UpdateError ? e.message : `The update could not be installed: ${(e as Error).message}` });
+      const why = e instanceof UpdateError ? e.message : `The update could not be installed: ${(e as Error).message}`;
+      // the earlier version is still in place and still good: say what failed, but keep offering the restart
+      if (this.placed) this.set({ phase: 'ready', progress: 1, latest: this.installedVersion ?? this.st.latest, message: `${why} The version already in place stays. Restart Cave Notes to use it.` });
+      else this.set({ phase: 'error', progress: null, message: why });
     } finally {
       this.busy = false;
     }

@@ -89,33 +89,47 @@ export function normalizeName(name) {
   return n;
 }
 
-/**
- * A file name made from a name a person typed (or a title): question marks are left out, and so is a trailing dot (the title
- * keeps both). Then the usual checks. What cannot become a name at all still throws.
- */
-export function fileStem(name) {
-  if (typeof name !== 'string') return normalizeName(name);
-  const n = name.replace(/\?/g, '').trim().replace(/\.+$/, '').trim();
-  return normalizeName(n);
-}
+// What no file name may hold on at least one of Android, macOS, Windows and Linux, and what each is swapped for. A page's
+// title always keeps what was typed; only the file gets these placeholders, and nobody is told about it.
+const PLACEHOLDERS = { '/': '-', '\\': '-', ':': '-', '|': '-', '"': "'", '<': '(', '>': ')', '*': '_' };
+// device names Windows refuses as a file name, with or without an extension
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 
 /**
- * A file name made from any title: what a file name cannot hold is swapped for something it can (slashes and backslashes
- * become a hyphen, control characters a space), question marks and leading/trailing dots go, and a name that is too long
- * is cut. The title itself is not touched; only the file gets this name.
+ * The one place that turns what a person typed (or a title) into the stem of a file name: characters a file name cannot hold
+ * on Android, macOS, Windows or Linux are swapped for placeholders (see PLACEHOLDERS; control characters become a space,
+ * question marks go), leading and trailing dots and spaces go, a name Windows reserves gets an underscore, and a name that is
+ * too long is cut. May return an empty string. Never throws.
  */
-export function safeStem(title) {
-  let n = String(title ?? '')
+export function cleanStem(name) {
+  let n = String(name ?? '')
     .normalize('NFC')
-    .replace(/[/\\]/g, '-')
-    .replace(/[\u0000-\u001f]/g, ' ')
+    .replace(/[/\\:|"<>*]/g, (c) => PLACEHOLDERS[c])
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
     .replace(/\?/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^\.+/, '')
-    .replace(/\.+$/, '')
-    .trim();
-  while (n && utf8Length(n) > MAX_NAME_BYTES) n = n.slice(0, -1).trimEnd();
+    .replace(/^[.\s]+/, '')
+    .replace(/[.\s]+$/, '');
+  const dot = n.indexOf('.');
+  const first = dot === -1 ? n : n.slice(0, dot);
+  if (WINDOWS_DEVICE.test(first.trim())) n = `${first}_${dot === -1 ? '' : n.slice(dot)}`;
+  while (n && utf8Length(n) > MAX_NAME_BYTES) n = n.slice(0, -1).replace(/[.\s]+$/, '');
+  return n;
+}
+
+/**
+ * A file name made from a name a person typed (or a title), through cleanStem. What cannot become a name at all (nothing
+ * is left) still throws.
+ */
+export function fileStem(name) {
+  if (typeof name !== 'string') return normalizeName(name);
+  return normalizeName(cleanStem(name));
+}
+
+/** Like fileStem, but a title with nothing usable in it becomes “Untitled” instead of an error. */
+export function safeStem(title) {
+  const n = cleanStem(title);
   return n === '' ? 'Untitled' : n;
 }
 

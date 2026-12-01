@@ -157,7 +157,9 @@ export const noteTheme = EditorView.theme({
   '.cm-yaml-bad-last::after': { content: '"Invalid YAML"', position: 'absolute', right: '8px', bottom: '4px', padding: '0 7px', borderRadius: '999px', background: 'var(--destructive, #e01b24)', color: '#fff', font: '600 11px/18px var(--ui-font)', pointerEvents: 'none' },
   '.cm-properties-invalid': { boxShadow: 'inset 0 0 0 2px var(--destructive, #e01b24)', borderRadius: '6px' },
   '.cm-yaml-tag': { position: 'absolute', right: '8px', bottom: '6px', padding: '0 7px', borderRadius: '999px', background: 'var(--destructive, #e01b24)', color: '#fff', font: '600 11px/18px var(--ui-font)', pointerEvents: 'none' },
-  '.cm-properties': { letterSpacing: 'normal', wordSpacing: 'normal', fontFamily: 'var(--ui-font, inherit)', fontWeight: '400', lineHeight: '1.4', display: 'flex', flexWrap: 'wrap', gap: '4px 14px', padding: '6px 12px', fontSize: 'calc(var(--editor-ui-size, var(--editor-font-size, 16px)) * 0.8)', color: 'var(--dim-fg)', borderBottom: '1px solid var(--border)', cursor: 'text' },
+  '.cm-properties': { letterSpacing: 'normal', wordSpacing: 'normal', fontFamily: 'var(--ui-font, inherit)', fontWeight: '400', lineHeight: '1.4', display: 'flex', flexWrap: 'nowrap', gap: '4px 14px', padding: '6px 12px', fontSize: 'calc(var(--editor-ui-size, var(--editor-font-size, 16px)) * 0.8)', color: 'var(--dim-fg)', borderBottom: '1px solid var(--border)', cursor: 'text', overflow: 'hidden', whiteSpace: 'nowrap', maskImage: 'linear-gradient(to right, #000 calc(100% - 2.5em), transparent)' },
+  // the preview is always one line: what does not fit is cut off (click it to see and edit every property)
+  '.cm-property': { flex: '0 1 auto', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' },
   '.cm-properties-empty': { fontStyle: 'italic' },
   '.cm-property-key': { marginRight: '6px', fontWeight: '600' },
   '.cm-property-value': { color: 'var(--window-fg)' },

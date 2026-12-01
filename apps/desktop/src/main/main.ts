@@ -1187,6 +1187,9 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     async checkForUpdate() {
       return updates.check(true);
     },
+    async checkForLaterUpdate() {
+      return updates.checkLater();
+    },
     async installUpdate() {
       return updates.install();
     },
@@ -1363,6 +1366,12 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       delete i.state.files; // files from the command line are opened once
       delete i.state.fresh; // and a window starts the way its workspace says only the first time
       return init;
+    },
+    async quickReadFile() {
+      return null; // a computer opens its workspace fast enough
+    },
+    async quickWriteFile() {
+      throw new Error('Not available here');
     },
     async isFile(abs) {
       return path.isAbsolute(abs) && isMarkdownFile(abs);

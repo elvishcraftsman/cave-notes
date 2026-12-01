@@ -110,6 +110,7 @@ export class AutomationEngine {
     this.deviceName = deviceName || String(deviceId);
     this.logger = log ?? (() => {});
     this.rules = [];
+    this.userOff = new Set(); // ids of rules the person switched off on this computer (they stay in the file)
     this.settings = { ...DEFAULT_SETTINGS };
     this.problems = [];
     this.state = { v: 1, snapshot: {}, members: {}, sched: {}, pending: [], fired: {}, buried: {}, cameBack: {} };
@@ -145,6 +146,7 @@ export class AutomationEngine {
   async load(text) {
     const parsed = parseAutomations(text);
     this.rules = parsed.rules;
+    for (const r of this.rules) r.disabledByUser = this.userOff.has(r.id);
     this.settings = parsed.settings;
     this.problems = [...parsed.errors.map((m) => ({ level: 'error', message: m })), ...parsed.warnings.map((m) => ({ level: 'warn', message: m }))];
     for (const p of this.problems) this.note(p.level === 'error' ? 'error' : 'warn', `automations: ${p.message}`);
@@ -167,6 +169,13 @@ export class AutomationEngine {
       await this.tick();
     }
     return r;
+  }
+
+  /** Switch rules off (or on again) for this computer: `ids` is the whole list of rules that are off. */
+  setUserOff(ids) {
+    this.userOff = new Set(ids);
+    for (const r of this.rules) r.disabledByUser = this.userOff.has(r.id);
+    this.dirty = true;
   }
 
   activeRules() {
@@ -1184,7 +1193,7 @@ export class AutomationEngine {
 
   status() {
     return {
-      rules: this.rules.map((r) => ({ id: r.id, name: r.name, enabled: r.enabled, runs: r.runs, device: r.device, triggers: r.triggers.map((t) => t.kind), usesShell: r.usesShell })),
+      rules: this.rules.map((r) => ({ id: r.id, name: r.name, enabled: r.enabled, off: !!r.disabledByUser, runs: r.runs, device: r.device, triggers: r.triggers.map((t) => t.kind), usesShell: r.usesShell })),
       problems: this.problems,
       pending: this.state.pending.length,
       device: { id: this.deviceId, name: this.deviceName },

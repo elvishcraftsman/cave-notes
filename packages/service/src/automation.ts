@@ -159,7 +159,7 @@ export class AutomationRunner {
 
   /** Tell the main process whether anything here needs the app to keep running in the background. */
   private announce(): void {
-    const rules = this.engine.status().rules.filter((r) => r.enabled);
+    const rules = this.engine.status().rules.filter((r) => r.enabled && !r.off);
     const timed = rules.some((r) => r.triggers.some((t) => t === 'schedule' || t === 'at'));
     this.o.emit('automation:active', { active: rules.length > 0, timed });
   }
@@ -179,6 +179,12 @@ export class AutomationRunner {
   /** The rules whose criteria the page meets (for the indicator on an open page). */
   rulesFor(p: string): Promise<Array<{ id: string; name: string; triggers: string[]; definition: string }>> {
     return this.run(() => this.engine.rulesFor(p));
+  }
+
+  /** The rules the person switched off on this computer (ids). */
+  setOff(ids: string[]): void {
+    this.engine.setUserOff(ids);
+    this.announce();
   }
 
   status(): ReturnType<AutomationEngine['status']> {

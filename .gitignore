@@ -42,3 +42,4 @@ signing.properties
 .vscode/
 .DS_Store
 Thumbs.db
+.aider*

@@ -423,7 +423,7 @@ export interface DeleteInfo {
 export interface AutomationStatus {
   /** false when the workspace has no automations file, or it is not usable */
   enabled: boolean;
-  rules: Array<{ id: string; name: string; enabled: boolean; runs: 'once' | 'everywhere'; device: string | null; triggers: string[]; usesShell: boolean }>;
+  rules: Array<{ id: string; name: string; enabled: boolean; /** switched off by the person on this computer */ off: boolean; runs: 'once' | 'everywhere'; device: string | null; triggers: string[]; usesShell: boolean }>;
   problems: Array<{ level: string; message: string }>;
   pending: number;
   device: { id: string; name: string };
@@ -473,6 +473,8 @@ export interface WorkerApi {
   prioritizePages(paths: string[]): Promise<void>;
   /** The automations of this workspace: its rules, problems found in the rules file, and what waits its turn. */
   automationStatus(): Promise<AutomationStatus>;
+  /** Switch automation rules off on this computer: `ids` is the whole list of rules that are off (the rules file is not touched). */
+  automationSetOff(ids: string[]): Promise<void>;
   /** The rules whose criteria this page meets. */
   automationRulesFor(path: string): Promise<AutomationRuleHit[]>;
   /** What the automations did lately, newest first. */
@@ -769,6 +771,8 @@ export interface Settings {
   disabledPlugins: string[];
   /** plugin messages the person chose to hide (from the “⋯” menu on the message), as `workspace folder|rule id|ran` or `…|failed`; they can be shown again under Plugins */
   mutedToasts: string[];
+  /** automation rules switched off on this computer (from the history window), as `workspace folder|rule id`; the rules file is not changed */
+  disabledAutomations: string[];
   /** AppImage updates: `install` downloads a newer one and puts it in place of this one, `notify` only says there is one, `off` never looks */
   updateMode: 'install' | 'notify' | 'off';
   /** where to look for updates instead of the project's GitHub releases: a GitHub repository address, or the address of a small JSON file (see docs/the-app/updates.md); empty: the default */
@@ -830,6 +834,7 @@ export interface UpdateStatus {
   message: string;
   lastCheck: number;
   canInstall: boolean;
+  checkingLater?: boolean;
 }
 
 export interface MainApi {
@@ -850,6 +855,8 @@ export interface MainApi {
   updateStatus(): Promise<UpdateStatus>;
   /** Look for a newer AppImage now (the daily look happens by itself). */
   checkForUpdate(): Promise<UpdateStatus>;
+  /** Look for a version later than the one already found or installed; the open one is kept, and an installed one is replaced by the later one. */
+  checkForLaterUpdate(): Promise<UpdateStatus>;
   /** Download the newer AppImage that was found and put it in this one's place. */
   installUpdate(): Promise<UpdateStatus>;
   /** Start the app again (after an update was put in place). */
@@ -898,6 +905,10 @@ export interface MainApi {
   setWindowTabs(tabs: WindowState['tabs'], activeTab: number): Promise<void>;
   /** Is this path a file (not a folder)? Used to tell "open a file" from "open a folder". */
   isFile(absPath: string): Promise<boolean>;
+  /** A phone shows the last page before its workspace is open: the text of a file, or null when it cannot be shown that way (missing, too big, not text). */
+  quickReadFile(absPath: string): Promise<string | null>;
+  /** Save what was typed in that quick view straight into the file. */
+  quickWriteFile(absPath: string, text: string): Promise<void>;
   /** The folder holding the built-in documentation (opened as a read-only workspace). */
   docsFolder(): Promise<string>;
   /** Ask where to save a .zip of the documentation (to give to an AI chat, say) and write it there; the file's path, or null when cancelled. */
@@ -1043,6 +1054,8 @@ export interface Capabilities {
   softKeyboard: boolean;
   /** the app can look for a newer version of itself and offer it (the AppImage updates itself; Android opens the new APK) */
   appUpdates: boolean;
+  /** the page that was open is shown as plain text, editable, while its workspace is still opening (a phone, where that takes seconds) */
+  quickOpen: boolean;
 }
 
 export const DESKTOP_CAPABILITIES: Capabilities = {
@@ -1056,6 +1069,7 @@ export const DESKTOP_CAPABILITIES: Capabilities = {
   keyboardAndMouse: true,
   softKeyboard: false,
   appUpdates: true,
+  quickOpen: true, // (the desktop's main process answers that nothing needs showing early, so it never happens there)
 };
 
 /** What the preload script exposes as window.cave: a raw, whitelisted pipe. The renderer wraps it in typed proxies. */
@@ -1072,8 +1086,8 @@ export interface RawBridge {
 }
 
 export const MAIN_METHODS = [
-  'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
-  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
+  'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'checkForLaterUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
+  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
 export const WORKER_METHODS = [
@@ -1081,7 +1095,7 @@ export const WORKER_METHODS = [
   'planMove', 'applyPlan', 'undoLast', 'lastMove', 'deleteInfo', 'afterDelete', 'pageInfo', 'links', 'backlinks',
   'resolveLink', 'suggestPages', 'findPagePaths', 'getInheritedExportStyles', 'search', 'replaceFind', 'replaceApply', 'attributeKeys', 'attributeValues', 'queryView', 'savedQueries', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'templateAttributes', 'editRelation', 'relationCandidates', 'setPageTitle', 'stats', 'getState', 'setState',
   'absolutePath', 'importFile', 'fileInPage', 'importExternal', 'setSyncOptions', 'mergeConflictCopies', 'historyList', 'historyRead', 'snapshot', 'historyTexts',
-  'automationStatus', 'automationRulesFor', 'automationLog', 'automationRun', 'automationButton', 'automationButtonAsk', 'automationRulesResult', 'automationPlugins', 'uninstallPlugin', 'restoreDefaultPlugins', 'pluginPreview', 'pluginInstall', 'pluginsInstalled', 'pluginRemove', 'automationPluginAsk', 'automationPlugin', 'automationReload',
+  'automationStatus', 'automationSetOff', 'automationRulesFor', 'automationLog', 'automationRun', 'automationButton', 'automationButtonAsk', 'automationRulesResult', 'automationPlugins', 'uninstallPlugin', 'restoreDefaultPlugins', 'pluginPreview', 'pluginInstall', 'pluginsInstalled', 'pluginRemove', 'automationPluginAsk', 'automationPlugin', 'automationReload',
 ] as const satisfies ReadonlyArray<keyof WorkerApi>;
 
 /** One question of a plugin (`ask:` of a rule). */

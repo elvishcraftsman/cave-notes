@@ -569,11 +569,19 @@ export class WorkspaceService implements WorkerApi {
       const runner = await AutomationRunner.create(this.automationDeps(), { root: o.root, dataDir: o.dataDir, deviceName: o.deviceName, inheritedRules: () => o.inheritedRules, baseDir: this.appConfigDir, emit: this.emit });
       if (this.ws !== o) return;
       o.automation = runner;
+      runner.setOff(this.automationOff);
       log.info(`automations: starting for ${o.root} on "${o.deviceName}" (device ${runner.deviceId})`);
       await runner.start();
     } catch (e) {
       log.error('automations failed to start', e);
     }
+  }
+
+  private automationOff: string[] = [];
+
+  async automationSetOff(ids: string[]): Promise<void> {
+    this.automationOff = ids.filter((x) => typeof x === 'string').slice(0, 500);
+    this.open.automation?.setOff(this.automationOff);
   }
 
   async automationStatus(): Promise<AutomationStatus> {

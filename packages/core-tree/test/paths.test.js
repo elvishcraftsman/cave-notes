@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   safeStem,
+  cleanStem,
+  fileStem,
   normalizeName,
   normalizePagePath,
   pageFolder,
@@ -86,4 +88,17 @@ test('safeStem swaps what a file name cannot hold, leaving the rest', () => {
   assert.equal(safeStem('///'), '---');
   assert.equal(safeStem('  '), 'Untitled');
   assert.doesNotThrow(() => normalizeName(safeStem('x'.repeat(500) + '/y')));
+});
+
+test('cleanStem makes a name every system accepts', () => {
+  assert.equal(cleanStem('Re: plan | "v2" <draft> *final*'), "Re- plan - 'v2' (draft) _final_");
+  assert.equal(cleanStem('CON'), 'CON_');
+  assert.equal(cleanStem('nul.report'), 'nul_.report');
+  assert.equal(cleanStem('Console'), 'Console');
+  assert.equal(cleanStem('  trailing. . '), 'trailing');
+  assert.equal(cleanStem('a\u007fb'), 'a b');
+  assert.equal(cleanStem('???'), '');
+  assert.equal(fileStem('What: why?'), 'What- why');
+  assert.equal(safeStem('<>'), '()');
+  assert.doesNotThrow(() => normalizeName(fileStem('x'.repeat(500) + ':y')));
 });

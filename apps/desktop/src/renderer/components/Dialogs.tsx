@@ -10,6 +10,7 @@ import { AUTO_FONT_SIZE, type Controller, type DialogSpec, type HelpPage, type N
 import { HELP_TOPICS } from '../helpTopics';
 import { ACCENT_FAMILIES, familyColor, familyOf } from '../color';
 import { tabVars } from '../color';
+import { MenuItem, Popover } from './Overlays';
 import { ALL_WORKSPACE_ICONS, Icon, WorkspaceIcon, isIconName, searchIcons } from './icons';
 
 const ALL_COUNT = ALL_WORKSPACE_ICONS.length;
@@ -1447,6 +1448,103 @@ function WorkspacePrefs({ ctl, root, appTypes }: { ctl: Controller; root: string
   );
 }
 
+/** The “⋯” menu of an automation, in the history window: turn it off, hide its messages. */
+function AutomationMenu({ ctl, rule, root, running }: { ctl: Controller; rule: string; root: string | undefined; running?: boolean }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const off = ctl.isAutomationOff(rule, root);
+  const muted = ctl.isAutomationMuted(rule, root);
+  return (
+    <div class="menu-anchor">
+      <button type="button" class="icon-button" aria-label={`More about “${rule}”`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor" /><circle cx="8" cy="8" r="1.4" fill="currentColor" /><circle cx="13" cy="8" r="1.4" fill="currentColor" /></svg>
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)}>
+        <MenuItem icon="zap" label={off ? 'Turn this automation on' : 'Turn this automation off'} onClick={() => { setOpen(false); ctl.setAutomationOff(rule, !off, root); }} />
+        <MenuItem icon="close" label={muted ? 'Show messages when it runs' : 'Hide messages when it runs'} onClick={() => { setOpen(false); ctl.setAutomationMuted(rule, !muted, root); }} />
+        {running !== undefined && <MenuItem icon="list" label="Show the automation log" onClick={() => { setOpen(false); ctl.dialog.value = null; ctl.openLogs(); }} />}
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * History: the changes that can be taken back, the automations of this workspace and everything that came through a message
+ * (so one that went by unseen can be read here).
+ */
+function ActivityDialog({ ctl }: { ctl: Controller }): JSX.Element {
+  const [rules, setRules] = useState<Array<{ id: string; name: string; enabled: boolean; off: boolean }> | null>(null);
+  const [, redraw] = useState(0);
+  const root = ctl.activeRoot() ?? undefined;
+  useEffect(() => {
+    if (!ctl.workspace.value) { setRules([]); return; }
+    void ctl.ws.automationStatus().then((s) => setRules(s.rules)).catch(() => setRules([]));
+  }, [ctl.settings.value.disabledAutomations]);
+  const entries = [...ctl.activity.value].reverse();
+  const time = (t: number): string => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const act = (fn: () => void): void => { fn(); setTimeout(() => redraw((n) => n + 1), 50); };
+  const undoRow = (label: string, hint: string, canUndo: boolean, canRedo: boolean, undo: () => void, redo?: () => void): JSX.Element => (
+    <li class="plugin-row">
+      <span class="pref-text">
+        <span class="pref-label">{label}</span>
+        <span class="pref-hint">{hint}</span>
+      </span>
+      <button type="button" class="pill-button" disabled={!canUndo} onClick={() => act(undo)}><Icon name="undo" size={14} /> Undo</button>
+      {redo && <button type="button" class="pill-button" disabled={!canRedo} onClick={() => act(redo)}><Icon name="redo" size={14} /> Redo</button>}
+    </li>
+  );
+  return (
+    <Modal title="History" wide onClose={() => ctl.closeDialog()}>
+      <section class="plugin-group">
+        <h3 class="look-h">Undo and redo</h3>
+        <ul class="plugin-list">
+          {undoRow('Writing in this page', 'Typing and changes made to the text, by you or by an automation or plugin.', ctl.canUndoEdit(), ctl.canRedoEdit(), () => { ctl.dialog.value = null; ctl.undoEdit(); }, () => { ctl.dialog.value = null; ctl.redoEdit(); })}
+          {undoRow('Properties changed in views', 'Cards moved, checkboxes ticked, cells edited.', ctl.canUndoAttribute(), ctl.canRedoAttribute(), () => void ctl.undoAttribute(false), () => void ctl.undoAttribute(true))}
+          {undoRow('Last page moved or renamed', 'Links that were updated go back too.', ctl.lastMoveAvailable.value, false, () => void ctl.undoMove())}
+        </ul>
+      </section>
+      {rules && rules.length > 0 && (
+        <section class="plugin-group">
+          <h3 class="look-h">Automations in this workspace</h3>
+          <ul class="plugin-list">
+            {rules.map((r) => {
+              const off = ctl.isAutomationOff(r.id, root);
+              return (
+                <li key={r.id} class="plugin-row">
+                  <span class="pref-text">
+                    <span class="pref-label">{r.name || r.id}</span>
+                    <span class="pref-hint">{!r.enabled ? 'Off in the rules file (enabled: false)' : off ? 'Turned off on this computer' : 'Running'}{ctl.isAutomationMuted(r.id, root) ? ' · messages hidden' : ''}</span>
+                  </span>
+                  <AutomationMenu ctl={ctl} rule={r.id} root={root} running={r.enabled && !off} />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <section class="plugin-group">
+        <h3 class="look-h">Recent</h3>
+        {entries.length === 0 ? (
+          <p class="pref-hint">Nothing has been reported yet. Every message that appears at the bottom of the window is kept here.</p>
+        ) : (
+          <ul class="plugin-list activity-list">
+            {entries.map((e) => (
+              <li key={e.id} class="plugin-row activity-row">
+                <span class="pref-text">
+                  <span class="pref-label">{e.text}</span>
+                  <span class="pref-hint">{time(e.at)}{e.hidden ? ' · message hidden' : ''}{e.undo?.done ? ' · undone' : ''}</span>
+                </span>
+                {e.undo && !e.undo.done && <button type="button" class="pill-button" onClick={() => act(() => { ctl.dialog.value = null; ctl.runActivityUndo(e.id); })}><Icon name="undo" size={14} /> Undo</button>}
+                {e.action && <button type="button" class="pill-button" onClick={() => { ctl.dialog.value = null; e.action!.run(); }}>{e.action.label}</button>}
+                {e.automation && <AutomationMenu ctl={ctl} rule={e.automation.rule} root={e.automation.root} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </Modal>
+  );
+}
+
 function HistoryDialog({ ctl, path }: { ctl: Controller; path: string }): JSX.Element {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -2169,6 +2267,8 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       return <PreferencesDialog ctl={ctl} first={d.tab ?? 'app'} page={d.page} />;
     case 'history':
       return <HistoryDialog ctl={ctl} path={d.path} />;
+    case 'activity':
+      return <ActivityDialog ctl={ctl} />;
     case 'presentation':
       return <PresentationDialog ctl={ctl} />;
     case 'export':
@@ -2690,19 +2790,22 @@ function PreviousVersions({ ctl }: { ctl: Controller }): JSX.Element | null {
 function UpdateRow({ ctl }: { ctl: Controller }): JSX.Element | null {
   const st = ctl.update.value;
   if (!st) return null;
-  const busy = st.phase === 'checking' || st.phase === 'downloading';
-  const text = st.phase === 'checking' ? 'Looking for updates…' : st.phase === 'downloading' ? `Downloading ${st.latest ?? ''}… ${Math.round((st.progress ?? 0) * 100)}%` : st.message || (st.lastCheck ? `Last checked ${new Date(st.lastCheck).toLocaleString()}.` : 'Not checked yet.');
+  const busy = st.phase === 'checking' || st.phase === 'downloading' || !!st.checkingLater;
+  const text = st.checkingLater ? 'Looking for a later version…' : st.phase === 'checking' ? 'Looking for updates…' : st.phase === 'downloading' ? `Downloading ${st.latest ?? ''}… ${Math.round((st.progress ?? 0) * 100)}%` : st.message || (st.lastCheck ? `Last checked ${new Date(st.lastCheck).toLocaleString()}.` : 'Not checked yet.');
   return (
     <div class={`update-row ${st.phase === 'error' ? 'bad' : ''}`} role="status">
       <span class="update-msg">{text}</span>
       <span class="update-buttons">
         {st.phase === 'ready' ? (
-          <button type="button" class="pill-button suggested" onClick={() => ctl.restartApp()}>Restart now</button>
+          <>
+            <button type="button" class="pill-button" disabled={busy} onClick={() => void ctl.checkForLaterUpdate()}>Check for later version</button>
+            <button type="button" class="pill-button suggested" onClick={() => ctl.restartApp()}>Restart now</button>
+          </>
         ) : (
           <>
             {st.phase === 'available' && st.canInstall && <button type="button" class="pill-button suggested" onClick={() => void ctl.installUpdate()}>Install {st.latest}</button>}
             {st.phase === 'available' && !st.canInstall && st.notes && <button type="button" class="pill-button" onClick={() => ctl.openUrl(st.notes!)}>Open the release</button>}
-            <button type="button" class="pill-button" disabled={busy} onClick={() => void ctl.checkForUpdate()}>Check for updates</button>
+            <button type="button" class="pill-button" disabled={busy} onClick={() => void (st.phase === 'available' ? ctl.checkForLaterUpdate() : ctl.checkForUpdate())}>{st.phase === 'available' ? 'Check for later version' : 'Check for updates'}</button>
           </>
         )}
       </span>

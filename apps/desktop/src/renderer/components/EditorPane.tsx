@@ -283,7 +283,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
 
   const cur = ctl.current.value;
   const conflict = ctl.conflict.value;
-  const showEditor = !!cur?.exists;
+  const showEditor = !!cur?.exists || !!ctl.quick.value;
   const menu = ctl.linkMenu.value;
   const closeMenu = (): void => {
     ctl.linkMenu.value = null;

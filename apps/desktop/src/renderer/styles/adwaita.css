@@ -1425,3 +1425,9 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .vb-add-col { width: 1%; }
 .vb-add-prop { all: unset; cursor: pointer; padding: 0 8px; border-radius: 6px; color: var(--dim-fg); font-size: 16px; line-height: 1.4; }
 .vb-add-prop:hover, .vb-add-prop:focus-visible { background: var(--hover-bg); color: var(--view-fg); }
+
+/* ---- history window ---- */
+.activity-list { max-height: 18rem; overflow: auto; }
+.activity-row .pref-label { overflow-wrap: anywhere; }
+.toast-more-link { white-space: nowrap; }
+.busy-warning { margin-top: 4px; font-size: 0.85em; line-height: 1.35; max-width: 22em; color: var(--warning-color, inherit); }

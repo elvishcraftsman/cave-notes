@@ -1,6 +1,7 @@
 import type { Annotation } from '@cave-notes/editor';
 import type { CanvasView } from '@cave-notes/ui-canvas';
 import { computed, effect, signal } from '@preact/signals';
+import { cleanStem, safeStem } from '@cave-notes/core-tree/paths';
 import type { EditorState } from '@codemirror/state';
 import { CONFLICT_OPEN, mergeDocuments, pickBase, textChanges } from '@cave-notes/core-sync/pure';
 import { BackgroundIndexer } from './background';
@@ -27,6 +28,23 @@ export interface Toast {
   mute?: { key: string; label: string };
   /** the “⋯” menu is open: the message stays until it is closed */
   menuOpen?: boolean;
+  /** how many more things happened while this message was up (they are all in the history window) */
+  more?: number;
+}
+
+/** One line of the history window: everything that came through a message, so one that was missed can be found there. */
+export interface ActivityEntry {
+  id: number;
+  at: number;
+  text: string;
+  /** an automation rule's message (its “⋯” menu: turn the rule off, hide its messages) */
+  automation?: { root: string | undefined; rule: string; status: 'ran' | 'failed' };
+  /** a way back for this one (the message had an Undo button); `done` once it was used */
+  undo?: { run: () => void; done: boolean };
+  /** another button the message had (Show, Open …) */
+  action?: { label: string; run: () => void };
+  /** the message itself was hidden (the person turned this kind off), so it is only listed here */
+  hidden?: boolean;
 }
 
 export type DialogSpec =
@@ -43,6 +61,7 @@ export type DialogSpec =
   | { kind: 'export'; markdown: string; title: string; path: string }
   | { kind: 'presentation'; present: boolean }
   | { kind: 'history'; path: string }
+  | { kind: 'activity' }
   | { kind: 'transfer'; paths: string[]; mode: 'move' | 'copy' }
   | { kind: 'export-styles' }
   | { kind: 'exported'; path: string }
@@ -71,15 +90,14 @@ interface Nav {
   at: number;
 }
 
-/** A page name made from a title: what a file name cannot hold is dropped (so are question marks and a trailing dot; the title keeps them). */
+/** A page name made from a title (the one shared rule: placeholders for what a file name cannot hold; the title keeps it). May be empty. */
 export function nameFromTitle(title: string): string {
-  return title.replace(/\?/g, '').replace(/[/\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').replace(/\.+$/, '').trim();
+  return cleanStem(title);
 }
 
-/** The file name a view's New row gives a page: what a file name cannot hold is swapped for something it can (the title keeps it). */
+/** The file name a view's New row gives a page; “Untitled” when nothing usable is left. */
 export function safeStemOf(title: string): string {
-  const n = title.normalize('NFC').replace(/[/\\]/g, '-').replace(/[\u0000-\u001f]/g, ' ').replace(/\?/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').replace(/\.+$/, '').trim();
-  return n === '' ? 'Untitled' : n;
+  return safeStem(title);
 }
 
 /** A workspace that is open in at least one tab. */
@@ -139,13 +157,23 @@ export interface RelationMemory {
 export class Controller {
   // ---- UI state
   readonly settings = signal<Settings>({
-    theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
+    theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], disabledAutomations: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
     lastWorkspace: null, showLeft: true, showRight: true, leftWidth: 280, rightWidth: 300, rightTab: 'outline', childrenDocked: false, bounds: null, maximized: false,
     autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: true, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
   });
   // ---- tabs and workspaces
   readonly tabs = signal<Tab[]>([]);
   readonly activeTabId = signal<string | null>(null);
+  /**
+   * The page that was open, shown as plain text while its workspace is still opening (a phone takes seconds for that). It is
+   * edited as plain Markdown, with no links, embedded content or views drawn, and what is typed is saved straight to its
+   * file. Nothing else works until the workspace is open, and the person is told so where the spinner is.
+   */
+  readonly quick = signal<{ tabId: string; abs: string } | null>(null);
+  private quickText = '';
+  private quickTimer: ReturnType<typeof setTimeout> | null = null;
+  private quickWriting: Promise<void> = Promise.resolve();
+  private quickDirty = false;
   /** accent colour and icon of every open workspace, by root */
   readonly looks = signal<Record<string, WorkspaceAppearance>>({});
   readonly workspace = signal<WorkspaceInfo | null>(null);
@@ -198,6 +226,9 @@ export class Controller {
   /** bumped whenever any workspace's index progress (or the set of open workspaces) changes: the bars under the tree redraw */
   readonly indexTick = signal(0);
   readonly toasts = signal<Toast[]>([]);
+  /** Everything that came through a message, newest last (the history window). */
+  readonly activity = signal<ActivityEntry[]>([]);
+  private activityId = 1;
   readonly dialog = signal<DialogSpec | null>(null);
   /** The menu of a right-clicked link in the editor (null: none). */
   /** the right-click menu of a page, wherever pages are listed (tree, sub-page bar, search, views) */
@@ -1445,7 +1476,7 @@ export class Controller {
   }
 
   /** Change one or more preferences (from the preferences dialog). */
-  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
+  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'disabledAutomations' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
     const next = { ...patch };
     if (next.autoCollapseSeconds !== undefined) next.autoCollapseSeconds = Math.max(1, Math.min(3600, Math.round(Number(next.autoCollapseSeconds)) || 10));
     if (next.globalsEnabled !== undefined && next.globalsEnabled !== this.settings.value.globalsEnabled) {
@@ -1557,6 +1588,7 @@ export class Controller {
       this.scheduleExpandedSave(sess);
     });
     void ws.setSyncOptions({ conflictMerge: this.settings.value.conflictMerge }).catch(() => {});
+    if (!info.single && !info.config && !info.docs) this.pushAutomationOff({ root: info.root, ws });
     const st = await ws.getState();
     await tree.init(st.expanded);
     progress(0.97);
@@ -1688,7 +1720,11 @@ export class Controller {
       if (shown) break;
       const tab = tabs[i]!;
       try {
-        const sess = await this.ensureSession(tab.root);
+        const opening = this.ensureSession(tab.root);
+        opening.catch(() => undefined);
+        if (this.caps.quickOpen && !init.fresh && i === wanted) await this.startQuick(tab);
+        const sess = await opening;
+        await this.endQuick();
         this.tabs.value = this.tabs.value.map((t) => (t.id === tab.id ? { ...t, root: sess.root } : t));
         shown = true;
         // a window made for a tab just opened or pulled out starts the way the workspace says; a restored session keeps what it had
@@ -1698,6 +1734,7 @@ export class Controller {
         await this.activateTab(tab.id, { force: true });
       } catch (e) {
         const err = e as { code?: string; message?: string };
+        await this.endQuick();
         console.warn(`[restore] could not reopen ${tab.root}: ${err.code ?? ''} ${err.message ?? e}`);
         // The tab is dropped either way (there is nothing to show), but a failure other than a missing folder is reported.
         if (err.code !== 'NOT_A_FOLDER') failed.push(tab.root);
@@ -1706,6 +1743,44 @@ export class Controller {
     }
     if (failed.length > 0) this.toast(`Could not reopen ${failed.map((r) => r.split('/').pop()).join(', ')}. Details are in the log (Help > Copy Diagnostic Report).`);
     this.persistTabs();
+  }
+
+  /** Show the tab's page as plain text now, without waiting for its workspace (see `quick`). Does nothing when that cannot be done. */
+  private async startQuick(tab: { id: string; root: string; path: string | null; single?: boolean }): Promise<void> {
+    if (!tab.path || tab.single || !/\.(md|markdown|txt)$/i.test(tab.path)) return;
+    const abs = `${tab.root.replace(/\/+$/, '')}/${tab.path}`;
+    const text = await this.main.quickReadFile(abs).catch(() => null);
+    if (text === null) return;
+    this.quickText = text;
+    this.activeTabId.value = tab.id;
+    this.quick.value = { tabId: tab.id, abs };
+    this.editor?.load(text, { plain: true }); // when the editor is not made yet, attachEditor does it
+  }
+
+  /** The workspace is open (or failed to): save what was typed, and let the real page take over. */
+  private async endQuick(): Promise<void> {
+    const q = this.quick.value;
+    if (!q) return;
+    this.editor?.load(this.editor.view.state.doc.toString(), { plain: true, readOnly: true }); // nothing more is typed from here
+    await this.quickSave();
+    this.quick.value = null;
+  }
+
+  private quickSave(): Promise<void> {
+    if (this.quickTimer) clearTimeout(this.quickTimer);
+    this.quickTimer = null;
+    const q = this.quick.value;
+    const ed = this.editor;
+    if (!q || !ed || !this.quickDirty) return this.quickWriting;
+    this.quickDirty = false;
+    const text = ed.view.state.doc.toString();
+    this.quickWriting = this.quickWriting
+      .then(() => this.main.quickWriteFile(q.abs, text))
+      .catch((e) => {
+        this.quickDirty = true;
+        this.toast(`This page could not be saved yet: ${explain(e)}`);
+      });
+    return this.quickWriting;
   }
 
   async chooseWorkspace(): Promise<void> {
@@ -1810,6 +1885,11 @@ export class Controller {
   async checkForUpdate(): Promise<void> {
     this.update.value = { ...(this.update.value ?? (await this.main.updateStatus())), phase: 'checking', message: '' };
     this.update.value = await this.main.checkForUpdate();
+  }
+
+  async checkForLaterUpdate(): Promise<void> {
+    this.update.value = { ...(this.update.value ?? (await this.main.updateStatus())), checkingLater: true };
+    this.update.value = await this.main.checkForLaterUpdate();
   }
 
   async installUpdate(): Promise<void> {
@@ -2519,16 +2599,21 @@ export class Controller {
     const where = page ? ` on “${page}”` : '';
     const status = e.status === 'failed' ? 'failed' : 'ran';
     const key = this.muteKey(e.rule, status, root);
-    if (this.settings.value.mutedToasts.includes(key)) return;
+    if (this.settings.value.mutedToasts.includes(key)) {
+      const did = e.steps.filter((s) => s.status === 'done').map((s) => (s.detail && s.detail !== 'ran' ? s.detail : s.action.replace(/_/g, ' ')));
+      this.logActivity({ text: `Automation “${e.rule}” ${status}${where}${status === 'failed' ? `: ${e.detail || 'see the automation log'}` : did.length > 0 ? `: ${did.join('; ')}` : ''}`, hidden: true, automation: { root, rule: e.rule, status } });
+      return;
+    }
+    const auto = { root, rule: e.rule, status } as const;
     const mute = { key, label: status === 'failed' ? `Messages about “${e.rule}” failing are hidden.` : `Messages from “${e.rule}” are hidden.` };
     if (e.status === 'failed') {
       // a script or command that was not allowed: the link goes to where the permission is, not to the page
       const blocked = /switched off in Preferences|you refused this|Preferences can forget/.test(e.detail);
-      this.toast(`Automation “${e.rule}” failed${where}: ${e.detail || 'see the automation log'}`, blocked ? { label: 'Permissions', run: () => this.openPreferences('sync') } : e.path ? { label: 'Show', run: () => void this.showAutomationPage(e.path!, root) } : undefined, mute);
+      this.toast(`Automation “${e.rule}” failed${where}: ${e.detail || 'see the automation log'}`, blocked ? { label: 'Permissions', run: () => this.openPreferences('sync') } : e.path ? { label: 'Show', run: () => void this.showAutomationPage(e.path!, root) } : undefined, mute, auto);
       return;
     }
     const did = e.steps.filter((s) => s.status === 'done').map((s) => (s.detail && s.detail !== 'ran' ? s.detail : s.action.replace(/_/g, ' ')));
-    this.toast(`Automation “${e.rule}” ran${where}${did.length > 0 ? `: ${did.join('; ')}` : ''}`, e.path ? { label: 'Show', run: () => void this.showAutomationPage(e.path!, root) } : undefined, mute);
+    this.toast(`Automation “${e.rule}” ran${where}${did.length > 0 ? `: ${did.join('; ')}` : ''}`, e.path ? { label: 'Show', run: () => void this.showAutomationPage(e.path!, root) } : undefined, mute, auto);
   }
 
   /**
@@ -2601,6 +2686,10 @@ export class Controller {
     this.editor = editor;
     // The editor is created once a workspace is on screen, which can be after the first page was already read
     // (opening a workspace, or restoring tabs at start): without this the page is "open" but the editor stays blank.
+    if (this.quick.value) {
+      editor.load(this.quickText, { plain: true });
+      return;
+    }
     const cur = this.current.value;
     if (cur?.exists) {
       editor.load(this.baseText, { plain: this.isPlainPage(cur.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur.path), viewFile: this.isViewFilePage(cur.path) });
@@ -3074,6 +3163,12 @@ export class Controller {
   }
 
   onEditorChange(): void {
+    if (this.quick.value) {
+      this.quickDirty = true;
+      if (this.quickTimer) clearTimeout(this.quickTimer);
+      this.quickTimer = setTimeout(() => void this.quickSave(), 700);
+      return;
+    }
     this.lastEditAt = Date.now();
     this.refreshPresentation();
     this.scheduleStats();
@@ -3098,6 +3193,7 @@ export class Controller {
 
   /** Save now if there is anything to save. Calls are serialized. */
   flush(): Promise<void> {
+    if (this.quick.value) return this.quickSave();
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
     return this.queueSave(false);
@@ -3693,7 +3789,7 @@ export class Controller {
       const name = nameFromTitle(t);
       const content = Object.keys(defaults.attrs).length > 0 ? newPageContent(t, defaults.attrs) : undefined;
       const taken = name !== '' && (await this.ws.pageNameTaken(parent, name));
-      const path = taken ? await this.ws.createPageNumbered(parent, name, content ?? `# ${t}\n`, true) : await this.ws.createPage(parent, t, content, undefined, true);
+      const path = taken ? await this.ws.createPageNumbered(parent, name, content ?? `# ${t}\n`, true) : await this.ws.createPage(parent, t, content, undefined, true, true);
       await this.tree.refresh([parent]);
       this.viewTick.value++;
       return { path, title: t };
@@ -5187,6 +5283,19 @@ export class Controller {
     this.editor?.focus();
   }
 
+  /** Do again what Undo took back in the open page's editor. */
+  redoEdit(): void {
+    this.editor?.redo();
+    this.editor?.focus();
+  }
+  /** Whether the open page's editor has something to undo / redo (read inside the history window each time it draws). */
+  canUndoEdit(): boolean {
+    return !!this.editor?.canUndo();
+  }
+  canRedoEdit(): boolean {
+    return !!this.editor?.canRedo();
+  }
+
   /** Move pages that were just made to the trash, without asking: the Undo of an import. */
   async trashMade(paths: string[]): Promise<void> {
     for (const p of paths) await this.deletePage(p, { confirmed: true, quiet: true });
@@ -5945,11 +6054,48 @@ export class Controller {
 
   // ---------------------------------------------------------------- toasts & dialogs
 
-  toast(text: string, action?: Toast['action'], mute?: Toast['mute']): void {
+  /**
+   * Say something. Only one message is up at a time: while one is showing, the next only adds to its “+N more” (the
+   * history window has every one of them). Everything is also written to the history.
+   */
+  toast(text: string, action?: Toast['action'], mute?: Toast['mute'], automation?: ActivityEntry['automation']): void {
+    this.logActivity({ text, action, automation });
+    const cur = this.toasts.value[0];
+    if (cur) {
+      this.toasts.value = [{ ...cur, more: (cur.more ?? 0) + 1 }];
+      this.armToast(cur.id, 6000);
+      return;
+    }
     const id = this.toastId++;
-    this.toasts.value = [...this.toasts.value.slice(-2), { id, text, ...(action ? { action } : {}), ...(mute ? { mute } : {}) }];
+    this.toasts.value = [{ id, text, ...(action ? { action } : {}), ...(mute ? { mute } : {}) }];
     this.armToast(id, action ? 9000 : 5000);
   }
+
+  /** Write a line of the history. An action labelled Undo becomes the entry's way back; any other button is kept as it is. */
+  private logActivity(o: { text: string; action?: Toast['action']; automation?: ActivityEntry['automation']; hidden?: boolean }): void {
+    const entry: ActivityEntry = {
+      id: this.activityId++,
+      at: Date.now(),
+      text: o.text,
+      ...(o.automation ? { automation: o.automation } : {}),
+      ...(o.hidden ? { hidden: true } : {}),
+      ...(o.action ? (o.action.label === 'Undo' ? { undo: { run: o.action.run, done: false } } : { action: o.action }) : {}),
+    };
+    this.activity.value = [...this.activity.value.slice(-299), entry];
+  }
+  /** The Undo of a line of the history; it works once. */
+  runActivityUndo(id: number): void {
+    const e = this.activity.value.find((x) => x.id === id);
+    if (!e?.undo || e.undo.done) return;
+    e.undo.done = true;
+    this.activity.value = [...this.activity.value];
+    e.undo.run();
+  }
+  openActivity(): void {
+    this.dismissToast(this.toasts.value[0]?.id ?? -1);
+    this.dialog.value = { kind: 'activity' };
+  }
+
   private armToast(id: number, ms: number): void {
     setTimeout(() => {
       // a message whose menu is open stays; it is armed again when the menu closes
@@ -5975,6 +6121,38 @@ export class Controller {
     this.setPreferences({ mutedToasts: [...rest, key] });
     this.toast(`${label} Turn them back on under Plugins > All plugins.`);
   }
+  // ---- automation rules switched off on this computer (the history window's “⋯” menu)
+
+  private autoOffKey(rule: string, root: string | undefined = this.active?.root): string {
+    return `${root ?? ''}|${rule}`;
+  }
+  isAutomationOff(rule: string, root?: string): boolean {
+    return this.settings.value.disabledAutomations.includes(this.autoOffKey(rule, root));
+  }
+  /** Tell a workspace which of its rules are off (those of `disabledAutomations` that start with its folder). */
+  pushAutomationOff(sess: { root: string; ws: WorkerApi }): void {
+    const prefix = `${sess.root}|`;
+    const ids = this.settings.value.disabledAutomations.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+    void sess.ws.automationSetOff(ids).catch(() => undefined);
+  }
+  setAutomationOff(rule: string, off: boolean, root: string | undefined = this.active?.root): void {
+    const key = this.autoOffKey(rule, root);
+    const rest = this.settings.value.disabledAutomations.filter((k) => k !== key);
+    this.setPreferences({ disabledAutomations: off ? [...rest, key] : rest });
+    const sess = this.sessionOf(root);
+    if (sess) this.pushAutomationOff(sess);
+    this.toast(off ? `Automation “${rule}” is turned off on this computer. Turn it back on in the history window.` : `Automation “${rule}” is turned on.`);
+  }
+  isAutomationMuted(rule: string, root: string | undefined = this.active?.root): boolean {
+    return this.settings.value.mutedToasts.includes(this.muteKey(rule, 'ran', root));
+  }
+  /** Hide (or show again) the messages that an automation ran; those that it failed always show. */
+  setAutomationMuted(rule: string, muted: boolean, root: string | undefined = this.active?.root): void {
+    const key = this.muteKey(rule, 'ran', root);
+    const rest = this.settings.value.mutedToasts.filter((k) => k !== key);
+    this.setPreferences({ mutedToasts: muted ? [...rest, key] : rest });
+  }
+
   /** The kinds of message hidden for the workspace in front: rule id and which messages. */
   mutedToastsHere(): Array<{ key: string; rule: string; status: 'ran' | 'failed' }> {
     const root = this.active?.root ?? '';

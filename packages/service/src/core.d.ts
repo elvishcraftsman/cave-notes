@@ -53,6 +53,7 @@ declare module '@cave-notes/core-tree' {
   export function normalizeName(n: string): string;
   export function fileStem(n: string): string;
   export function safeStem(n: string): string;
+  export function cleanStem(n: string): string;
   export function parentPage(p: string): string | null;
   export function pageName(p: string): string;
   export function pageFolder(p: string): string;
@@ -309,6 +310,7 @@ declare module '@cave-notes/core-automation' {
     id: string;
     name: string;
     enabled: boolean;
+    off: boolean;
     runs: 'once' | 'everywhere';
     device: string | null;
     triggers: string[];
@@ -335,6 +337,7 @@ declare module '@cave-notes/core-automation' {
     rulesFor(path: string): Promise<Array<{ id: string; name: string; triggers: string[]; definition: string }>>;
     beforeDelete(paths: string[]): Promise<number>;
     afterDelete(paths: string[]): Promise<number>;
+    setUserOff(ids: string[]): void;
     status(): { rules: RuleSummary[]; problems: Array<{ level: string; message: string }>; pending: number; device: { id: string; name: string } };
     flush(): Promise<void>;
   }

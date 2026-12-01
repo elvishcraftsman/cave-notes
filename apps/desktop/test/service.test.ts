@@ -185,7 +185,7 @@ describe('creating, renaming, moving, deleting', () => {
     expect(await read('Theology/Grace.md')).toBe('# Grace\n\n');
     expect(eventsOf('tree:changed').at(-1)?.payload).toEqual({ parents: ['Theology.md'] });
     await expect(svc.createPage('Theology.md', 'grace')).rejects.toMatchObject({ code: 'COLLISION' });
-    await expect(svc.createPage(null, 'bad/name')).rejects.toMatchObject({ code: 'INVALID_NAME' });
+    await expect(svc.createPage(null, 'bad/name')).resolves.toBe('bad-name.md'); // a placeholder, not an error
   });
 
   it('promotes a virtual page', async () => {

@@ -73,6 +73,9 @@ export function HeaderBar({ ctl }: { ctl: Controller }): JSX.Element {
               {ctl.caps.exportDocuments && <MenuItem icon="file-code" label="Export as HTML…" onClick={() => { setPres(false); void ctl.exportPresentation('html'); }} />}
             </Popover>
           </div>}
+          {ws && <button class="icon-button" title="History: undo, redo, automations and recent messages" aria-label="History" onClick={() => ctl.openActivity()}>
+            <Icon name="history" />
+          </button>}
           {ws && !ctl.activeSingle.value && (plugins.length > 0 || ctl.workspace.value) && <div class="menu-anchor">
             <button class={`icon-button ${plug ? 'active' : ''}`} title="Plugins: rules that change the selected text" aria-label="Plugins" aria-haspopup="menu" aria-expanded={plug} onClick={() => { if (!plug) void ctl.refreshPlugins(); setPlug(!plug); }}>
               <Icon name="zap" />

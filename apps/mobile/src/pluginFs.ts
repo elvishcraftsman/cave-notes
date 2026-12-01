@@ -3,6 +3,13 @@
 // the conformance suite can test it against a stand-in plugin; the Java side only does single, simple operations.
 import type { CaveFsPlugin, FsEntry } from './caveFs';
 
+/** Writes above this size to a temporary file are sent in pieces of WRITE_PIECE bytes, WRITE_BREATH_MS apart. */
+const BIG_WRITE = 1024 * 1024;
+/** Reads of files above this size try the WebView's file route first. */
+const BIG_READ = 768 * 1024;
+const WRITE_PIECE = 384 * 1024;
+const WRITE_BREATH_MS = 25;
+
 const encoder = new TextEncoder();
 
 export function toBase64(bytes: Uint8Array): string {
@@ -122,7 +129,7 @@ const encodingOf = (o: unknown): string | undefined => (typeof o === 'string' ? 
  * listing its folder (thousands of calls for a folder of pictures). The listing already carries them, so what a listing
  * returned answers the stat calls that follow for `statCacheMs`; any change made through this fs forgets all of it.
  */
-export function createPluginFs(plugin: CaveFsPlugin, { statCacheMs = 2000, treeCacheMs = 30000, now = () => Date.now() }: { statCacheMs?: number; treeCacheMs?: number; now?: () => number } = {}) {
+export function createPluginFs(plugin: CaveFsPlugin, { statCacheMs = 2000, treeCacheMs = 30000, now = () => Date.now(), fileUrl }: { statCacheMs?: number; treeCacheMs?: number; now?: () => number; /** an address the page can fetch a file from without the plugin's bridge (the WebView's own file route) */ fileUrl?: (absPath: string) => string } = {}) {
   const known = new Map<string, { exists: true; isDir: boolean; size: number; mtime: number; at: number; ttl: number }>();
   /** the listing of whole folders, from one `tree` call: folder → its entries (answers readdir without a call each) */
   const folders = new Map<string, { entries: FsEntry[]; at: number }>();
@@ -162,6 +169,20 @@ export function createPluginFs(plugin: CaveFsPlugin, { statCacheMs = 2000, treeC
       if (s.isDirectory()) throw fsError('EISDIR', 'read', p);
       const enc = encodingOf(o);
       if (enc) return (await call('open', p, plugin.read({ path }))).text;
+      // A big file (the saved search index is about 5 MB) comes through the WebView's own file route: base64 across the plugin's
+      // bridge takes seconds for it, and keeps the phone's input thread busy while it does. If that route does not answer, the
+      // bridge still does.
+      if (fileUrl && s.size > BIG_READ) {
+        try {
+          const res = await fetch(fileUrl(path));
+          if (res.ok) {
+            const buf = new Uint8Array(await res.arrayBuffer());
+            if (buf.length === s.size) return buf;
+          }
+        } catch {
+          /* fall through to the bridge */
+        }
+      }
       return fromBase64((await call('open', p, plugin.readBase64({ path }))).data);
     },
 
@@ -177,6 +198,17 @@ export function createPluginFs(plugin: CaveFsPlugin, { statCacheMs = 2000, treeC
       if (mode !== 'a') {
         const here = await call('open', p, plugin.stat({ path }));
         if (here.exists && here.isDir) throw fsError('EISDIR', 'open', p);
+      }
+      // A big temporary file (the saved search index is about 5 MB) goes over in pieces with a breath between them: one 7 MB
+      // message through the phone's bridge keeps the system's input thread busy, and the keyboard stalls (typing hangs, and
+      // after long enough Android says the app is not responding). A temporary file is renamed over its target afterwards,
+      // so pieces are safe for it; nothing else is ever cut up.
+      if (mode !== 'wx' && bytes.length > BIG_WRITE && path.endsWith('.tmp')) {
+        for (let at = 0; at < bytes.length; at += WRITE_PIECE) {
+          await call('open', p, plugin.writeBase64({ path, data: toBase64(bytes.subarray(at, at + WRITE_PIECE)), flag: at === 0 ? mode : 'a' }));
+          if (at + WRITE_PIECE < bytes.length) await new Promise((r) => setTimeout(r, WRITE_BREATH_MS));
+        }
+        return;
       }
       await call('open', p, plugin.writeBase64({ path, data: toBase64(bytes), flag: mode }));
     },

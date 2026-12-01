@@ -255,6 +255,7 @@ export class NoteEditor {
     this.extensions = this.buildExtensions();
     this.plainExtensions = this.buildPlainExtensions();
     this.view = new EditorView({ state: this.createState(''), parent: opts.parent });
+    this.tuneAndroidInput(this.view);
     // a drag over the empty part of the pane (below a short page, beside the text) is a drop target too: the handlers on the
     // text itself only see what is over the text
     const outside = (e: Event): boolean => !this.view.contentDOM.contains(e.target as Node | null);
@@ -501,8 +502,35 @@ export class NoteEditor {
           return false;
         },
       }),
-      EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note text' }),
+      // CodeMirror turns the keyboard's capital letters off for code; this is prose, so the keyboard capitalizes after a full stop
+      EditorView.contentAttributes.of({ spellcheck: 'true', autocapitalize: 'sentences', 'aria-label': 'Note text' }),
     ];
+  }
+
+  /**
+   * Android (Chrome's EditContext): the keyboard asks the edit context, not the element, whether to capitalize, so say it there
+   * too. And when CodeMirror's own handler for the keyboard's text update throws because the context and the document have
+   * drifted apart (the page was replaced while the app was busy), put the context back in step with the document rather than
+   * leave the keyboard talking about text that is no longer there.
+   */
+  private tuneAndroidInput(view: EditorView): void {
+    const ctx = (view.contentDOM as HTMLElement & { editContext?: { autocapitalize?: string; addEventListener(t: string, f: () => void): void } | null }).editContext;
+    if (!ctx) return;
+    try {
+      ctx.autocapitalize = 'sentences';
+    } catch {
+      /* an older WebView: the attribute above is all there is */
+    }
+    window.addEventListener('error', (e) => {
+      if (!(e.error instanceof RangeError) || !/Selection points outside of document/.test(e.error.message)) return;
+      const mgr = (view as unknown as { observer?: { editContext?: { reset(state: unknown): void } } }).observer?.editContext;
+      try {
+        mgr?.reset(view.state);
+      } catch {
+        /* nothing more to do */
+      }
+      e.preventDefault();
+    });
   }
 
   /** What a settings file gets instead of the Markdown editor: text with find and replace, undo and indenting, nothing else. */

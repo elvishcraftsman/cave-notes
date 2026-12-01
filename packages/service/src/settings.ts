@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dictionary: [],
   disabledPlugins: [],
   mutedToasts: [],
+  disabledAutomations: [],
   updateMode: 'install',
   updateUrl: '',
   lastUpdateCheck: 0,
@@ -220,6 +221,7 @@ export function portableSettings(raw: unknown): Partial<Settings> {
   if (Array.isArray(r.dictionary)) out.dictionary = cleanDictionary(r.dictionary);
   if (Array.isArray(r.disabledPlugins)) out.disabledPlugins = cleanDisabledPlugins(r.disabledPlugins);
   if (Array.isArray(r.mutedToasts)) out.mutedToasts = cleanDisabledPlugins(r.mutedToasts);
+  if (Array.isArray(r.disabledAutomations)) out.disabledAutomations = cleanDisabledPlugins(r.disabledAutomations);
   if (typeof r.presentScreen === 'string') out.presentScreen = /^(auto|\d{1,12})$/.test(r.presentScreen) ? r.presentScreen : 'auto';
   if (typeof r.presenterScreen === 'string') out.presenterScreen = /^(auto|\d{1,12})$/.test(r.presenterScreen) ? r.presenterScreen : 'auto';
   if (typeof r.presenterWindow === 'boolean') out.presenterWindow = r.presenterWindow;
@@ -268,6 +270,7 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   v.dictionary = cleanDictionary(raw.dictionary);
   v.disabledPlugins = cleanDisabledPlugins(raw.disabledPlugins);
   v.mutedToasts = cleanDisabledPlugins(raw.mutedToasts);
+  v.disabledAutomations = cleanDisabledPlugins(raw.disabledAutomations);
   if (v.updateMode !== 'install' && v.updateMode !== 'notify' && v.updateMode !== 'off') v.updateMode = 'install';
   v.updateUrl = typeof raw.updateUrl === 'string' ? raw.updateUrl.trim().slice(0, 500) : '';
   v.lastUpdateCheck = typeof raw.lastUpdateCheck === 'number' && Number.isFinite(raw.lastUpdateCheck) && raw.lastUpdateCheck > 0 ? Math.floor(raw.lastUpdateCheck) : 0;

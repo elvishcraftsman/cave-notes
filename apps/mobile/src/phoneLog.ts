@@ -245,6 +245,35 @@ export class PhoneLog {
     } catch {
       /* not supported */
     }
+    // typing that answers late: from the keyboard's text arriving to the screen being drawn. The timer above only sees the page's
+    // own script being blocked; a keyboard that stalls while the page is idle (the phone's own input thread busy with a big
+    // message across the bridge, say) shows up only here. What the file layer was doing is written with it.
+    let typedAt = 0;
+    let typedKind = '';
+    const probe = (kind: string) => (): void => {
+      if (!this.foreground) return;
+      if (typedAt === 0) {
+        typedAt = performance.now();
+        typedKind = kind;
+        requestAnimationFrame(() => {
+          const lag = Math.round(performance.now() - typedAt);
+          typedAt = 0;
+          if (lag >= 250) this.line(lag >= 1000 ? 'ERROR' : 'WARN', 'main', `typing lag ${this.secs(lag)} from ${typedKind} to the screen. doing: ${this.doingNow()}`);
+        });
+      }
+    };
+    document.addEventListener('beforeinput', probe('beforeinput'), true);
+    document.addEventListener('compositionupdate', probe('composition'), true);
+    // the gap between two keyboard events that is much longer than the page could explain: the keyboard waited for something
+    let lastInput = 0;
+    document.addEventListener('beforeinput', () => {
+      const now = performance.now();
+      if (lastInput && now - lastInput > 4000 && now - lastInput < 30000 && this.foreground) {
+        // not an error: only a pause. It is written so that a pause that matches a stall in the file layer can be seen.
+        this.line('DEBUG', 'main', `typing resumed after ${this.secs(Math.round(now - lastInput))}. doing: ${this.doingNow()}`);
+      }
+      lastInput = now;
+    }, true);
     // memory, now and then while in front
     setInterval(() => {
       if (!this.foreground) return;

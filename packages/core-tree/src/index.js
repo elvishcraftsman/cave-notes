@@ -13,6 +13,7 @@ export {
   normalizeName,
   fileStem,
   safeStem,
+  cleanStem,
   normalizePagePath,
   pageFolder,
   pageName,
