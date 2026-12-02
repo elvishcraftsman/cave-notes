@@ -172,6 +172,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       ...(ctl.caps.exportDocuments ? { onExportTable: (format: 'csv' | 'xlsx' | 'ods', table: { head: string[]; rows: string[][] }) => void ctl.exportTable(format, table) } : {}),
       onSave: () => void ctl.flush(),
       onLineChange: () => ctl.onEditorLineChange(),
+      onSelection: (t) => ctl.onEditorSelection(t),
       schemaAttributes: () => ctl.facetKeys.value,
       savedQueryNames: () => ctl.saved.value.queries.map((q) => q.name),
       onFootnoteOrphan: (o) => void ctl.askOrphanFootnote(o),
@@ -281,8 +282,9 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
     };
   }, [ctl]);
 
-  const cur = ctl.current.value;
-  const conflict = ctl.conflict.value;
+  // while a page is shown early (before its workspace is open) the open page is another one: nothing of it is drawn
+  const cur = ctl.quick.value ? null : ctl.current.value;
+  const conflict = ctl.quick.value ? null : ctl.conflict.value;
   const showEditor = !!cur?.exists || !!ctl.quick.value;
   const menu = ctl.linkMenu.value;
   const closeMenu = (): void => {

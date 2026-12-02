@@ -95,6 +95,8 @@ export interface PageData {
   /** false for a virtual page (a folder with no page file yet) */
   exists: boolean;
   text: string;
+  /** true when there is no page file but a folder of that name is on disk (it opens as an empty page, not as a missing one) */
+  folder?: boolean;
   /** sha1 of the file bytes, null when there is no file */
   hash: string | null;
   /** modification time of the file (0 when there is none) */

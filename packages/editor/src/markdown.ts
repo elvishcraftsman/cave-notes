@@ -120,9 +120,39 @@ const NumberedListInterrupts: MarkdownConfig = {
   ],
 };
 
+const TABLE_START = /^[^\n]*\|[^\n]*\n[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*(?:\n|$)/;
+
+/**
+ * A line of `+++` is a page break: a block of its own that ends whatever it follows (a paragraph, a list item, a table),
+ * so the text after it is not part of them. And a line of dashes or equal signs under a table is a rule, not the underline
+ * of a heading made of the whole table.
+ */
+const PageBreak: MarkdownConfig = {
+  defineNodes: [{ name: 'PageBreak', block: true }],
+  parseBlock: [
+    {
+      name: 'PageBreak',
+      before: 'HorizontalRule',
+      parse(cx: BlockContext, ln: Line): boolean {
+        if (ln.indent - ln.baseIndent >= 4 || !/^\+\+\+[ \t]*$/.test(ln.text.slice(ln.pos))) return false;
+        const from = cx.lineStart + ln.pos;
+        const to = cx.lineStart + ln.text.length;
+        cx.nextLine();
+        cx.addElement(cx.elt('PageBreak', from, to));
+        return true;
+      },
+      endLeaf(_cx, line, leaf) {
+        const t = line.text.slice(line.pos);
+        if (/^\+\+\+[ \t]*$/.test(t)) return true;
+        return /^(?:-+|=+)[ \t]*$/.test(t) && TABLE_START.test(leaf.content);
+      },
+    },
+  ],
+};
+
 /** GitHub-flavoured Markdown plus frontmatter. */
 export function markdownSupport(): Extension {
-  const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts], addKeymap: true });
+  const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, PageBreak], addKeymap: true });
   // Lettered and Roman list markers: the parser is shown them as numbers of the same width (see listMarkers.ts).
   const parser = support.language.parser as unknown as { createParse(input: never, ...rest: never[]): unknown };
   const create = parser.createParse.bind(parser) as (...a: unknown[]) => unknown;

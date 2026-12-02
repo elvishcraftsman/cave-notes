@@ -12,6 +12,8 @@ presentationTheme: Clean
 ---
 ```
 
+In a presentation, the outline in the right sidebar lists the **slides** instead of the headings: each is a small card with its number, its title and the start of its text, the current one is outlined, and a click goes to it.
+
 That one line is all there is to it: the theme decides how the slides look, and the page gets a **Present** button beside the Plugins button. **Preview slides…** shows the slides one at a time and lets you change the theme and the layout of each slide; **Present** (or **Present full screen**) shows them full screen in a window of their own (Right and Down arrows, Page Down, Space or a click go to the next slide; Left and Up arrows, Page Up or Backspace go back; `Esc` ends the show). The preview takes the same keys; **Export as PDF…** and **Export as HTML…** save a file with the pictures inside. PowerPoint (`.pptx`) and OpenDocument (`.odp`) export are planned; everything here is designed so that it will carry over.
 
 ## Slides
@@ -139,7 +141,7 @@ presentation-rules:
 
 ## Themes
 
-A theme is colours, fonts and a set of layouts. The built-in themes have wide margins (10% of the slide at the sides and the top) and large text (52 pt for the body on a 13.3 in slide), with 1.5 lines between paragraphs and the same small gap between all items of a list, at any level; a theme can change them (`--para` and `--item` in its `css:`, or the sizes of its regions). Four come with the app: **Clean**, **Midnight**, **Paper** and **Bold**. Write your own under `presentation-themes:`, starting from one of them with `base:`:
+A theme is colours, fonts and a set of layouts. The built-in themes have wide margins (10% of the slide at the sides and the top) and large text (52 pt for the body on a 13.3 in slide), with 1.5 lines between paragraphs and the same small gap between all items of a list, at any level; a theme can change them (`--para` and `--item` in its `css:`, or the sizes of its regions). Four come with the app: **Clean**, **Midnight**, **Paper** and **Bold**. They are kept in a plugin that comes with the app, **Presentation themes**, as an ordinary `presentation-themes:` file (`styles/presentation-themes.yaml`) in the app's config folder, so you can read them there and change them, and a theme of the same name in a workspace wins over it. A theme's title is always larger than its text: text never grows past 80% of the size the title shrank to, and headings inside the text are larger and bold. Write your own under `presentation-themes:`, starting from one of them with `base:`:
 
 ```yaml
 presentation-themes:

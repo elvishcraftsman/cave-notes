@@ -128,12 +128,15 @@ const label = (k: string): string => (k === 'modified' ? 'Modified' : k.charAt(0
 // ---------------------------------------------------------------- table
 
 /** Columns whose content is short (a date, a tick, one of a few choices, the pages of a relation) take only the room they need; text takes the rest. */
-const isFit = (ctl: Controller, k: string, keys: AttributeKey[]): boolean => {
+const isFit = (ctl: Controller, k: string, keys: AttributeKey[], config?: ViewConfig): boolean => {
   if (k === 'modified' || k === 'filetype') return true;
   if (relationOf(ctl, k)) return true; // a relation is sized like a dropdown
+  // a column drawn as money, a percentage, a number or a rating is as short as a number
+  const fmt = config?.formats?.[k.toLowerCase()];
+  if (typeof fmt === 'string' && /^(currency|percent|number|rating)\b/.test(fmt)) return true;
   const info = keyInfo(keys, k);
   if (!info || info.list) return false;
-  return info.type === 'date' || info.type === 'bool' || (info.values?.length ?? 0) > 0;
+  return /^(date|datetime|time|bool|boolean|number|integer|int|float|rating|percent|currency)$/i.test(info.type) || (info.values?.length ?? 0) > 0;
 };
 
 // ---------------------------------------------------------------- dragging rows between groups
@@ -299,7 +302,7 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
       {cols.map((c) => {
         const how = footer![c.toLowerCase()];
         const v = how ? summarize(rs, c, how, attrsOf as never, config.formats?.[c.toLowerCase()]) : null;
-        return <td key={c} class={isFit(ctl, c, keys) ? 'fit' : ''}>{v !== null && <span class="vb-sum" title={how}><span class="vb-sum-how">{how}</span> {v}</span>}</td>;
+        return <td key={c} class={isFit(ctl, c, keys, config) ? 'fit' : ''}>{v !== null && <span class="vb-sum" title={how}><span class="vb-sum-how">{how}</span> {v}</span>}</td>;
       })}
     </tr>
   );
@@ -339,7 +342,7 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
             )}
             {hideTitle && <th class="vb-open" aria-label="Open" />}
             {cols.map((c) => (
-              <th key={c} class={`${isFit(ctl, c, keys) ? 'fit' : ''} ${dragCol && dragCol !== c ? 'drop' : ''}`} draggable onDragStart={() => setDragCol(c)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); dropCol(c); }} onDragEnd={() => setDragCol(null)} aria-sort={sort?.key === c ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} onContextMenu={(e) => { e.preventDefault(); setColMenu({ column: c, x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY }); }}>
+              <th key={c} data-col={c} class={`${isFit(ctl, c, keys, config) ? 'fit' : ''} ${dragCol && dragCol !== c ? 'drop' : ''}`} draggable onDragStart={() => setDragCol(c)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); dropCol(c); }} onDragEnd={() => setDragCol(null)} aria-sort={sort?.key === c ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} onContextMenu={(e) => { e.preventDefault(); setColMenu({ column: c, x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY }); }}>
                 <button class="vb-th" onClick={() => setSort(sort?.key === c ? (sort.dir === 'asc' ? { key: c, dir: 'desc' } : null) : { key: c, dir: 'asc' })}>
                   {label(c)}
                   {sort?.key === c && <span class="vb-sort">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
@@ -371,7 +374,7 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
               <tr key={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
                 {selection && <td class="vb-select">{!r.workspace && <input type="checkbox" aria-label={`Select ${r.title}`} checked={selection.selected.has(r.path)} onChange={() => selection.toggle(r.path)} />}</td>}
                 {hideTitle && <td class="vb-open"><button class="icon-button small" aria-label={`Open ${r.title}`} title={`Peek at this record (Ctrl+Click opens the page)`} onClick={(e) => { if (r.workspace || e.ctrlKey || e.metaKey) open(ctl, r); else setPeekPath(r.path); }}>↗</button></td>}
-                {cols.map((c) => <td key={c} tabIndex={-1} data-col={c} data-path={r.path} data-readonly={r.workspace || r.isVirtual ? 'true' : undefined} class={isFit(ctl, c, keys) ? 'fit' : ''}><div class="vb-cellbox"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />{c === 'title' && !r.workspace && <button class="vb-peek-btn" aria-label={`Peek at ${r.title}`} title="Peek at this record" onClick={(e) => { e.stopPropagation(); setPeekPath(r.path); }}>↗</button>}</div></td>)}
+                {cols.map((c) => <td key={c} tabIndex={-1} data-col={c} data-path={r.path} data-readonly={r.workspace || r.isVirtual ? 'true' : undefined} class={isFit(ctl, c, keys, config) ? 'fit' : ''}><div class="vb-cellbox"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />{c === 'title' && !r.workspace && <button class="vb-peek-btn" aria-label={`Peek at ${r.title}`} title="Peek at this record" onClick={(e) => { e.stopPropagation(); setPeekPath(r.path); }}>↗</button>}</div></td>)}
               </tr>
             ))}
             {footer && config.group && !folded.has(g.value ?? '') && footerRow(g.rows, 'vb-group-footer')}

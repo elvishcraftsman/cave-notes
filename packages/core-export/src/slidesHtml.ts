@@ -171,7 +171,7 @@ export function gridCells(aspects: number[], boxW: number, boxH: number, gap = 1
 const family = (f: string): string => `'${f.replace(/['"]/g, '')}', ${/mono|consol|courier/i.test(f) ? 'monospace' : /times|georgia|serif|garamond|palatino|crimson|libertin/i.test(f) ? 'serif' : 'sans-serif'}`;
 const pct = (n: number): string => `${Math.round(n * 100) / 100}%`;
 
-function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, letters: Record<number, string>, presenter: boolean): string {
+function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, letters: Record<number, string>, presenter: boolean, cap = Infinity): string {
   const r = pr.region;
   const dims = SLIDE_PT[theme.size];
   const [x, y, w, h] = r.at;
@@ -212,7 +212,9 @@ function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, lette
     return `<div class="r r-${pr.name} images" style="${style.join(';')}${r.css ? `;${r.css}` : ''}">${inner}</div>`;
   }
   const size = r.sizePt ?? theme.sizePt;
-  const fitted = r.fit === 'none' ? size : fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size);
+  const fit0 = r.fit === 'none' ? size : fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size);
+  // the title shrinks to fit its box, and must stay the bigger: text under it never goes past 80% of it
+  const fitted = pr.name === 'title' || pr.name === 'subtitle' || pr.name === 'caption' ? fit0 : Math.min(fit0, cap);
   style.push(`font-size:${fitted}pt`);
   const v = r.valign ?? 'top';
   style.push(`justify-content:${v === 'middle' ? 'center' : v === 'bottom' ? 'flex-end' : 'flex-start'}`);
@@ -225,13 +227,25 @@ function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, lette
   return `<div class="r r-${pr.name}" style="${style.join(';')}${r.css ? `;${r.css}` : ''}">${inner}</div>`;
 }
 
+/** The size the text of a slide may not pass: 80% of what its title shrank to (none when there is no title text). */
+function titleCap(p: PlacedSlide, theme: SlideTheme): number {
+  const t = p.regions.find((r) => r.name === 'title' && r.blocks.length > 0 && r.region.fit !== 'none');
+  if (!t) return Infinity;
+  const dims = SLIDE_PT[theme.size];
+  const [, , w, h] = t.region.at;
+  const pad = t.region.padding ?? 0.8;
+  const blocks = t.blocks.flatMap((b) => b.blocks);
+  const size = t.region.sizePt ?? theme.sizePt;
+  return fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size) * 0.8;
+}
+
 export function slideHtml(p: PlacedSlide, theme: SlideTheme, o: RenderOptions, presenter = false): string {
   const bg = p.layout.background ? `background:${p.layout.background};` : '';
   const extra = p.layout.css ? p.layout.css : '';
   const back = p.slide.background ? o.imageSrc?.(p.slide.background.url) : null;
   const dim = p.slide.background?.attrs.dim ?? 0;
   const behind = back ? `<img class="bgimg" src="${esc(back)}" alt="">${dim > 0 ? `<div class="bgdim" style="background:rgba(0,0,0,${Math.round(dim) / 100})"></div>` : ''}` : '';
-  return `<section class="slide layout-${p.layoutName}" id="s${p.slide.index + 1}" style="${bg}${extra}">${behind}${p.regions.map((r) => regionHtml(r, theme, o, p.slide.noteLetters, presenter)).join('')}</section>`;
+  return `<section class="slide layout-${p.layoutName}" id="s${p.slide.index + 1}" style="${bg}${extra}">${behind}${p.regions.map((r) => regionHtml(r, theme, o, p.slide.noteLetters, presenter, titleCap(p, theme))).join('')}</section>`;
 }
 
 /**
@@ -247,6 +261,10 @@ ${q}.slide { --lh: 1.25; --para: 1.875em; --item: 0.4em; position: relative; wid
 ${q}.r { position: absolute; display: flex; flex-direction: column; overflow: hidden }
 ${q}.r.images { display: block }
 ${q}.r h1, ${q}.r h2, ${q}.r h3, ${q}.r h4, ${q}.r h5, ${q}.r h6 { margin: 0; font: inherit; line-height: 1.15 }
+${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; margin-bottom: 0.4em }
+${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) h1 { font-size: 1.4em }
+${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) h2 { font-size: 1.25em }
+${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) h3 { font-size: 1.12em }
 ${q}.r p { margin: 0 0 var(--para) }
 ${q}.r ul, ${q}.r ol { margin: 0 0 var(--para); padding-left: 1.3em }
 ${q}.r li { margin: 0 0 var(--item) }

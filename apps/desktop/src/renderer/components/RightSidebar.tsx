@@ -78,6 +78,7 @@ function DocStats({ ctl }: { ctl: Controller }): JSX.Element | null {
   const n = (x: number, one: string, many: string): string => `${x.toLocaleString()} ${x === 1 ? one : many}`;
   return (
     <div class="doc-stats" role="status" aria-label="Page statistics">
+      {ctl.selectedWords.value > 0 && <span class="doc-stats-selected" title="Words in the selected text">{ctl.selectedWords.value.toLocaleString()} selected</span>}
       <span>{n(st.words, 'word', 'words')}</span>
       {st.slides !== null && <span>{n(st.slides, 'slide', 'slides')}</span>}
       {st.slides === null && st.style && (
@@ -97,6 +98,29 @@ export function Outline({ ctl }: { ctl: Controller }): JSX.Element {
   // a canvas has no headings: its sidebar lists what is on it, and the properties of what is selected
   if (cur?.exists && cv && /\.canvas$/i.test(cur.path)) return <CanvasObjects ctl={ctl} cv={cv} />;
   if (!cur?.exists) return <p class="empty-note">Open a page to see its headings.</p>;
+  if (ctl.presentationTheme.value) {
+    const slides = ctl.slideList.value;
+    if (slides.length === 0) return <p class="empty-note">This presentation has no slides yet.</p>;
+    // the slide the cursor is in: the last one that starts at or before the line at the top of the editor
+    const line = ctl.editor?.topLine?.() ?? 0;
+    let at = 0;
+    slides.forEach((sl, i) => { if (sl.line <= line) at = i; });
+    return (
+      <ol class="outline slide-outline" role="list">
+        {slides.map((sl, i) => (
+          <li key={`${sl.line}-${i}`}>
+            <button class={`outline-item slide-item ${i === at ? 'active' : ''}`} onClick={() => ctl.goToSlide(sl.line)} title={sl.title || sl.body}>
+              <span class="slide-num">{i + 1}</span>
+              <span class="slide-card">
+                <span class="slide-card-title">{sl.title || '(no heading)'}</span>
+                {sl.body && <span class="slide-card-body">{sl.body}</span>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    );
+  }
   if (items.length === 0) return <p class="empty-note">This page has no headings yet. Start a line with # to add one.</p>;
   const heads = items.filter((i) => i.kind !== 'list');
   const min = Math.min(...(heads.length > 0 ? heads : items).map((i) => i.level));

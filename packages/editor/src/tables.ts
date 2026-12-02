@@ -334,6 +334,10 @@ export function parseHtmlTable(html: string): string[][] | null {
 
 /** The cells to paste from a clipboard: a table in its HTML, else tab-separated text. */
 export function clipboardCells(html: string, text: string): string[][] {
+  // a table copied as its code (pipes) comes in as a table, not as one column of lines
+  const md = text.split('\n').filter((l) => !META_RE.test(l)).join('\n').trim();
+  const parsed = /^\s*\|.*\|\s*\n\s*\|?[\s:|-]*-[\s:|-]*\|?\s*(\n|$)/.test(md) ? parseTable(md) : null;
+  if (parsed) return [parsed.head, ...parsed.rows];
   return parseHtmlTable(html) ?? parseTsv(text);
 }
 
@@ -499,7 +503,10 @@ class TableEditor {
     grips.className = 'cm-table-grips';
     const all = document.createElement('th');
     all.className = 'cm-table-corner';
-    all.append(this.gripButton('Select the whole table', () => this.select({ r0: 0, c0: 0, r1: this.nRows - 1, c1: this.nCols - 1 })));
+    all.append(this.gripButton('Table: select, copy, duplicate, delete', () => {
+      this.select({ r0: 0, c0: 0, r1: this.nRows - 1, c1: this.nCols - 1 });
+      this.tableMenu(all);
+    }));
     grips.append(all);
     for (let c = 0; c < this.nCols; c++) grips.append(this.colGrip(c));
 
@@ -538,7 +545,7 @@ class TableEditor {
       }
       run();
     });
-    b.textContent = '\u22EE\u22EE';
+    b.textContent = '\u283F'; // the six dots of the grips of the views
     if (drag) this.wireDrag(b, drag.kind, drag.index);
     return b;
   }
@@ -962,7 +969,9 @@ class TableEditor {
     if (!this.sel || !e.clipboardData) return;
     const cells = this.selectedCells();
     e.preventDefault();
-    e.clipboardData.setData('text/plain', cellsToTsv(cells));
+    const whole = this.sel.r0 === 0 && this.sel.c0 === 0 && this.sel.r1 === this.nRows - 1 && this.sel.c1 === this.nCols - 1;
+    // the whole table goes out as its code, so pasting it elsewhere makes the same table (cells still go as HTML, for a spreadsheet)
+    e.clipboardData.setData('text/plain', whole ? this.text() : cellsToTsv(cells));
     e.clipboardData.setData('text/html', cellsToHtml(cells, this.sel.r0 === 0));
     if (cut) this.clearCells();
   }
@@ -1055,6 +1064,35 @@ class TableEditor {
             { label: 'Reset column widths', disabled: !this.model.widths.some(Boolean), run: () => this.mutate(() => this.model.widths.fill(null), { row: 0, col: i }) },
           ];
     this.openMenu(anchor, items);
+  }
+
+  /** The menu of the whole-table grip: copy the table's code, duplicate the table, delete it. */
+  private tableMenu(anchor: HTMLElement): void {
+    const done = (): void => this.closeMenu?.();
+    this.openMenu(anchor, [
+      { label: 'Copy table', run: () => { done(); void navigator.clipboard?.writeText(this.text()).catch(() => undefined); } },
+      {
+        label: 'Duplicate table',
+        run: () => {
+          done();
+          const at = this.range();
+          if (at) this.view.dispatch({ changes: { from: at.to, insert: `\n\n${this.text()}` }, userEvent: 'input.table' });
+        },
+      },
+      {
+        label: 'Delete table',
+        run: () => {
+          done();
+          const at = this.range();
+          if (!at) return;
+          const doc = this.view.state.doc;
+          // the blank line after it goes too, so no gap is left
+          const to = Math.min(doc.length, at.to + (doc.sliceString(at.to, at.to + 2) === '\n\n' ? 2 : doc.sliceString(at.to, at.to + 1) === '\n' ? 1 : 0));
+          this.view.dispatch({ changes: { from: at.from, to }, userEvent: 'delete.table' });
+        },
+      },
+      ...this.exportItems(),
+    ]);
   }
 
   /** Entries that save the table as a spreadsheet file, when the app says how. */

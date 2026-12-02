@@ -1449,7 +1449,7 @@ function WorkspacePrefs({ ctl, root, appTypes }: { ctl: Controller; root: string
 }
 
 /** The “⋯” menu of an automation, in the history window: turn it off, hide its messages. */
-function AutomationMenu({ ctl, rule, root, running }: { ctl: Controller; rule: string; root: string | undefined; running?: boolean }): JSX.Element {
+function AutomationMenu({ ctl, rule, root }: { ctl: Controller; rule: string; root: string | undefined }): JSX.Element {
   const [open, setOpen] = useState(false);
   const off = ctl.isAutomationOff(rule, root);
   const muted = ctl.isAutomationMuted(rule, root);
@@ -1461,24 +1461,18 @@ function AutomationMenu({ ctl, rule, root, running }: { ctl: Controller; rule: s
       <Popover open={open} onClose={() => setOpen(false)}>
         <MenuItem icon="zap" label={off ? 'Turn this automation on' : 'Turn this automation off'} onClick={() => { setOpen(false); ctl.setAutomationOff(rule, !off, root); }} />
         <MenuItem icon="close" label={muted ? 'Show messages when it runs' : 'Hide messages when it runs'} onClick={() => { setOpen(false); ctl.setAutomationMuted(rule, !muted, root); }} />
-        {running !== undefined && <MenuItem icon="list" label="Show the automation log" onClick={() => { setOpen(false); ctl.dialog.value = null; ctl.openLogs(); }} />}
+        <MenuItem icon="list" label="Show the automation log" onClick={() => { setOpen(false); ctl.dialog.value = null; ctl.openLogs(); }} />
       </Popover>
     </div>
   );
 }
 
 /**
- * History: the changes that can be taken back, the automations of this workspace and everything that came through a message
+ * History: the changes that can be taken back, and everything that came through a message (each automation run included)
  * (so one that went by unseen can be read here).
  */
 function ActivityDialog({ ctl }: { ctl: Controller }): JSX.Element {
-  const [rules, setRules] = useState<Array<{ id: string; name: string; enabled: boolean; off: boolean }> | null>(null);
   const [, redraw] = useState(0);
-  const root = ctl.activeRoot() ?? undefined;
-  useEffect(() => {
-    if (!ctl.workspace.value) { setRules([]); return; }
-    void ctl.ws.automationStatus().then((s) => setRules(s.rules)).catch(() => setRules([]));
-  }, [ctl.settings.value.disabledAutomations]);
   const entries = [...ctl.activity.value].reverse();
   const time = (t: number): string => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   const act = (fn: () => void): void => { fn(); setTimeout(() => redraw((n) => n + 1), 50); };
@@ -1502,29 +1496,10 @@ function ActivityDialog({ ctl }: { ctl: Controller }): JSX.Element {
           {undoRow('Last page moved or renamed', 'Links that were updated go back too.', ctl.lastMoveAvailable.value, false, () => void ctl.undoMove())}
         </ul>
       </section>
-      {rules && rules.length > 0 && (
-        <section class="plugin-group">
-          <h3 class="look-h">Automations in this workspace</h3>
-          <ul class="plugin-list">
-            {rules.map((r) => {
-              const off = ctl.isAutomationOff(r.id, root);
-              return (
-                <li key={r.id} class="plugin-row">
-                  <span class="pref-text">
-                    <span class="pref-label">{r.name || r.id}</span>
-                    <span class="pref-hint">{!r.enabled ? 'Off in the rules file (enabled: false)' : off ? 'Turned off on this computer' : 'Running'}{ctl.isAutomationMuted(r.id, root) ? ' · messages hidden' : ''}</span>
-                  </span>
-                  <AutomationMenu ctl={ctl} rule={r.id} root={root} running={r.enabled && !off} />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
       <section class="plugin-group">
-        <h3 class="look-h">Recent</h3>
+        <h3 class="look-h">Recent messages and automation runs</h3>
         {entries.length === 0 ? (
-          <p class="pref-hint">Nothing has been reported yet. Every message that appears at the bottom of the window is kept here.</p>
+          <p class="pref-hint">Nothing has been reported yet. Every message that appears at the bottom of the window is kept here, newest first, with each time an automation ran.</p>
         ) : (
           <ul class="plugin-list activity-list">
             {entries.map((e) => (

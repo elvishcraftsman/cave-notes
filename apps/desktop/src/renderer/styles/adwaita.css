@@ -1431,3 +1431,22 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .activity-row .pref-label { overflow-wrap: anywhere; }
 .toast-more-link { white-space: nowrap; }
 .busy-warning { margin-top: 4px; font-size: 0.85em; line-height: 1.35; max-width: 22em; color: var(--warning-color, inherit); }
+.doc-stats-selected { color: var(--view-fg); font-weight: 600; }
+
+/* ---- table columns: short ones take only what they need, text takes the rest ---- */
+/* the ▾ of a short column's header floats over the end of the label (shown on hover) instead of adding to its width */
+.vb-table th.fit { position: relative; }
+.vb-table th.fit .vb-th-menu { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); padding: 0 3px; background: var(--window-bg); }
+.vb-table th.fit .vb-th { padding-right: 0; }
+/* text columns are never squeezed to nothing by the short ones (the table scrolls sideways before that); the title most of all */
+.vb-table th:not(.fit):not(.vb-select):not(.vb-open):not(.vb-add-col) { min-width: 10em; }
+.vb-table th[data-col="title"] { min-width: 14em; }
+.vb-table th.fit .vb-th, .vb-table th.fit { white-space: nowrap; }
+
+.slide-outline { list-style: none; margin: 0; padding: 4px 6px; }
+.slide-item { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; padding: 4px 6px; }
+.slide-num { flex: none; min-width: 1.4em; opacity: 0.6; font-size: 0.85em; padding-top: 6px; }
+.slide-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; aspect-ratio: 16 / 9; overflow: hidden; padding: 6px 8px; border: 1px solid var(--border, rgba(127,127,127,.35)); border-radius: 6px; background: var(--view-bg, transparent); }
+.slide-item.active .slide-card { border-color: var(--accent-bg, #3584e4); box-shadow: 0 0 0 1px var(--accent-bg, #3584e4); }
+.slide-card-title { font-weight: 700; font-size: 0.95em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slide-card-body { font-size: 0.8em; opacity: 0.75; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }

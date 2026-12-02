@@ -231,7 +231,10 @@ export function themeToYaml(t: SlideTheme): string {
   const layouts = Object.fromEntries(
     Object.entries(t.layouts).map(([k, l]) => [k, { regions: Object.fromEntries(Object.entries(l.regions).map(([n, r]) => [n, { ...r, ...(r.sizePt ? { size: r.sizePt, sizePt: undefined } : {}) }])) }]),
   );
-  return YAML.stringify({ [t.name]: { size: t.size, background: t.background, color: t.color, font: t.font, headingFont: t.headingFont, accent: t.accent, imageWidth: t.imageWidth, layouts } });
+  const doc = new YAML.Document({ [t.name]: { size: t.size, background: t.background, color: t.color, font: t.font, headingFont: t.headingFont, accent: t.accent, imageWidth: t.imageWidth, ...(t.css.trim() ? { css: t.css } : {}), layouts } });
+  // the boxes `at: [x, y, w, h]` and `holds: [...]` on one line each
+  YAML.visit(doc, { Pair(_, pair) { if (YAML.isScalar(pair.key) && (pair.key.value === 'at' || pair.key.value === 'holds') && YAML.isSeq(pair.value)) pair.value.flow = true; } });
+  return doc.toString({ lineWidth: 0 });
 }
 
 /** What in a theme will not carry over to PowerPoint or OpenDocument presentations later. */

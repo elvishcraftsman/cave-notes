@@ -154,7 +154,7 @@ Every paragraph in the block takes the style. `::: {.hanging}` and Pandoc's `:::
 
 ### Blocks inside blocks, and leaving a block out of the word count
 
-A block can hold other blocks, and a block can have several names. A block named **`nocount`** is **not counted in the word count** (the count in the status bar, and in the export window), with everything in it. A bibliography, for example, can be left out and still have its hanging indent, in either of two ways:
+A block can hold other blocks, and a block can have several names. A block named **`nocount`** is **not counted in the word count** (the count in the status bar, and in the export window; with text selected, the status bar also shows how many words are selected), with everything in it. A bibliography, for example, can be left out and still have its hanging indent, in either of two ways:
 
 ```
 ::: hanging nocount
@@ -220,7 +220,7 @@ The `blockquote` entry styles text that starts with `>` (older files that say `q
 
 ### Page breaks
 
-A line with only `+++` starts a new page: the text after it begins on the next page in Word, OpenDocument and PDF files, and in the page preview. In the editor the line is drawn as a dashed rule (the plain `+++` shows while the cursor is on it). Inside a code block it is just text. Slides ignore it, because every slide is a page already.
+A line with only `+++` starts a new page: the text after it begins on the next page in Word, OpenDocument and PDF files, and in the page preview. In the editor the line is drawn as a dashed rule (the plain `+++` shows while the cursor is on it). It also ends whatever it follows: a paragraph, a list item or a table. The text after it is a paragraph of its own, not a continuation of the list item above it. Inside a code block it is just text. Slides ignore it, because every slide is a page already.
 
 ## Headers, footers and page numbers
 

@@ -1578,8 +1578,10 @@ export class WorkspaceService implements WorkerApi {
       return { path: page, exists: true, text: utf8Text(buf), hash: sha1(buf), mtimeMs };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT' || (e as NodeJS.ErrnoException).code === 'EISDIR') {
-        await this.explainMissing(page, (e as NodeJS.ErrnoException).code ?? '');
-        return { path: page, exists: false, text: '', hash: null };
+        // a folder with no page file of its own is an empty page, not a missing one
+        const folder = await fs.stat(this.abs(page.replace(/\.md$/i, ''))).then((st) => st.isDirectory(), () => false);
+        if (!folder) await this.explainMissing(page, (e as NodeJS.ErrnoException).code ?? '');
+        return { path: page, exists: false, text: '', hash: null, ...(folder ? { folder: true } : {}) };
       }
       log.error(`readPage failed page=${page}`, e);
       throw e;

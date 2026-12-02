@@ -1,0 +1,659 @@
+# The slide themes that come with Cave Notes. Edit them here, or copy one under another name to make your own.
+presentation-themes:
+  Clean:
+    size: 16:9
+    background: "#ffffff"
+    color: "#222222"
+    font: Open Sans
+    headingFont: Open Sans
+    accent: "#1c5fa8"
+    imageWidth: 55
+    layouts:
+      title:
+        regions:
+          title:
+            at: [ 12, 26, 76, 26 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: bottom
+            fit: shrink
+            size: 108
+          subtitle:
+            at: [ 12, 54, 76, 18 ]
+            valign: top
+            fit: shrink
+            size: 56
+      section:
+        regions:
+          title:
+            at: [ 12, 34, 76, 32 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 96
+      content:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          subtitle:
+            at: [ 10, 24, 80, 8 ]
+            fit: shrink
+            size: 44
+          body:
+            at: [ 10, 34, 80, 50 ]
+            valign: top
+            fit: shrink
+            size: 52
+      compare:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          left:
+            at: [ 10, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: left
+            size: 52
+          right:
+            at: [ 52, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: right
+            size: 52
+      image-right:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          body:
+            at: [ 10, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+          image:
+            at: [ 56, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: right
+          caption:
+            at: [ 56, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#222222"
+            size: 32
+      image-left:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: left
+          caption:
+            at: [ 10, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#222222"
+            size: 32
+          body:
+            at: [ 50, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+      picture:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 26, 80, 52 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+          caption:
+            at: [ 10, 80, 80, 6 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#222222"
+            size: 32
+      gallery:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          images:
+            at: [ 10, 26, 80, 58 ]
+            grid: true
+            holds: [ landscape, portrait ]
+  Midnight:
+    size: 16:9
+    background: "#1b2230"
+    color: "#e8ecf3"
+    font: Open Sans
+    headingFont: Open Sans
+    accent: "#7fb4ff"
+    imageWidth: 55
+    layouts:
+      title:
+        regions:
+          title:
+            at: [ 12, 26, 76, 26 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: bottom
+            fit: shrink
+            size: 108
+          subtitle:
+            at: [ 12, 54, 76, 18 ]
+            valign: top
+            fit: shrink
+            size: 56
+      section:
+        regions:
+          title:
+            at: [ 12, 34, 76, 32 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 96
+      content:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          subtitle:
+            at: [ 10, 24, 80, 8 ]
+            fit: shrink
+            size: 44
+          body:
+            at: [ 10, 34, 80, 50 ]
+            valign: top
+            fit: shrink
+            size: 52
+      compare:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          left:
+            at: [ 10, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: left
+            size: 52
+          right:
+            at: [ 52, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: right
+            size: 52
+      image-right:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          body:
+            at: [ 10, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+          image:
+            at: [ 56, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: right
+          caption:
+            at: [ 56, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#e8ecf3"
+            size: 32
+      image-left:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: left
+          caption:
+            at: [ 10, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#e8ecf3"
+            size: 32
+          body:
+            at: [ 50, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+      picture:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 26, 80, 52 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+          caption:
+            at: [ 10, 80, 80, 6 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#e8ecf3"
+            size: 32
+      gallery:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          images:
+            at: [ 10, 26, 80, 58 ]
+            grid: true
+            holds: [ landscape, portrait ]
+  Paper:
+    size: 16:9
+    background: "#faf6ee"
+    color: "#2f2a24"
+    font: Crimson Pro
+    headingFont: Crimson Pro
+    accent: "#8a3b12"
+    imageWidth: 55
+    layouts:
+      title:
+        regions:
+          title:
+            at: [ 12, 26, 76, 26 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: bottom
+            fit: shrink
+            size: 108
+          subtitle:
+            at: [ 12, 54, 76, 18 ]
+            valign: top
+            fit: shrink
+            size: 56
+      section:
+        regions:
+          title:
+            at: [ 12, 34, 76, 32 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 96
+      content:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 72
+          subtitle:
+            at: [ 10, 24, 80, 8 ]
+            fit: shrink
+            size: 44
+          body:
+            at: [ 10, 34, 80, 50 ]
+            valign: top
+            fit: shrink
+            size: 52
+      compare:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 72
+          left:
+            at: [ 10, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: left
+            size: 52
+          right:
+            at: [ 52, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: right
+            size: 52
+      image-right:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 72
+          body:
+            at: [ 10, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+          image:
+            at: [ 56, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: right
+          caption:
+            at: [ 56, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#2f2a24"
+            size: 32
+      image-left:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: left
+          caption:
+            at: [ 10, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#2f2a24"
+            size: 32
+          body:
+            at: [ 50, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+      picture:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 26, 80, 52 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+          caption:
+            at: [ 10, 80, 80, 6 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#2f2a24"
+            size: 32
+      gallery:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 72
+          images:
+            at: [ 10, 26, 80, 58 ]
+            grid: true
+            holds: [ landscape, portrait ]
+  Bold:
+    size: 16:9
+    background: "#fff7e0"
+    color: "#1d1d1d"
+    font: Open Sans
+    headingFont: Open Sans
+    accent: "#d9480f"
+    imageWidth: 55
+    css: ".slide { border-left: 2.2% solid #d9480f; box-sizing: border-box; }"
+    layouts:
+      title:
+        regions:
+          title:
+            at: [ 12, 26, 76, 26 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: bottom
+            fit: shrink
+            size: 108
+          subtitle:
+            at: [ 12, 54, 76, 18 ]
+            valign: top
+            fit: shrink
+            size: 56
+      section:
+        regions:
+          title:
+            at: [ 12, 34, 76, 32 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 96
+      content:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          subtitle:
+            at: [ 10, 24, 80, 8 ]
+            fit: shrink
+            size: 44
+          body:
+            at: [ 10, 34, 80, 50 ]
+            valign: top
+            fit: shrink
+            size: 52
+      compare:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          left:
+            at: [ 10, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: left
+            size: 52
+          right:
+            at: [ 52, 28, 38, 56 ]
+            valign: top
+            fit: shrink
+            side: right
+            size: 52
+      image-right:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          body:
+            at: [ 10, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+          image:
+            at: [ 56, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: right
+          caption:
+            at: [ 56, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#1d1d1d"
+            size: 32
+      image-left:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 28, 34, 48 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+            anchor: left
+          caption:
+            at: [ 10, 78, 34, 8 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#1d1d1d"
+            size: 32
+          body:
+            at: [ 50, 28, 40, 56 ]
+            valign: top
+            fit: shrink
+            size: 52
+      picture:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          image:
+            at: [ 10, 26, 80, 52 ]
+            holds: [ landscape, portrait ]
+            valign: middle
+          caption:
+            at: [ 10, 80, 80, 6 ]
+            italic: true
+            align: center
+            valign: top
+            color: "#1d1d1d"
+            size: 32
+      gallery:
+        regions:
+          title:
+            at: [ 10, 10, 80, 14 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 72
+          images:
+            at: [ 10, 26, 80, 58 ]
+            grid: true
+            holds: [ landscape, portrait ]

@@ -99,6 +99,8 @@ export interface EditorOptions {
   onSave?: () => void;
   /** The cursor moved to another line, or the document changed so that it is on another line (not for every keystroke). */
   onLineChange?: () => void;
+  /** The selected text changed: all of it (several selections joined by a line break), or '' when nothing is selected. */
+  onSelection?: (text: string) => void;
   /** The attributes the schema declares (with what it says about them), shown in their own colour with a hover text in frontmatter. */
   schemaAttributes?: () => SchemaHint[];
   /** Saved query names, for `query: !Name` in a view block; with `schemaAttributes` this turns on completion in frontmatter and view blocks. */
@@ -233,6 +235,8 @@ export class NoteEditor {
   readonly view: EditorView;
   private readonly opts: EditorOptions;
   private readonly extensions: Extension;
+  /** the last report to `onSelection` was for a non-empty selection */
+  private hadSelection = false;
   private readonly plainExtensions: Extension;
   private outlineLists = false;
   private readonly listCompartment = new Compartment();
@@ -452,6 +456,13 @@ export class NoteEditor {
           if (line !== this.lastLine) {
             this.lastLine = line;
             o.onLineChange?.();
+          }
+        }
+        if (o.onSelection && (u.selectionSet || (u.docChanged && this.hadSelection))) {
+          const ranges = u.state.selection.ranges.filter((r) => !r.empty);
+          if (ranges.length > 0 || this.hadSelection) {
+            this.hadSelection = ranges.length > 0;
+            o.onSelection(ranges.map((r) => u.state.sliceDoc(r.from, r.to)).join('\n'));
           }
         }
         if (u.docChanged) {

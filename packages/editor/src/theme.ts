@@ -110,7 +110,7 @@ export const noteTheme = EditorView.theme({
   '.cm-table .cm-col-grip, .cm-table .cm-row-grip, .cm-table .cm-table-corner': { position: 'relative', padding: '0', background: 'transparent', border: '0', width: '28px', minWidth: '28px', height: '18px', fontWeight: '400', userSelect: 'none' },
   '.cm-table .cm-col-grip': { width: 'auto', textAlign: 'center' },
   '.cm-table .cm-row-grip': { height: 'auto', verticalAlign: 'middle' },
-  '.cm-table-grip': { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', minHeight: '18px', padding: '0', border: '0', borderRadius: '4px', background: 'transparent', color: 'var(--dim-fg)', fontSize: '10px', lineHeight: '1', letterSpacing: '-2px', cursor: 'pointer', opacity: '0.35', touchAction: 'none' },
+  '.cm-table-grip': { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', minHeight: '18px', padding: '0', border: '0', borderRadius: '4px', background: 'transparent', color: 'var(--dim-fg)', fontSize: '14px', lineHeight: '1', cursor: 'pointer', opacity: '0.35', touchAction: 'none' },
   '.cm-grip-dragging': { cursor: 'grabbing', opacity: '1', background: 'var(--card-bg)' },
   '.cm-drop-col-before': { boxShadow: 'inset 3px 0 0 var(--accent, #3584e4)' },
   '.cm-drop-col-after': { boxShadow: 'inset -3px 0 0 var(--accent, #3584e4)' },
@@ -158,8 +158,9 @@ export const noteTheme = EditorView.theme({
   '.cm-properties-invalid': { boxShadow: 'inset 0 0 0 2px var(--destructive, #e01b24)', borderRadius: '6px' },
   '.cm-yaml-tag': { position: 'absolute', right: '8px', bottom: '6px', padding: '0 7px', borderRadius: '999px', background: 'var(--destructive, #e01b24)', color: '#fff', font: '600 11px/18px var(--ui-font)', pointerEvents: 'none' },
   '.cm-properties': { letterSpacing: 'normal', wordSpacing: 'normal', fontFamily: 'var(--ui-font, inherit)', fontWeight: '400', lineHeight: '1.4', display: 'flex', flexWrap: 'nowrap', gap: '4px 14px', padding: '6px 12px', fontSize: 'calc(var(--editor-ui-size, var(--editor-font-size, 16px)) * 0.8)', color: 'var(--dim-fg)', borderBottom: '1px solid var(--border)', cursor: 'text', overflow: 'hidden', whiteSpace: 'nowrap', maskImage: 'linear-gradient(to right, #000 calc(100% - 2.5em), transparent)' },
-  // the preview is always one line: what does not fit is cut off (click it to see and edit every property)
-  '.cm-property': { flex: '0 1 auto', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' },
+  // the preview is always one line, in the original look: each property keeps its own width, and what runs past the end of the
+  // line is faded out (one that is longer than the whole line ends in an ellipsis). Click it to see and edit every property.
+  '.cm-property': { flex: 'none', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' },
   '.cm-properties-empty': { fontStyle: 'italic' },
   '.cm-property-key': { marginRight: '6px', fontWeight: '600' },
   '.cm-property-value': { color: 'var(--window-fg)' },

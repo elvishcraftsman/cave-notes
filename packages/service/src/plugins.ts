@@ -17,6 +17,9 @@ import { fs, path, sha1 } from '@cave-notes/platform';
 import { safeStem } from '@cave-notes/core-tree';
 
 export type PluginScope = 'workspace' | 'app' | 'shared';
+/** A styles file of presentation themes or rules (`presentation-themes:`), which is not wrapped under `export-style:`. */
+const isPresentationFile = (d: Record<string, unknown>): boolean => 'presentation-themes' in d || 'presentation-rules' in d;
+
 export const PLUGIN_SCOPES: PluginScope[] = ['workspace', 'app', 'shared'];
 export const PLUGIN_MANIFEST = 'plugin.yaml';
 export const PLUGIN_RECORD = '.installed.json';
@@ -25,7 +28,7 @@ export const PLUGIN_RECORD = '.installed.json';
 export const PART_SECTIONS = {
   automations: ['rules', 'settings'],
   definitions: ['schema', 'attributes', 'files', 'queries', 'relations'],
-  styles: ['export-style'],
+  styles: ['export-style', 'presentation-themes', 'presentation-rules'],
 } as const;
 
 export interface SetupQuestion {
@@ -308,6 +311,11 @@ function checkItems(pkg: PluginPackage): string[] {
     }
     // a styles file is the styles themselves (`Letterhead:`) or the same under `export-style:`; installed, it is always the second
     if (what === 'styles') {
+      // a file of presentation themes or rules is kept as it is, under its own sections
+      if (isPresentationFile(doc)) {
+        for (const k of Object.keys(doc)) if (!(PART_SECTIONS.styles as readonly string[]).includes(k)) out.push(`${rel}: a file of presentation themes may hold only ${PART_SECTIONS.styles.join(', ')}; “${k}” does not belong here`);
+        return;
+      }
       if ('export-style' in doc && Object.keys(doc).length > 1) out.push(`${rel}: a styles file is either the styles themselves or only an “export-style:” section, not both`);
       return;
     }
@@ -319,7 +327,7 @@ function checkItems(pkg: PluginPackage): string[] {
   };
   for (const rel of pkg.manifest.automations) part(rel, PART_SECTIONS.automations, 'automations');
   for (const rel of pkg.manifest.definitions) part(rel, PART_SECTIONS.definitions, 'definitions');
-  for (const rel of pkg.manifest.styles) part(rel, ['export-style'], 'styles');
+  for (const rel of pkg.manifest.styles) part(rel, [...PART_SECTIONS.styles], 'styles');
   return out;
 }
 
@@ -631,6 +639,7 @@ export function planInstall(
   const read = (rel: string): string => fillSetup(rel, text(pkg.files.get(rel)!), values);
   for (const rel of m.styles) {
     const d = YAML.parse(read(rel)) as unknown;
+    if (isMap(d) && isPresentationFile(d)) continue;
     const set = isMap(d) && isMap(d['export-style']) ? d['export-style'] : isMap(d) ? d : {};
     styleNames.push(...Object.keys(set));
   }
@@ -709,6 +718,13 @@ export function planInstall(
     // always written under `export-style:`, whichever way the package wrote them, so there is one format
     const filled = read(rel);
     const d = YAML.parse(filled) as unknown;
+    if (isMap(d) && isPresentationFile(d)) {
+      let kept = filled;
+      if (opts.scope === 'shared') kept = tagShared(kept);
+      addText('export-style', rel, kept);
+      items.push({ kind: 'export-style', path: rel, names: [], fingerprint: fingerprint(kept) });
+      continue;
+    }
     let wrapped = isMap(d) && 'export-style' in d ? filled : YAML.stringify({ 'export-style': d ?? {} }, { lineWidth: 0 });
     wrapped = rewriteYaml(wrapped, (doc) => {
       const set = doc.get('export-style', true);

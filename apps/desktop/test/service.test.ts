@@ -59,7 +59,7 @@ describe('opening', () => {
     const page = await svc.readPage('Notes.md');
     expect(page).toMatchObject({ exists: true, text: '# Notes' });
     expect(page.hash).toMatch(/^[0-9a-f]{40}$/);
-    expect(await svc.readPage('V.md')).toEqual({ path: 'V.md', exists: false, text: '', hash: null });
+    expect(await svc.readPage('V.md')).toEqual({ path: 'V.md', exists: false, text: '', hash: null, folder: true });
   });
 
   it('rejects a path that is not a folder, and calls with no workspace', async () => {

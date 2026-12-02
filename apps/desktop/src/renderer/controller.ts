@@ -202,7 +202,12 @@ export class Controller {
   readonly activeHeading = signal(-1);
   /** the theme the open page's front matter names with `presentationTheme:`; null when the page is not a presentation */
   readonly presentationTheme = signal<string | null>(null);
+  /** the slides of the open presentation, for the outline pane: the line each starts at, its title and the start of its text */
+  readonly slideList = signal<Array<{ line: number; title: string; body: string }>>([]);
   /** Words, and (when the page names an `exportStyle`) pages or (in a presentation) slides, of the open page: shown under the outline. */
+  /** Words in the text selected in the editor (0: nothing is selected); shown beside the page's word count. */
+  readonly selectedWords = signal(0);
+  private selTimer: ReturnType<typeof setTimeout> | null = null;
   readonly docStats = signal<{ path: string; words: number; pages: number | null; slides: number | null; style: string | null; missing: boolean }>({ path: '', words: 0, pages: null, slides: null, style: null, missing: false });
   private statsTimer: ReturnType<typeof setTimeout> | null = null;
   private statsRun = 0;
@@ -1746,15 +1751,18 @@ export class Controller {
   }
 
   /** Show the tab's page as plain text now, without waiting for its workspace (see `quick`). Does nothing when that cannot be done. */
-  private async startQuick(tab: { id: string; root: string; path: string | null; single?: boolean }): Promise<void> {
-    if (!tab.path || tab.single || !/\.(md|markdown|txt)$/i.test(tab.path)) return;
+  private async startQuick(tab: { id: string; root: string; path: string | null; single?: boolean }): Promise<boolean> {
+    if (!tab.path || tab.single || !/\.(md|markdown|txt)$/i.test(tab.path)) return false;
     const abs = `${tab.root.replace(/\/+$/, '')}/${tab.path}`;
     const text = await this.main.quickReadFile(abs).catch(() => null);
-    if (text === null) return;
+    if (text === null) return false;
     this.quickText = text;
-    this.activeTabId.value = tab.id;
+    // at the start nothing is shown yet, so this tab is the active one; when another tab is shown, activateTab does the switch
+    if (!this.workspace.value) this.activeTabId.value = tab.id;
+    this.quickDirty = false;
     this.quick.value = { tabId: tab.id, abs };
     this.editor?.load(text, { plain: true }); // when the editor is not made yet, attachEditor does it
+    return true;
   }
 
   /** The workspace is open (or failed to): save what was typed, and let the real page take over. */
@@ -2026,14 +2034,34 @@ export class Controller {
     if (!tab) return;
     if (this.activeTabId.value === id && !opts.force) return;
     await this.flush();
-    this.saveEditorState();
+    // another tab was clicked while a page was shown early: that page is saved and let go (its workspace goes on opening)
+    if (this.quick.value && this.quick.value.tabId !== id) {
+      this.editor?.load(this.editor.view.state.doc.toString(), { plain: true, readOnly: true });
+      await this.quickSave();
+      this.quick.value = null;
+    }
+    if (!this.quick.value) this.saveEditorState();
     let sess: Session;
+    let early = false;
     try {
-      sess = await this.ensureSession(tab.root);
+      const opening = this.ensureSession(tab.root);
+      opening.catch(() => undefined);
+      // a remembered tab whose workspace is not open yet (another one, or this one still opening): its page is shown as plain
+      // text and can be typed in meanwhile, as at the start (see `quick`)
+      if (this.caps.quickOpen && !this.sessions.get(tab.root) && !this.quick.value) early = await this.startQuick(tab);
+      sess = await opening;
     } catch (e) {
+      if (early) await this.endQuick();
       this.toast(explain(e));
       await this.removeTab(id);
       return;
+    }
+    // the person clicked another tab while this one was opening: that click saved its early page, and this one is not shown
+    const q = this.quick.value;
+    if (early && q?.tabId !== id) return;
+    if (q) {
+      if (q.tabId !== id) return;
+      await this.endQuick();
     }
     const leaving = this.activeTabId.value;
     if (leaving && leaving !== id) {
@@ -2406,6 +2434,7 @@ export class Controller {
   private diskChecking = false;
 
   private async checkDiskNow(): Promise<void> {
+    if (this.quick.value) return; // the editor holds a page that is not the open one (see `quick`)
     const cur = this.current.value;
     if (!cur?.exists || !this.editor || this.asking.deleted || this.saveState.value === 'conflict' || document.visibilityState === 'hidden' || this.diskChecking) return;
     this.diskChecking = true;
@@ -2785,7 +2814,7 @@ export class Controller {
     }
     if (seq !== this.openSeq) return;
 
-    if (!data.exists && !(await this.ws.pageInfo(path).catch(() => ({ path })))) {
+    if (!data.exists && !data.folder && !(await this.ws.pageInfo(path).catch(() => ({ path })))) {
       // neither a file nor a folder of pages: it was deleted or moved away
       console.warn(`[openPage] page not found: ${path} in workspace ${this.active?.root ?? '?'} (see the worker's "readPage: ENOENT" line just before this for what is on disk)`);
       const name = stripExt(path).split('/').pop() ?? path;
@@ -2900,6 +2929,20 @@ export class Controller {
   /** Called by the editor on every change. */
   // ---- word, page and slide counts
 
+  /** The selection in the editor changed (see NoteEditor's onSelection): count its words once the selection settles. */
+  onEditorSelection(text: string): void {
+    if (this.selTimer) clearTimeout(this.selTimer);
+    this.selTimer = null;
+    if (text === '') {
+      if (this.selectedWords.value !== 0) this.selectedWords.value = 0;
+      return;
+    }
+    this.selTimer = setTimeout(() => {
+      this.selTimer = null;
+      this.selectedWords.value = countWords(text);
+    }, 120);
+  }
+
   scheduleStats(delay = 600): void {
     if (this.statsTimer) clearTimeout(this.statsTimer);
     this.statsTimer = setTimeout(() => void this.refreshStats(), delay);
@@ -2983,10 +3026,14 @@ export class Controller {
     const run = ++this.statsRun;
     if (!cur?.exists || !ed) {
       this.docStats.value = { path: '', words: 0, pages: null, slides: null, style: null, missing: false };
+      this.selectedWords.value = 0;
       return;
     }
+    if (this.docStats.value.path !== cur.path) this.selectedWords.value = 0; // another page: its selection is not the old one
     const text = ed.text();
-    const slides = this.presentationTheme.value ? splitSlides(text).length : null;
+    const segs = this.presentationTheme.value ? splitSlides(text) : null;
+    const slides = segs ? segs.length : null;
+    this.slideList.value = segs ? segs.map((g) => slidePreview(g.from, g.text)) : [];
     const style = slides === null ? await this.exportStyleOf(cur.path, text) : null;
     if (run !== this.statsRun) return;
     const keep = this.docStats.value.path === cur.path && this.docStats.value.style === style ? this.docStats.value.pages : null;
@@ -6038,6 +6085,11 @@ export class Controller {
 
   // ---------------------------------------------------------------- outline
 
+  goToSlide(line: number): void {
+    this.editor?.scrollToLine(line);
+    this.editor?.focus();
+  }
+
   goToHeading(item: OutlineItem): void {
     this.editor?.scrollToPos(item.from);
     this.editor?.focus();
@@ -6187,4 +6239,17 @@ export class Controller {
       else d.resolve(false);
     }
   }
+}
+
+/** What the outline shows of one slide: its first heading as the title, and the first lines of the rest as a preview. */
+function slidePreview(line: number, text: string): { line: number; title: string; body: string } {
+  const plain = (t: string): string => t.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').replace(/^\s*(?:[-+*]|\d+[.)])\s+/, '').trim();
+  let title = '';
+  const rest: string[] = [];
+  for (const raw of text.split('\n')) {
+    const h = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(raw);
+    if (h && !title) title = plain(h[1]!);
+    else if (raw.trim() !== '' && !/^(?:---+|\*\*\*+|\+\+\+)$/.test(raw.trim()) && !/^:::/.test(raw.trim())) rest.push(plain(raw.replace(/^#{1,6}\s+/, '')));
+  }
+  return { line, title, body: rest.filter(Boolean).slice(0, 3).join(' · ') };
 }

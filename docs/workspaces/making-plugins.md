@@ -94,7 +94,7 @@ For each file of the plugin:
 
 Your setup answers are kept (and shown again, so you can change them), and so are the names a plugin was given when something else had its own. Starter pages are not made again, and pages made from the plugin's templates are not changed. If anything goes wrong while writing, the old version is put back exactly as it was.
 
-The plugins that come with Cave Notes are packages like these and are updated the same way when the app brings a newer version of one. One you removed stays removed until you use **Restore default plugins**.
+A `styles/` file may also hold `presentation-themes:` (and `presentation-rules:`) instead of export styles; it is kept as written. The plugins that come with Cave Notes are packages like these and are updated the same way when the app brings a newer version of one. One you removed stays removed until you use **Restore default plugins**.
 
 ## Not yet
 

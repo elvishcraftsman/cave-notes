@@ -173,7 +173,7 @@ export function App({ ctl }: { ctl: Controller }): JSX.Element {
   return (
     <div class="window">
       <HeaderBar ctl={ctl} />
-      {!ws && ctl.quick.value ? (
+      {ctl.quick.value ? (
         <div class="panes">
           <main class="content">
             <EditorPane ctl={ctl} />
