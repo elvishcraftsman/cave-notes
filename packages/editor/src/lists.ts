@@ -1,4 +1,4 @@
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, getIndentUnit, syntaxTree } from '@codemirror/language';
 import { Annotation, ChangeSet, EditorSelection, EditorState, Facet, Prec, Transaction, type ChangeSpec, type Extension, type Text } from '@codemirror/state';
 import { EditorView, keymap, type Command } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
@@ -906,6 +906,76 @@ const verticalFromItemStart = (dir: -1 | 1, extend: boolean): Command => (view) 
   return true;
 };
 
+// ---------------------------------------------------------------- Tab in a code block of a list item
+
+/**
+ * The fenced block whose text (the lines after its opening fence, the closing one included) holds every line of the selection,
+ * or null. The opening fence line belongs to the item: Tab there moves the item, block and all.
+ */
+function fenceHolding(state: EditorState): SyntaxNode | null {
+  const tree = parsed(state);
+  const doc = state.doc;
+  let found: SyntaxNode | null = null;
+  for (const r of state.selection.ranges) {
+    const a = doc.lineAt(r.from).number;
+    let b = doc.lineAt(r.to).number;
+    if (r.to > r.from && doc.lineAt(r.to).from === r.to && b > a) b--;
+    // the fence around the first line with something on it
+    let fence: SyntaxNode | null = null;
+    for (let n = a; n <= b && !fence; n++) {
+      const ln = doc.line(n);
+      const lead = /^\s*/.exec(ln.text)![0].length;
+      if (lead === ln.length) continue;
+      for (let x: SyntaxNode | null = tree.resolveInner(ln.from + lead, 1); x; x = x.parent) if (x.name === 'FencedCode') { fence = x; break; }
+      if (!fence) return null;
+    }
+    if (!fence) return null;
+    const open = doc.lineAt(fence.from).number;
+    const close = doc.lineAt(Math.max(fence.from, fence.to - 1)).number;
+    if (a <= open || b > close) return null;
+    if (found && found.from !== fence.from) return null;
+    found = fence;
+  }
+  return found;
+}
+
+/**
+ * Tab / Shift-Tab with the cursor in the text of a fenced block inside a list item: the selected lines of the block move by one
+ * indent step, and the item stays where it is. Shift-Tab stops at the block's own indent, so no line leaves the item.
+ * False (the list's Tab goes on) anywhere else.
+ */
+const codeBlockTab =
+  (dir: 1 | -1): Command =>
+  (view) => {
+    const { state } = view;
+    const fence = fenceHolding(state);
+    if (!fence || listBlockIndent(state, state.doc.lineAt(fence.from).number) === null) return false;
+    const doc = state.doc;
+    const unit = Math.max(1, getIndentUnit(state));
+    const floor = fence.from - doc.lineAt(fence.from).from; // the column of the fence: the block's own indent in the item
+    const lines = new Set<number>();
+    for (const r of state.selection.ranges) {
+      const a = doc.lineAt(r.from).number;
+      let b = doc.lineAt(r.to).number;
+      if (r.to > r.from && doc.lineAt(r.to).from === r.to && b > a) b--;
+      for (let n = a; n <= b; n++) lines.add(n);
+    }
+    const changes: ChangeSpec[] = [];
+    for (const n of lines) {
+      const ln = doc.line(n);
+      const lead = /^ */.exec(ln.text)![0].length;
+      if (dir > 0) {
+        if (ln.text.trim() !== '') changes.push({ from: ln.from, insert: ' '.repeat(unit) });
+      } else {
+        const take = Math.max(0, Math.min(unit, lead - floor));
+        if (take > 0) changes.push({ from: ln.from + lead - take, to: ln.from + lead });
+      }
+    }
+    if (changes.length) view.dispatch({ changes, userEvent: dir > 0 ? 'input.indent' : 'delete.dedent', scrollIntoView: true });
+    // nothing to move (Shift-Tab at the block's indent): the key is still taken, so the item does not move instead
+    return true;
+  };
+
 /** The list keys and the renumbering; goes in front of the default keymap. */
 export function listSupport(): Extension {
   return [
@@ -914,6 +984,8 @@ export function listSupport(): Extension {
       keymap.of([
         { key: 'Backspace', run: backspaceOutOfItem },
         { key: 'Enter', run: continueLetteredItem },
+        // in the text of a code block or diagram inside an item, Tab indents its lines; elsewhere it moves the item
+        { key: 'Tab', run: codeBlockTab(1), shift: codeBlockTab(-1) },
         { key: 'Tab', run: indentListItems, shift: outdentListItems },
         { key: 'ArrowUp', run: verticalFromItemStart(-1, false), shift: verticalFromItemStart(-1, true) },
         { key: 'ArrowDown', run: verticalFromItemStart(1, false), shift: verticalFromItemStart(1, true) },

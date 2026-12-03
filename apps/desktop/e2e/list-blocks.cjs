@@ -87,6 +87,33 @@ module.exports = async ({ win, app }) => {
     check(/type: list/.test(read()), 'the change was written');
     check(lines.slice(open, close + 1).every((l) => l === '' || l.startsWith('   ')), 'every line of the view stays indented in the item');
     check(read().includes('```\n2. Second'), 'and the list goes on after it');
+
+    // 6. a diagram pasted into a top-level item, with a mistake: a plain message, a click goes to the line, Tab indents the line
+    fs.writeFileSync(path.join(ws, 'Pasted diagram.md'), '# Pasted diagram\n\n- Sources\n   ```mermaid\n   flowchart LR\n         Definitely Scripture --- Maybe??\n     ```\n- After\n');
+    await js(`${ctl}.openPage('Pasted diagram.md', { reveal: true, focus: true })`);
+    await waitFor(`${ctl}.editor.text().includes('Definitely')`, 'the pasted diagram page');
+    await cursorAt('- After');
+    await waitFor(`document.querySelector('.cm-mermaid-block .mm-error')`, 'the error shown');
+    const msg = await js(`document.querySelector('.mm-error-text > span').textContent`);
+    console.log('[e2e] error:', msg);
+    check(msg.includes('A[Definitely Scripture] --- B[Maybe??]') && msg.startsWith('Line 2'), 'the error says how to write the line');
+    check(await js(`!!document.querySelector('.mm-error-detail') && !document.querySelector('.mm-error-detail').open`), 'Mermaid’s own message is there, folded');
+    await js(`document.querySelector('.mm-error > span, .mm-error-text > span').click()`);
+    await sleep(200);
+    const at = await js(`(() => { const v = ${ctl}.editor.view; return v.state.doc.lineAt(v.state.selection.main.head).text; })()`);
+    check(at.includes('Definitely Scripture'), 'clicking the error puts the cursor on that line');
+    const tab = (shift) => js(`${ctl}.editor.view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: ${shift}, bubbles: true, cancelable: true }))`);
+    for (let i = 0; i < 5; i++) await tab(true);
+    let now = await text();
+    check(now.includes('\n   flowchart LR\n   Definitely Scripture') && now.startsWith('# Pasted diagram\n\n- Sources'), 'Shift+Tab outdents the line to the block’s indent, not the item');
+    await tab(false);
+    now = await text();
+    check(now.includes('\n     Definitely Scripture') && now.includes('\n- Sources'), 'Tab indents only that line');
+    // the fixed line is drawn
+    await js(`(() => { const v = ${ctl}.editor.view; const l = v.state.doc.lineAt(v.state.selection.main.head); v.dispatch({ changes: { from: l.from, to: l.to, insert: '     A[Definitely Scripture] --- B[Maybe??]' } }); })()`);
+    await cursorAt('- After');
+    await waitFor(`document.querySelector('.cm-mermaid-block svg')`, 'the fixed diagram drawn');
+    check(true, 'written as suggested, the diagram is drawn');
     console.log('[e2e] ALL CHECKS PASSED');
   } catch (e) {
     console.error('[e2e] FAILED', e);

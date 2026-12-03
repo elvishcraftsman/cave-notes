@@ -5,6 +5,7 @@ import type { Controller } from '../controller';
 import { Icon } from '../components/icons';
 import { FloatingMenu, MenuItem } from '../components/Overlays';
 import { drawMermaid, isFlowchart, measureFlowchart, mermaidError } from './mermaid';
+import type { DiagramError } from './mermaidErrors';
 
 /** The name offered for a canvas made from a diagram on a page: the page's name and “diagram”. */
 function canvasName(ctl: Controller): string {
@@ -24,14 +25,14 @@ export async function convertToCanvas(ctl: Controller, source: string): Promise<
     const content = serializeCanvas(canvasFromFlowchart(chart));
     await ctl.newCanvas(undefined, { content, name: canvasName(ctl), title: 'Convert to Canvas' });
   } catch (e) {
-    ctl.toast(`The diagram could not be made into a canvas: ${mermaidError(e)}`);
+    ctl.toast(`The diagram could not be made into a canvas: ${mermaidError(e, source)}`);
   }
 }
 
 /** A ```mermaid block drawn as its diagram. Clicking it (or Edit) shows the text; a flowchart can be made into a canvas. */
 export function MermaidBlock({ ctl, source, api }: { ctl: Controller; source: string; api: ViewBlockApi }) {
   const box = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DiagramError | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const flow = isFlowchart(source);
 
@@ -39,7 +40,7 @@ export function MermaidBlock({ ctl, source, api }: { ctl: Controller; source: st
     setError(null);
     if (!box.current) return;
     if (!source.trim()) {
-      setError('The diagram is empty. Click to write one.');
+      setError({ message: 'The diagram is empty. Click to write one.', detail: '' });
       return;
     }
     return drawMermaid(box.current, source, setError);
@@ -71,8 +72,18 @@ export function MermaidBlock({ ctl, source, api }: { ctl: Controller; source: st
       </div>
       <div ref={box} class="mm-diagram" onDblClick={() => api.edit()} />
       {error && (
-        <div class="mm-error" onClick={() => api.edit()}>
-          <Icon name="warning" size={14} /> <span>{error}</span>
+        <div class="mm-error" title={error.line ? 'Click to fix this line' : 'Click to fix the diagram'} onClick={() => api.edit(error.line)}>
+          <Icon name="warning" size={14} />
+          <div class="mm-error-text">
+            <span>{error.message}</span>
+            {error.detail && error.detail !== error.message && (
+              // Mermaid's own words, for whoever knows them: open on request, and a click there does not jump to the text
+              <details class="mm-error-detail" onClick={(e) => e.stopPropagation()}>
+                <summary>Mermaid’s message</summary>
+                <pre>{error.detail}</pre>
+              </details>
+            )}
+          </div>
         </div>
       )}
       {menu && (

@@ -15,10 +15,17 @@ import { RESERVED_VALUES, frontmatterBody, reservedFrontmatter, yamlProblem } fr
 
 export { parseTable, splitRow, type Align } from './tables';
 
-function enterBlock(view: EditorView, dom: HTMLElement): void {
+/** Show a drawn block's text, with the cursor at the start of its first line, or at the end of its line `line` (from 1). */
+function enterBlock(view: EditorView, dom: HTMLElement, line?: number): void {
   const from = view.posAtDOM(dom);
-  const to = Math.min(view.state.doc.lineAt(from).to + 1, view.state.doc.length);
-  view.dispatch({ selection: { anchor: Math.max(from + 1, to) }, scrollIntoView: true });
+  const doc = view.state.doc;
+  const fence = doc.lineAt(from);
+  if (line && line > 0 && fence.number + line <= doc.lines) {
+    view.dispatch({ selection: { anchor: doc.line(fence.number + line).to }, scrollIntoView: true });
+  } else {
+    const to = Math.min(fence.to + 1, doc.length);
+    view.dispatch({ selection: { anchor: Math.max(from + 1, to) }, scrollIntoView: true });
+  }
   view.focus();
 }
 
@@ -95,8 +102,8 @@ class FrontmatterWidget extends WidgetType {
 export interface ViewBlockApi {
   /** Replace the text inside the block's fences (the view's settings). */
   updateSource(next: string): void;
-  /** Show the block's raw text for editing. */
-  edit(): void;
+  /** Show the block's raw text for editing: the cursor at its start, or at the end of its line `line` (from 1, the first after the opening fence). */
+  edit(line?: number): void;
   /** True in a page that cannot change: settings that only remember what was last shown (the open tab) are not written. */
   readonly readOnly?: boolean;
   /** Delete the whole block from the page (Undo brings it back). */
@@ -194,7 +201,7 @@ class ViewBlockWidget extends WidgetType {
         const body = next.replace(/\n*$/, '').split('\n').map((l) => (l === '' ? l : pad + l)).join('\n') + '\n';
         view.dispatch({ changes: { from: inner.from, to: inner.to, insert: body } });
       },
-      edit: () => enterBlock(view, el),
+      edit: (line?: number) => enterBlock(view, el, line),
       get readOnly() {
         return view.state.readOnly;
       },

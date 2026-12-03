@@ -1,3 +1,4 @@
+import { type DiagramError, explainMermaidError } from './mermaidErrors';
 import { diagramSources, type DiagramImage } from '@cave-notes/core-export';
 import type { Flowchart, FlowchartEdge, FlowchartGroup, FlowchartNode } from '@cave-notes/ui-canvas';
 
@@ -75,9 +76,9 @@ function tidy(id: string): void {
 }
 
 /** The message of an error Mermaid threw, without its long parser dump. */
-export function mermaidError(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
-  return text.split('\n').filter((l) => l.trim() && !/^-+\^$/.test(l.trim())).slice(0, 3).join('\n') || 'The diagram has an error.';
+/** What is wrong with a diagram, in a sentence (see mermaidErrors.ts). */
+export function mermaidError(e: unknown, source = ''): string {
+  return explainMermaidError(source, e).message;
 }
 
 /** The diagram as SVG text. Throws with Mermaid's message when the text is not a diagram it can draw. */
@@ -259,7 +260,7 @@ export function measureFlowchart(source: string): Promise<Flowchart> {
  * Draws a diagram into `el` (once Mermaid has loaded): the picture, or what is wrong with the text. Redraws when the app
  * switches between light and dark. Returns what stops it.
  */
-export function drawMermaid(el: HTMLElement, source: string, onError?: (message: string) => void): () => void {
+export function drawMermaid(el: HTMLElement, source: string, onError?: (error: DiagramError) => void): () => void {
   let alive = true;
   let token = 0;
   const paint = (): void => {
@@ -280,10 +281,13 @@ export function drawMermaid(el: HTMLElement, source: string, onError?: (message:
         if (!alive || mine !== token) return;
         el.classList.remove('mm-loading');
         el.classList.add('mm-failed');
-        const msg = mermaidError(e);
+        const err = explainMermaidError(source, e);
         el.replaceChildren();
-        if (onError) onError(msg);
-        else el.textContent = msg;
+        if (onError) onError(err);
+        else {
+          el.textContent = err.message;
+          el.title = err.detail;
+        }
       },
     );
   };

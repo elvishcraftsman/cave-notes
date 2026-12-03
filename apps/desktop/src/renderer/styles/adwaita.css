@@ -467,7 +467,10 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 .mm-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--window-bg); color: inherit; cursor: pointer; }
 .mm-tool:hover { background: var(--card-bg); }
 .mm-error { display: flex; align-items: flex-start; gap: 8px; padding: 6px 40px 6px 6px; color: var(--warning-color); white-space: pre-wrap; font-size: 13px; cursor: text; }
-.mm-error span { flex: 1; }
+.mm-error-text { flex: 1; min-width: 0; }
+.mm-error-detail { margin-top: 4px; color: var(--dim-fg); font-size: 12px; cursor: default; }
+.mm-error-detail summary { cursor: pointer; width: fit-content; }
+.mm-error-detail pre { margin: 4px 0 0; white-space: pre-wrap; font-size: 11.5px; }
 .vb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .vb-heading { font-size: 15px; margin-right: 6px; }
 .vb-spacer { flex: 1; }

@@ -1,4 +1,4 @@
-import { EditorView } from '@codemirror/view';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 import { NoteEditor, insertMermaidBlock, insertViewBlock } from '../src/index';
 import { toggleBlock } from '../src/formatting';
@@ -94,5 +94,29 @@ describe('on an empty list item', () => {
   it('a fence closes under the item’s text', () => {
     expect(typed('1. one\n2. |\n3. three', '```')).toBe('1. one\n2. ```|\n   ```\n3. three');
     expect(typed('- a\n  - |', '```')).toBe('- a\n  - ```|\n    ```');
+  });
+});
+
+describe('Tab in a code block inside a list item', () => {
+  const press = (ed: NoteEditor, shift = false): void => {
+    runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: 'Tab', shiftKey: shift }), 'editor');
+  };
+  const doc = '1. Item\n   ```mermaid\n   flowchart LR\n   A --> B\n   ```\n2. Next';
+  it('indents the line of the block, not the item', () => {
+    const ed = make(doc.replace('   A --> B', '   A -|-> B'));
+    press(ed);
+    expect(ed.state.doc.toString()).toBe(doc.replace('   A --> B', `   ${' '.repeat(2)}A --> B`));
+  });
+  it('Shift-Tab outdents it, but never out of the item', () => {
+    const ed = make(doc.replace('   A --> B', '       A -|-> B'));
+    press(ed, true);
+    press(ed, true);
+    press(ed, true);
+    expect(ed.state.doc.toString()).toBe(doc);
+  });
+  it('on the opening fence or the item’s text the item moves as before', () => {
+    const ed = make('1. One\n2. Item\n   ```mer|maid\n   x\n   ```');
+    press(ed);
+    expect(ed.state.doc.toString().startsWith('1. One\n   1. Item')).toBe(true);
   });
 });

@@ -2582,8 +2582,24 @@ input:focus-visible {
   font-size: 13px;
   cursor: text;
 }
-.mm-error span {
+.mm-error-text {
   flex: 1;
+  min-width: 0;
+}
+.mm-error-detail {
+  margin-top: 4px;
+  color: var(--dim-fg);
+  font-size: 12px;
+  cursor: default;
+}
+.mm-error-detail summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.mm-error-detail pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  font-size: 11.5px;
 }
 .vb-toolbar {
   display: flex;

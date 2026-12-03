@@ -10270,7 +10270,7 @@
       return cat == nextCat;
     };
   }
-  function moveVertically(view, start, forward, distance3) {
+  function moveVertically(view, start, forward, distance4) {
     let startPos = start.head, dir = forward ? 1 : -1;
     if (startPos == (forward ? view.state.doc.length : 0))
       return EditorSelection.cursor(startPos, start.assoc);
@@ -10289,7 +10289,7 @@
       startY = (dir < 0 ? line2.top : line2.bottom) + docTop;
     }
     let resolvedGoal = rect.left + goal;
-    let halfText = view.viewState.heightOracle.textHeight >> 1, dist2 = distance3 !== null && distance3 !== void 0 ? distance3 : halfText;
+    let halfText = view.viewState.heightOracle.textHeight >> 1, dist2 = distance4 !== null && distance4 !== void 0 ? distance4 : halfText;
     for (let scan = 0; ; scan += halfText) {
       let y5 = startY + (dist2 + scan) * dir;
       let pos = posAtCoords(view, { x: resolvedGoal, y: y5 }, false, dir);
@@ -14664,8 +14664,8 @@
     cursor will have its goal column set to whichever column was
     used.
     */
-    moveVertically(start, forward, distance3) {
-      return skipAtoms(this, start, moveVertically(this, start, forward, distance3));
+    moveVertically(start, forward, distance4) {
+      return skipAtoms(this, start, moveVertically(this, start, forward, distance4));
     }
     /**
     Find the DOM parent node and offset (child offset if `node` is
@@ -19993,11 +19993,11 @@
       return null;
     let startToken = { from: dir < 0 ? pos - 1 : pos, to: dir > 0 ? pos + 1 : pos };
     let iter = state.doc.iterRange(pos, dir > 0 ? state.doc.length : 0), depth2 = 0;
-    for (let distance3 = 0; !iter.next().done && distance3 <= maxScanDistance; ) {
+    for (let distance4 = 0; !iter.next().done && distance4 <= maxScanDistance; ) {
       let text8 = iter.value;
       if (dir < 0)
-        distance3 += text8.length;
-      let basePos = pos + distance3 * dir;
+        distance4 += text8.length;
+      let basePos = pos + distance4 * dir;
       for (let pos2 = dir > 0 ? 0 : text8.length - 1, end = dir > 0 ? text8.length : -1; pos2 != end; pos2 += dir) {
         let found = brackets.indexOf(text8[pos2]);
         if (found < 0 || tree.resolveInner(basePos + pos2, 1).type != tokenType2)
@@ -20011,7 +20011,7 @@
         }
       }
       if (dir > 0)
-        distance3 += text8.length;
+        distance4 += text8.length;
     }
     return iter.done ? { start: startToken, matched: false } : null;
   }
@@ -32668,6 +32668,62 @@ ${next}` },
     view.dispatch({ selection: extend2 ? EditorSelection.range(sel.anchor, pos) : EditorSelection.cursor(pos), scrollIntoView: true, userEvent: "select" });
     return true;
   };
+  function fenceHolding(state) {
+    const tree = parsed(state);
+    const doc2 = state.doc;
+    let found = null;
+    for (const r4 of state.selection.ranges) {
+      const a4 = doc2.lineAt(r4.from).number;
+      let b4 = doc2.lineAt(r4.to).number;
+      if (r4.to > r4.from && doc2.lineAt(r4.to).from === r4.to && b4 > a4) b4--;
+      let fence3 = null;
+      for (let n3 = a4; n3 <= b4 && !fence3; n3++) {
+        const ln = doc2.line(n3);
+        const lead = /^\s*/.exec(ln.text)[0].length;
+        if (lead === ln.length) continue;
+        for (let x4 = tree.resolveInner(ln.from + lead, 1); x4; x4 = x4.parent) if (x4.name === "FencedCode") {
+          fence3 = x4;
+          break;
+        }
+        if (!fence3) return null;
+      }
+      if (!fence3) return null;
+      const open3 = doc2.lineAt(fence3.from).number;
+      const close2 = doc2.lineAt(Math.max(fence3.from, fence3.to - 1)).number;
+      if (a4 <= open3 || b4 > close2) return null;
+      if (found && found.from !== fence3.from) return null;
+      found = fence3;
+    }
+    return found;
+  }
+  var codeBlockTab = (dir) => (view) => {
+    const { state } = view;
+    const fence3 = fenceHolding(state);
+    if (!fence3 || listBlockIndent(state, state.doc.lineAt(fence3.from).number) === null) return false;
+    const doc2 = state.doc;
+    const unit = Math.max(1, getIndentUnit(state));
+    const floor = fence3.from - doc2.lineAt(fence3.from).from;
+    const lines = /* @__PURE__ */ new Set();
+    for (const r4 of state.selection.ranges) {
+      const a4 = doc2.lineAt(r4.from).number;
+      let b4 = doc2.lineAt(r4.to).number;
+      if (r4.to > r4.from && doc2.lineAt(r4.to).from === r4.to && b4 > a4) b4--;
+      for (let n3 = a4; n3 <= b4; n3++) lines.add(n3);
+    }
+    const changes = [];
+    for (const n3 of lines) {
+      const ln = doc2.line(n3);
+      const lead = /^ */.exec(ln.text)[0].length;
+      if (dir > 0) {
+        if (ln.text.trim() !== "") changes.push({ from: ln.from, insert: " ".repeat(unit) });
+      } else {
+        const take = Math.max(0, Math.min(unit, lead - floor));
+        if (take > 0) changes.push({ from: ln.from + lead - take, to: ln.from + lead });
+      }
+    }
+    if (changes.length) view.dispatch({ changes, userEvent: dir > 0 ? "input.indent" : "delete.dedent", scrollIntoView: true });
+    return true;
+  };
   function listSupport() {
     return [
       renumbering,
@@ -32675,6 +32731,8 @@ ${next}` },
         keymap.of([
           { key: "Backspace", run: backspaceOutOfItem },
           { key: "Enter", run: continueLetteredItem },
+          // in the text of a code block or diagram inside an item, Tab indents its lines; elsewhere it moves the item
+          { key: "Tab", run: codeBlockTab(1), shift: codeBlockTab(-1) },
           { key: "Tab", run: indentListItems, shift: outdentListItems },
           { key: "ArrowUp", run: verticalFromItemStart(-1, false), shift: verticalFromItemStart(-1, true) },
           { key: "ArrowDown", run: verticalFromItemStart(1, false), shift: verticalFromItemStart(1, true) },
@@ -43639,10 +43697,16 @@ ${this.text()}` }, userEvent: "input.table" });
   }
 
   // ../../packages/editor/src/blocks.ts
-  function enterBlock(view, dom) {
+  function enterBlock(view, dom, line2) {
     const from = view.posAtDOM(dom);
-    const to = Math.min(view.state.doc.lineAt(from).to + 1, view.state.doc.length);
-    view.dispatch({ selection: { anchor: Math.max(from + 1, to) }, scrollIntoView: true });
+    const doc2 = view.state.doc;
+    const fence3 = doc2.lineAt(from);
+    if (line2 && line2 > 0 && fence3.number + line2 <= doc2.lines) {
+      view.dispatch({ selection: { anchor: doc2.line(fence3.number + line2).to }, scrollIntoView: true });
+    } else {
+      const to = Math.min(fence3.to + 1, doc2.length);
+      view.dispatch({ selection: { anchor: Math.max(from + 1, to) }, scrollIntoView: true });
+    }
     view.focus();
   }
   function frontmatterPairs(text8) {
@@ -43772,7 +43836,7 @@ ${this.text()}` }, userEvent: "input.table" });
           const body = next.replace(/\n*$/, "").split("\n").map((l5) => l5 === "" ? l5 : pad + l5).join("\n") + "\n";
           view.dispatch({ changes: { from: inner.from, to: inner.to, insert: body } });
         },
-        edit: () => enterBlock(view, el3),
+        edit: (line2) => enterBlock(view, el3, line2),
         get readOnly() {
           return view.state.readOnly;
         },
@@ -79475,6 +79539,163 @@ ${PRESENTER_JS.replace("__W__", String(w5)).replace("__H__", String(h5)).replace
     };
   }
 
+  // src/renderer/diagrams/mermaidErrors.ts
+  var KINDS = [
+    "flowchart",
+    "graph",
+    "sequenceDiagram",
+    "classDiagram",
+    "stateDiagram-v2",
+    "stateDiagram",
+    "erDiagram",
+    "gantt",
+    "pie",
+    "journey",
+    "gitGraph",
+    "mindmap",
+    "timeline",
+    "quadrantChart",
+    "xychart-beta",
+    "sankey-beta",
+    "block-beta",
+    "packet-beta",
+    "requirementDiagram",
+    "C4Context",
+    "architecture-beta",
+    "kanban",
+    "radar-beta"
+  ];
+  var TOKENS = {
+    SEMI: "\u201C;\u201D",
+    NEWLINE: "a new line",
+    EOF: "the end of the diagram",
+    AMP: "\u201C&\u201D",
+    START_LINK: "an arrow",
+    LINK: "an arrow",
+    LINK_ID: "an arrow",
+    NODE_STRING: "a word",
+    COLON: "\u201C:\u201D",
+    PIPE: "\u201C|\u201D",
+    TXT: "some text",
+    TEXT: "some text",
+    UNICODE_TEXT: "some text",
+    STR: "text in quotes",
+    TESTSTR: "text in quotes",
+    NUM: "a number",
+    NUMBER_PIE: "a number",
+    SQE: "\u201C]\u201D",
+    PE: "\u201C)\u201D",
+    TAGEND: "\u201C>\u201D",
+    DIAMOND_STOP: "\u201C}\u201D",
+    STADIUMEND: "\u201C])\u201D",
+    SUBROUTINEEND: "\u201C]]\u201D",
+    CYLINDEREND: "\u201C)]\u201D",
+    DOUBLECIRCLEEND: "\u201C)))\u201D",
+    TRAPEND: "\u201C/]\u201D",
+    INVTRAPEND: "\u201C\\]\u201D",
+    MINUS: "\u201C-\u201D",
+    COMMA: "\u201C,\u201D",
+    SPACE: "a space"
+  };
+  var tokenName = (t5) => {
+    const s4 = String(t5).replace(/^'|'$/g, "");
+    return TOKENS[s4] ?? (/^[A-Z_]+$/.test(s4) ? s4.toLowerCase().replace(/_/g, " ") : `\u201C${s4}\u201D`);
+  };
+  var either = (names) => {
+    const u5 = [...new Set(names)];
+    const shown2 = u5.length > 4 ? [...u5.slice(0, 3), "something else"] : u5;
+    return shown2.length <= 1 ? shown2[0] ?? "" : `${shown2.slice(0, -1).join(", ")} or ${shown2[shown2.length - 1]}`;
+  };
+  function distance2(a4, b4) {
+    const d5 = Array.from({ length: a4.length + 1 }, (_5, i5) => [i5, ...Array(b4.length).fill(0)]);
+    for (let j4 = 1; j4 <= b4.length; j4++) d5[0][j4] = j4;
+    for (let i5 = 1; i5 <= a4.length; i5++) {
+      for (let j4 = 1; j4 <= b4.length; j4++) d5[i5][j4] = Math.min(d5[i5 - 1][j4] + 1, d5[i5][j4 - 1] + 1, d5[i5 - 1][j4 - 1] + (a4[i5 - 1] === b4[j4 - 1] ? 0 : 1));
+    }
+    return d5[a4.length][b4.length];
+  }
+  var LINK = /\s*(<?(?:-{2,}|={2,}|-\.+-)[->ox]?(?:\|[^|]*\|)?)\s*/;
+  function bracketedLine(line2, source) {
+    const indent2 = /^\s*/.exec(line2)[0];
+    const parts = line2.trim().split(LINK);
+    const used = new Set(source.match(/\b[A-Za-z]\w*\b/g) ?? []);
+    let next = 0;
+    const id2 = () => {
+      for (; ; ) {
+        const n3 = next++;
+        const name2 = n3 < 26 ? String.fromCharCode(65 + n3) : `N${n3 - 25}`;
+        if (!used.has(name2)) return name2;
+      }
+    };
+    let changed = false;
+    const out = parts.map((p5, i5) => {
+      if (i5 % 2 === 1) return ` ${p5.trim()} `;
+      const box = p5.trim();
+      if (/^[\w-]*$/.test(box) || /[[\](){}>"]/.test(box)) return box;
+      if (/\s/.test(box) && !box.split(/\s+/).some((w5) => w5.length > 2)) return box;
+      changed = true;
+      return `${id2()}[${/[|#;&]/.test(box) ? `"${box}"` : box}]`;
+    });
+    return changed ? indent2 + out.join("") : null;
+  }
+  function explainMermaidError(source, e4) {
+    const raw2 = e4 instanceof Error ? e4.message : String(e4);
+    const detail = raw2.split("\n").filter((l5) => l5.trim() && !/^-+\^$/.test(l5.trim())).join("\n") || "The diagram has an error.";
+    const lines = source.split("\n");
+    const first = lines.find((l5) => l5.trim() && !/^\s*%%/.test(l5))?.trim() ?? "";
+    const kind = first.split(/\s+/)[0] ?? "";
+    const quote = (n3) => `\u201C${(lines[n3 - 1] ?? "").trim()}\u201D`;
+    if (e4?.constructor?.name === "UnknownDiagramError" || /No diagram type detected/i.test(raw2)) {
+      if (!first) return { message: "The diagram is empty: its first line says what kind it is, such as \u201Cflowchart LR\u201D.", detail };
+      const near = KINDS.map((k3) => ({ k: k3, d: distance2(kind.toLowerCase(), k3.toLowerCase()) })).sort((a4, b4) => a4.d - b4.d)[0];
+      const hint = near.d <= 3 ? ` Did you mean \u201C${near.k}\u201D?` : " It could be \u201Cflowchart LR\u201D, \u201CsequenceDiagram\u201D, \u201Cpie\u201D or another kind Mermaid knows.";
+      return { message: `The first line says what kind of diagram this is, and Mermaid does not know \u201C${kind}\u201D.${hint}`, line: lines.indexOf(lines.find((l5) => l5.trim() === first)) + 1, detail };
+    }
+    const hash2 = e4?.hash;
+    if (hash2 && hash2.loc?.first_line) {
+      const token = String(hash2.token);
+      const expected = (hash2.expected ?? []).map((x4) => x4.replace(/^'|'$/g, ""));
+      let n3 = Math.min(hash2.loc.first_line, lines.length);
+      if (token === "EOF" || token === "1") while (n3 > 1 && !(lines[n3 - 1] ?? "").trim()) n3--;
+      const text8 = (lines[n3 - 1] ?? "").trim();
+      const isFlow = /^(flowchart|graph)\b/i.test(kind);
+      if (token === "EOF" || token === "1") {
+        const open3 = (text8.match(/[[({]/g) ?? []).length > (text8.match(/[\])}]/g) ?? []).length;
+        if (open3) return { message: `Line ${n3} (${quote(n3)}) opens a bracket that is not closed.`, line: n3, detail };
+        if (isFlow && new RegExp(`${LINK.source}$`).test(text8)) return { message: `Line ${n3} (${quote(n3)}) ends with an arrow that points to nothing: put a box after it.`, line: n3, detail };
+        return { message: `The diagram stops in the middle of line ${n3} (${quote(n3)}): something is missing at its end.`, line: n3, detail };
+      }
+      if (isFlow && token === "NODE_STRING" && expected.some((x4) => /LINK/.test(x4))) {
+        const fixed = bracketedLine(lines[n3 - 1] ?? "", source);
+        if (fixed) {
+          return {
+            message: `Line ${n3}: a box\u2019s words can\u2019t stand on their own when they have spaces or marks in them. Give the box a short id and put its words in brackets: ${fixed.trim()}`,
+            line: n3,
+            detail
+          };
+        }
+        return { message: `Line ${n3} (${quote(n3)}): \u201C${hash2.text}\u201D is out of place. After a box Mermaid expects an arrow (such as -->) or the end of the line.`, line: n3, detail };
+      }
+      if (/^sequenceDiagram/i.test(kind) && expected.includes("TXT")) {
+        return { message: `Line ${n3} (${quote(n3)}) is missing its message: in a sequence diagram it goes after a colon, as in \u201CAlice->>Bob: Hello\u201D.`, line: n3, detail };
+      }
+      return {
+        message: `Mermaid could not read line ${n3} (${quote(n3)}): it expected ${either(expected.map(tokenName))} but found ${tokenName(token === "NODE_STRING" && hash2.text ? hash2.text : token)}.`,
+        line: n3,
+        detail
+      };
+    }
+    const m4 = /line (\d+), column \d+: Expecting token of type '([^']+)' but found `([^`]*)`/.exec(raw2);
+    if (m4) {
+      const n3 = Number(m4[1]);
+      const found = m4[3] === "\n" || m4[3] === "" ? "the end of the line" : `\u201C${m4[3]}\u201D`;
+      return { message: `Mermaid could not read line ${n3} (${quote(n3)}): it expected ${tokenName(m4[2])} but found ${found}.`, line: n3, detail };
+    }
+    const lineOnly = /line (\d+)/i.exec(raw2);
+    const firstLine = detail.split("\n")[0];
+    return lineOnly ? { message: `Mermaid could not read line ${lineOnly[1]} (${quote(Number(lineOnly[1]))}): ${firstLine}`, line: Number(lineOnly[1]), detail } : { message: firstLine, detail };
+  }
+
   // src/renderer/diagrams/mermaid.ts
   var loading = null;
   function load() {
@@ -79519,9 +79740,8 @@ ${PRESENTER_JS.replace("__W__", String(w5)).replace("__H__", String(h5)).replace
     document.getElementById(id2)?.remove();
     document.getElementById(`d${id2}`)?.remove();
   }
-  function mermaidError(e4) {
-    const text8 = e4 instanceof Error ? e4.message : String(e4);
-    return text8.split("\n").filter((l5) => l5.trim() && !/^-+\^$/.test(l5.trim())).slice(0, 3).join("\n") || "The diagram has an error.";
+  function mermaidError(e4, source = "") {
+    return explainMermaidError(source, e4).message;
   }
   function renderMermaid(source) {
     return serial(async (m4) => {
@@ -79680,10 +79900,13 @@ ${PRESENTER_JS.replace("__W__", String(w5)).replace("__H__", String(h5)).replace
           if (!alive || mine !== token) return;
           el3.classList.remove("mm-loading");
           el3.classList.add("mm-failed");
-          const msg = mermaidError(e4);
+          const err = explainMermaidError(source, e4);
           el3.replaceChildren();
-          if (onError) onError(msg);
-          else el3.textContent = msg;
+          if (onError) onError(err);
+          else {
+            el3.textContent = err.message;
+            el3.title = err.detail;
+          }
         }
       );
     };
@@ -82067,7 +82290,7 @@ ${lines.join("\n")}
     "filetype",
     "mtime"
   ]);
-  function distance2(a4, b4) {
+  function distance3(a4, b4) {
     if (a4 === b4) return 0;
     const prev = Array.from({ length: b4.length + 1 }, (_5, i5) => i5);
     for (let i5 = 1; i5 <= a4.length; i5++) {
@@ -82087,7 +82310,7 @@ ${lines.join("\n")}
     let best = null;
     for (const n3 of known) {
       if (n3.toLowerCase() === lower) return n3;
-      const d5 = distance2(lower, n3.toLowerCase());
+      const d5 = distance3(lower, n3.toLowerCase());
       if (d5 <= limit && (!best || d5 < best.d || d5 === best.d && n3 < best.n)) best = { n: n3, d: d5 };
     }
     return best ? best.n : null;
@@ -95384,7 +95607,7 @@ Last, a second note.[^2]
     ] });
   }
   function AboutBody({ ctl }) {
-    const version = true ? "0.26.0" : "";
+    const version = true ? "0.27.0" : "";
     return /* @__PURE__ */ u4("div", { class: "about", children: [
       /* @__PURE__ */ u4("img", { class: "about-icon", src: "../icons/128.png", alt: "", width: "72", height: "72" }),
       /* @__PURE__ */ u4("p", { class: "about-name", children: "About Cave Notes" }),
@@ -96789,7 +97012,7 @@ Last, a second note.[^2]
       const content4 = serializeCanvas(canvasFromFlowchart(chart));
       await ctl.newCanvas(void 0, { content: content4, name: canvasName(ctl), title: "Convert to Canvas" });
     } catch (e4) {
-      ctl.toast(`The diagram could not be made into a canvas: ${mermaidError(e4)}`);
+      ctl.toast(`The diagram could not be made into a canvas: ${mermaidError(e4, source)}`);
     }
   }
   function MermaidBlock({ ctl, source, api }) {
@@ -96801,7 +97024,7 @@ Last, a second note.[^2]
       setError(null);
       if (!box.current) return;
       if (!source.trim()) {
-        setError("The diagram is empty. Click to write one.");
+        setError({ message: "The diagram is empty. Click to write one.", detail: "" });
         return;
       }
       return drawMermaid(box.current, source, setError);
@@ -96825,10 +97048,16 @@ Last, a second note.[^2]
             /* @__PURE__ */ u4("button", { class: "mm-tool", "data-mermaid-edit": true, title: "Edit the diagram's text", "aria-label": "Edit", onClick: () => api.edit(), children: /* @__PURE__ */ u4(Icon, { name: "code", size: 14 }) })
           ] }),
           /* @__PURE__ */ u4("div", { ref: box, class: "mm-diagram", onDblClick: () => api.edit() }),
-          error && /* @__PURE__ */ u4("div", { class: "mm-error", onClick: () => api.edit(), children: [
+          error && /* @__PURE__ */ u4("div", { class: "mm-error", title: error.line ? "Click to fix this line" : "Click to fix the diagram", onClick: () => api.edit(error.line), children: [
             /* @__PURE__ */ u4(Icon, { name: "warning", size: 14 }),
-            " ",
-            /* @__PURE__ */ u4("span", { children: error })
+            /* @__PURE__ */ u4("div", { class: "mm-error-text", children: [
+              /* @__PURE__ */ u4("span", { children: error.message }),
+              error.detail && error.detail !== error.message && // Mermaid's own words, for whoever knows them: open on request, and a click there does not jump to the text
+              /* @__PURE__ */ u4("details", { class: "mm-error-detail", onClick: (e4) => e4.stopPropagation(), children: [
+                /* @__PURE__ */ u4("summary", { children: "Mermaid\u2019s message" }),
+                /* @__PURE__ */ u4("pre", { children: error.detail })
+              ] })
+            ] })
           ] }),
           menu && /* @__PURE__ */ u4(FloatingMenu, { x: menu.x, y: menu.y, onClose: () => setMenu(null), children: [
             /* @__PURE__ */ u4(MenuItem, { icon: "code", label: "Edit Diagram as Text", onClick: () => {

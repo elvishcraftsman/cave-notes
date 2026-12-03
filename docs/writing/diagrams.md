@@ -27,7 +27,14 @@ Mermaid draws many kinds of diagrams: flowcharts, sequence diagrams, class, stat
 | Change the diagram | click into it with the keyboard, double-click it, or the `</>` button at its top right; it shows its text until the cursor leaves |
 | Delete it | right-click ▸ **Delete Diagram** (Undo brings it back) |
 
-A diagram with a mistake in it says what Mermaid could not read, and on which line. Click the message to fix the text.
+A diagram with a mistake in it says, in plain words, what is wrong and on which line of its text, and for the common mistakes how to write it instead. For example, a box whose words have spaces in them needs a short id and its words in brackets:
+
+| Written | Mermaid reads it as |
+|---|---|
+| `Definitely Scripture --- Maybe??` | a mistake: words with spaces can't stand on their own |
+| `A[Definitely Scripture] --- B[Maybe??]` | two boxes, *Definitely Scripture* and *Maybe??*, joined by a line |
+
+Click the message to go to that line and fix it. **Mermaid's message** under it unfolds what Mermaid itself said.
 
 A diagram can be part of a list item, so the list goes on after it: see [Code blocks ▸ In a list](code-blocks.md#in-a-list).
 
