@@ -16,7 +16,7 @@ flowchart TD
 ```
 ````
 
-Move the cursor away and the text becomes the diagram. The text stays in the page as it is, so the page is still plain Markdown, and Obsidian (and GitHub, and many other programs) draw the same block the same way.
+Or type `/diagram` at the start of a line and choose **Diagram (Mermaid)**: a small flowchart to start from, with the cursor in its text. Move the cursor away and the text becomes the diagram. The text stays in the page as it is, so the page is still plain Markdown, and Obsidian (and GitHub, and many other programs) draw the same block the same way.
 
 Mermaid draws many kinds of diagrams: flowcharts, sequence diagrams, class, state and entity–relationship diagrams, Gantt charts, timelines, mind maps, pie charts and more. See [its documentation](https://mermaid.js.org/intro/) for how to write each one.
 
@@ -28,6 +28,8 @@ Mermaid draws many kinds of diagrams: flowcharts, sequence diagrams, class, stat
 | Delete it | right-click ▸ **Delete Diagram** (Undo brings it back) |
 
 A diagram with a mistake in it says what Mermaid could not read, and on which line. Click the message to fix the text.
+
+A diagram can be part of a list item, so the list goes on after it: see [Code blocks ▸ In a list](code-blocks.md#in-a-list).
 
 Diagrams follow the app's light or dark theme. Mermaid itself is loaded the first time a page has a diagram, so it does not slow down starting the app.
 

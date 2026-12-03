@@ -4,7 +4,7 @@ import type { EditorView } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { formatMarker, parseMarker } from './listMarkers';
 import { insertLink } from './commands';
-import { isHierarchical, itemOnLine, listOp, makeHierarchical, parsed, rootListOf } from './lists';
+import { insertBlock, isHierarchical, itemOnLine, listBlockIndent, listOp, makeHierarchical, parsed, rootListOf } from './lists';
 
 /**
  * What is applied at the selection, and commands that switch it on or off. The context menu is built from these:
@@ -292,6 +292,23 @@ function toggleCodeBlock(view: EditorView): boolean {
   const lines = selectedLineNumbers(state);
   const a = state.doc.line(lines[0]!);
   const b = state.doc.line(lines[lines.length - 1]!);
+  // in a list item the block goes inside the item, indented to its text, so the list is not broken
+  const col = listBlockIndent(state, a.number);
+  if (col !== null) {
+    if (lines.length === 1 && (a.text.trim() === '' || a.text.slice(col).trim() === '')) return insertBlock(view, '```\n\n```', 3);
+    const pad = ' '.repeat(col);
+    const lead = /^[ \t]*/.exec(a.text)![0].length;
+    // the text of an item's first line moves onto the line under the fence; a line of text further down keeps its place
+    const start = a.from + (lead < col ? Math.min(col, a.length) : lead);
+    const open = lead < col ? '```\n' + pad : '```\n' + a.text.slice(0, lead);
+    view.dispatch({
+      changes: [{ from: start, insert: open }, { from: b.to, insert: '\n' + pad + '```' }],
+      selection: { anchor: start + 3 },
+      userEvent: 'input.format',
+      scrollIntoView: true,
+    });
+    return true;
+  }
   view.dispatch({
     changes: [{ from: a.from, insert: '```\n' }, { from: b.to, insert: '\n```' }],
     selection: { anchor: a.from + 4 },

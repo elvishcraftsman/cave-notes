@@ -32008,6 +32008,78 @@ author:                  # nested values become author.name
     while (node2 && node2.name !== "ListItem") node2 = node2.parent;
     return node2;
   }
+  function listBlockIndent(state, lineNumber) {
+    const tree = parsed(state);
+    const doc2 = state.doc;
+    const line2 = doc2.line(lineNumber);
+    const ok3 = (item) => !!item && quotePrefix(doc2.lineAt(item.from).text) === 0 && !!item.getChild("ListMark");
+    if (line2.text.trim() !== "") {
+      const item = itemOnLine(state, tree, lineNumber);
+      return ok3(item) ? infoOf(state, item).contentCol : null;
+    }
+    let above = null;
+    for (let n3 = lineNumber - 1; n3 >= 1 && !above; n3--) {
+      if (doc2.line(n3).text.trim() === "") continue;
+      above = itemOnLine(state, tree, n3);
+      if (!above) return null;
+    }
+    if (!ok3(above)) return null;
+    const ws = line2.text.replace(/\t/g, "    ").length;
+    if (ws > 0) {
+      for (let it = above; it; it = it.parent) {
+        if (it.name !== "ListItem" || !ok3(it)) continue;
+        const col = infoOf(state, it).contentCol;
+        if (col <= ws) return col;
+      }
+      return null;
+    }
+    for (let n3 = lineNumber + 1; n3 <= doc2.lines; n3++) {
+      const text8 = doc2.line(n3).text;
+      if (text8.trim() === "") continue;
+      return itemOnLine(state, tree, n3) ? infoOf(state, above).contentCol : null;
+    }
+    return null;
+  }
+  function insertBlock(view, text8, cursor) {
+    const { state } = view;
+    const line2 = state.doc.lineAt(state.selection.main.head);
+    const col = listBlockIndent(state, line2.number);
+    const lines = text8.split("\n");
+    const indented = (pad2) => {
+      const insert2 = lines.map((l5, i5) => i5 === 0 || l5 === "" ? l5 : pad2 + l5).join("\n");
+      const at = (offset) => {
+        let before = 0;
+        for (let i5 = 0, p5 = 0; i5 < lines.length; i5++) {
+          if (offset <= p5 + lines[i5].length) return offset + before;
+          p5 += lines[i5].length + 1;
+          if (i5 + 1 < lines.length && lines[i5 + 1] !== "") before += pad2.length;
+        }
+        return offset + before;
+      };
+      return { insert: insert2, at };
+    };
+    const last2 = line2.number === state.doc.lines;
+    const go = (from, to, lead, pad2, tail = last2 ? "\n" : "") => {
+      const b4 = indented(pad2);
+      const insert2 = lead + b4.insert + tail;
+      const after = from + insert2.length + (tail.endsWith("\n") ? 0 : 1);
+      const anchor2 = cursor === void 0 ? after : from + lead.length + b4.at(cursor);
+      view.dispatch({ changes: { from, to, insert: insert2 }, selection: { anchor: anchor2 }, userEvent: "input", scrollIntoView: true });
+      return true;
+    };
+    if (col === null) {
+      if (line2.text.trim() === "") return go(line2.from, line2.to, "", "", "\n");
+      return go(line2.to, line2.to, "\n\n", "", "\n");
+    }
+    const pad = " ".repeat(col);
+    const item = itemOnLine(state, parsed(state), line2.number);
+    if (item && state.doc.lineAt(item.from).number === line2.number && line2.text.slice(col).trim() === "" && line2.text.length <= col + 1) {
+      const start = line2.from + Math.min(col, line2.length);
+      return go(start, line2.to, " ".repeat(Math.max(0, col - line2.length)), pad);
+    }
+    if (line2.text.trim() === "") return go(line2.from, line2.to, pad, pad);
+    return go(line2.to, line2.to, "\n" + pad, pad);
+  }
   function selectedItems(state) {
     const tree = parsed(state);
     const found = /* @__PURE__ */ new Map();
@@ -39602,16 +39674,21 @@ ${next}` },
     return true;
   }
   var VIEW_TEMPLATE = "type: table\nquery: under:$this\n";
-  var insertViewBlock = (view, template = VIEW_TEMPLATE) => {
-    const line2 = view.state.doc.lineAt(view.state.selection.main.head);
-    const block2 = "```view\n" + template + "```\n";
-    if (line2.text.trim() === "") {
-      view.dispatch({ changes: { from: line2.from, to: line2.to, insert: block2 }, selection: { anchor: line2.from + block2.length }, scrollIntoView: true });
-    } else {
-      view.dispatch({ changes: { from: line2.to, insert: "\n\n" + block2 }, selection: { anchor: line2.to + 2 + block2.length }, scrollIntoView: true });
+  var insertViewBlock = (view, template = VIEW_TEMPLATE) => insertBlock(view, "```view\n" + template + "```");
+  var MERMAID_TEMPLATE = "flowchart TD\n  A[Start] --> B[Finish]";
+  var insertMermaidBlock = (view) => insertBlock(view, "```mermaid\n" + MERMAID_TEMPLATE + "\n```", "```mermaid\n".length + MERMAID_TEMPLATE.length);
+  var LIST_ITEM_LINE = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+  function inListItem(state, pos) {
+    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (n3.name === "ListItem") return true;
+    for (let ln = state.doc.lineAt(pos).number - 1; ln >= 1; ln--) {
+      const text8 = state.doc.line(ln).text;
+      if (text8.trim() === "") continue;
+      if (LIST_ITEM_LINE.test(text8)) return true;
+      for (let n3 = syntaxTree(state).resolveInner(state.doc.line(ln).from, 1); n3; n3 = n3.parent) if (n3.name === "ListItem") return true;
+      return false;
     }
-    return true;
-  };
+    return false;
+  }
   function fenceAutoClose() {
     return Prec.highest(
       EditorView.inputHandler.of((view, from, to, text8) => {
@@ -39619,17 +39696,22 @@ ${next}` },
         const { state } = view;
         const line2 = state.doc.lineAt(from);
         if (from !== line2.to) return false;
-        const m4 = /^( {0,3})``$/.exec(line2.text);
+        const m4 = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+)?)``$/.exec(line2.text);
         if (!m4) return false;
+        const afterMarker = m4[1].trim() !== "";
+        const listed = afterMarker || inListItem(state, line2.from);
+        if (!listed && m4[1].replace(/\t/g, "    ").length > 3) return false;
+        const pad = afterMarker ? " ".repeat(m4[1].length) : m4[1];
         for (let n3 = syntaxTree(state).resolveInner(line2.from, 1); n3; n3 = n3.parent) {
           if (n3.name === "FencedCode") return false;
           if (!n3.parent) break;
         }
         if (line2.number < state.doc.lines && /^\s*(```|~~~)/.test(state.doc.line(line2.number + 1).text)) return false;
-        if (line2.number < state.doc.lines && state.doc.line(line2.number + 1).text.trim() !== "") return false;
+        const next = line2.number < state.doc.lines ? state.doc.line(line2.number + 1).text : "";
+        if (next.trim() !== "" && !(listed && LIST_ITEM_LINE.test(next))) return false;
         view.dispatch({
           changes: { from, to, insert: `\`
-${m4[1]}\`\`\`` },
+${pad}\`\`\`` },
           selection: { anchor: from + 1 },
           scrollIntoView: true,
           userEvent: "input.type"
@@ -39647,6 +39729,25 @@ ${m4[1]}\`\`\`` },
         if (state.doc.sliceString(Math.max(0, from - 3), from) !== "<!-") return false;
         if (/^\s*-->/.test(state.doc.lineAt(from).text.slice(from - state.doc.lineAt(from).from))) return false;
         view.dispatch({ changes: { from, insert: "- -->" }, selection: { anchor: from + 1 }, userEvent: "input.type", scrollIntoView: true });
+        return true;
+      })
+    );
+  }
+  function criticAutoClose() {
+    const CLOSE = { ">": "<<}", "=": "==}" };
+    return Prec.highest(
+      EditorView.inputHandler.of((view, from, to, text8) => {
+        if (!(text8 in CLOSE) || from !== to || view.composing) return false;
+        const { state } = view;
+        if (state.selection.ranges.length !== 1 || !state.selection.main.empty || state.selection.main.from !== from) return false;
+        if (state.doc.sliceString(Math.max(0, from - 2), from) !== "{" + text8) return false;
+        if (state.doc.sliceString(Math.max(0, from - 3), from - 2) === "{") return false;
+        const line2 = state.doc.lineAt(from);
+        const after = line2.text.slice(from - line2.from);
+        const close2 = CLOSE[text8];
+        const lone = after.startsWith("}");
+        if (!lone && after.startsWith(close2)) return false;
+        view.dispatch({ changes: { from, to: lone ? from + 1 : from, insert: text8 + close2 }, selection: { anchor: from + 1 }, userEvent: "input.type", scrollIntoView: true });
         return true;
       })
     );
@@ -40420,6 +40521,86 @@ ${entry}---
     ];
   }
 
+  // ../../packages/editor/src/dashes.ts
+  var EN_DASH = "\u2013";
+  var EM_DASH = "\u2014";
+  var inTable = (state, pos, lineText) => {
+    if (/^\s*\|/.test(lineText)) return true;
+    for (let n3 = syntaxTree(state).resolveInner(pos, -1); n3; n3 = n3.parent) if (n3.name === "Table") return true;
+    return false;
+  };
+  function dashAction(state, pos) {
+    const line2 = state.doc.lineAt(pos);
+    const before = state.doc.sliceString(line2.from, pos);
+    if (before.length === 0) return null;
+    const prev = before.slice(-1);
+    if (prev !== "-" && prev !== EN_DASH) return null;
+    const lead = before.replace(/^[ \t>]*/, "");
+    if (/^[-–]+$/.test(lead)) return null;
+    if (inTable(state, pos, line2.text)) return null;
+    if (plainContext(state, pos, before)) return null;
+    if (prev === EN_DASH) return "em";
+    if (before.length >= 2 && before.slice(-2, -1) === "-") return null;
+    return "en";
+  }
+  function dashes() {
+    return Prec.high(
+      EditorView.inputHandler.of((view, from, to, text8) => {
+        if (text8 !== "-" || view.composing) return false;
+        const main = view.state.selection.main;
+        if (from !== main.from || to !== main.to || !main.empty) return false;
+        if (view.state.selection.ranges.length !== 1) return false;
+        const action = dashAction(view.state, main.from);
+        if (!action) return false;
+        const p5 = main.from;
+        const at = EditorSelection.single(p5 + 1);
+        view.dispatch({ changes: { from: p5, insert: "-" }, selection: at, userEvent: "input.type", scrollIntoView: true });
+        const dash3 = action === "en" ? EN_DASH : EM_DASH;
+        view.dispatch({
+          changes: { from: p5 - 1, to: p5 + 1, insert: dash3 },
+          selection: EditorSelection.single(p5),
+          userEvent: "input.type",
+          scrollIntoView: true,
+          annotations: isolateHistory.of("full")
+        });
+        return true;
+      })
+    );
+  }
+  var NBSP = "\xA0";
+  var SPACED_ELLIPSIS = /[ \u00A0]\.[ \u00A0]\.[ \u00A0]\./g;
+  function nbspEllipses(text8) {
+    return text8.includes(". .") ? text8.replace(SPACED_ELLIPSIS, (m4) => m4.replace(/ /g, NBSP)) : text8;
+  }
+  var typographyOn = Facet.define({ combine: (v4) => v4.some(Boolean) });
+  function spacedEllipsis() {
+    return [typographyOn.of(true), EditorState.transactionFilter.of((tr) => {
+      if (!tr.docChanged) return tr;
+      const ev = tr.annotation(Transaction.userEvent) ?? "";
+      if (!/^(input|paste|drop)/.test(ev) || ev === "input.table") return tr;
+      const doc2 = tr.newDoc;
+      const lines = /* @__PURE__ */ new Set();
+      tr.changes.iterChangedRanges((_fa, _ta, from, to) => {
+        for (let n3 = doc2.lineAt(from).number; n3 <= doc2.lineAt(to).number; n3++) lines.add(n3);
+      });
+      if (lines.size > 200) return tr;
+      const state = tr.state;
+      const changes = [];
+      for (const n3 of lines) {
+        const line2 = doc2.line(n3);
+        if (!line2.text.includes(". .") || /^\s*\|/.test(line2.text)) continue;
+        for (const m4 of line2.text.matchAll(SPACED_ELLIPSIS)) {
+          if (!m4[0].includes(" ")) continue;
+          const at = line2.from + m4.index;
+          if (inTable(state, at, line2.text) || plainContext(state, at, line2.text.slice(0, m4.index))) continue;
+          for (let i5 = 0; i5 < m4[0].length; i5++) if (m4[0][i5] === " ") changes.push({ from: at + i5, to: at + i5 + 1, insert: NBSP });
+        }
+      }
+      if (changes.length === 0) return tr;
+      return [tr, { changes, sequential: true, userEvent: ev }];
+    })];
+  }
+
   // ../../packages/editor/src/tables.ts
   function splitRow(line2) {
     let s4 = line2.trim();
@@ -41074,7 +41255,8 @@ ${entry}---
       });
       td.addEventListener("blur", () => {
         this.pointerFocus = false;
-        const raw2 = td.textContent ?? "";
+        const typed2 = td.textContent ?? "";
+        const raw2 = !td.dataset.attr && this.view.state.facet(typographyOn) ? nbspEllipses(typed2) : typed2;
         if (td.dataset.attr) {
           if (inputKey(raw2.trim().replace(/^\$\{([\s\S]*)\}$/, "$1")) !== td.dataset.attr) writeAttribute(this.view, td.dataset.attr, raw2);
           if (td.isConnected) this.render(td, this.value(r4, c4));
@@ -41917,6 +42099,21 @@ ${this.text()}` }, userEvent: "input.table" });
     const lines = selectedLineNumbers(state);
     const a4 = state.doc.line(lines[0]);
     const b4 = state.doc.line(lines[lines.length - 1]);
+    const col = listBlockIndent(state, a4.number);
+    if (col !== null) {
+      if (lines.length === 1 && (a4.text.trim() === "" || a4.text.slice(col).trim() === "")) return insertBlock(view, "```\n\n```", 3);
+      const pad = " ".repeat(col);
+      const lead = /^[ \t]*/.exec(a4.text)[0].length;
+      const start = a4.from + (lead < col ? Math.min(col, a4.length) : lead);
+      const open3 = lead < col ? "```\n" + pad : "```\n" + a4.text.slice(0, lead);
+      view.dispatch({
+        changes: [{ from: start, insert: open3 }, { from: b4.to, insert: "\n" + pad + "```" }],
+        selection: { anchor: start + 3 },
+        userEvent: "input.format",
+        scrollIntoView: true
+      });
+      return true;
+    }
     view.dispatch({
       changes: [{ from: a4.from, insert: "```\n" }, { from: b4.to, insert: "\n```" }],
       selection: { anchor: a4.from + 4 },
@@ -43244,6 +43441,7 @@ ${this.text()}` }, userEvent: "input.table" });
     items.push({ label: "Indent list item", detail: "", run: (v4) => void indentListItems(v4) });
     items.push({ label: "Table", detail: "2 \xD7 2", run: (v4) => void insertTable(v4) });
     items.push({ label: "Database view", detail: "Ctrl+Alt+V", run: (v4) => void insertViewBlock(v4) });
+    items.push({ label: "Diagram (Mermaid)", detail: "flowchart", run: (v4) => void insertMermaidBlock(v4) });
     for (const q4 of savedViewsHost ? savedViewsHost().slice(0, 30) : []) items.push({ label: `View: ${q4.label}`, detail: "saved query", run: (v4) => void insertViewBlock(v4, q4.template) });
     items.push({ label: "Select all text", detail: "", run: (v4) => void selectAllAsText(v4) });
     items.push({ label: "Select all as HTML", detail: "", run: (v4) => void selectAllAsHtml(v4) });
@@ -43403,7 +43601,7 @@ ${this.text()}` }, userEvent: "input.table" });
     return (ctx) => {
       const line2 = ctx.state.doc.lineAt(ctx.pos);
       const before = line2.text.slice(0, ctx.pos - line2.from);
-      const m4 = /^(\s*)\/([\w .-]*)$/.exec(before);
+      const m4 = /^(\s*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?)\/([\w .-]*)$/.exec(before);
       if (!m4 || inLiteral(ctx)) return null;
       const slash3 = line2.from + m4[1].length;
       const options = [...formatItems(), ...insertItems(ctx.state)].map((it, i5) => ({
@@ -43419,6 +43617,25 @@ ${this.text()}` }, userEvent: "input.table" });
       }));
       return { from: slash3 + 1, options, validFor: /^[\w .-]*$/ };
     };
+  }
+
+  // ../../packages/editor/src/listWidth.ts
+  var MARKER_WIDTH = 1.4;
+  function markerWidth(item) {
+    const m4 = item.getChild("ListMark");
+    let len = m4 ? m4.to - m4.from : 1;
+    const isOrdered = item.parent?.name === "OrderedList";
+    if (isOrdered && item.parent) for (const sib of item.parent.getChildren("ListItem")) {
+      const sm = sib.getChild("ListMark");
+      if (sm) len = Math.max(len, sm.to - sm.from);
+    }
+    const t5 = item.getChild("Task")?.getChild("TaskMarker") ?? null;
+    return (isOrdered ? Math.max(MARKER_WIDTH, 0.5 * len + 0.4) : t5 ? 0 : MARKER_WIDTH) + (t5 ? 1.5 : 0);
+  }
+  function listTextIndent(node2) {
+    let x4 = 0;
+    for (let p5 = node2.parent; p5; p5 = p5.parent) if (p5.name === "ListItem") x4 += markerWidth(p5);
+    return x4;
   }
 
   // ../../packages/editor/src/blocks.ts
@@ -43502,24 +43719,37 @@ ${this.text()}` }, userEvent: "input.table" });
     const closed = last2.number > first.number && /^\s*(```|~~~)\s*$/.test(last2.text) && last2.from >= innerFrom;
     return { from: innerFrom, to: closed ? last2.from : to };
   }
+  function fenceAtDOM(view, el3) {
+    const pos = view.posAtDOM(el3);
+    const line2 = view.state.doc.lineAt(pos);
+    const fence3 = /(?:```|~~~)/.exec(line2.text);
+    for (const at of [pos, fence3 ? line2.from + fence3.index : pos]) {
+      for (let n3 = syntaxTree(view.state).resolveInner(at, 1); n3; n3 = n3.parent) if (n3.name === "FencedCode") return n3;
+    }
+    return null;
+  }
+  var fenceColumn = (state, from) => from - state.doc.lineAt(from).from;
+  var unindented = (text8, col) => col > 0 ? text8.replace(new RegExp(`^ {0,${col}}`, "gm"), "") : text8;
   var drawnFence = (state, from, to, host2) => {
-    const info = /^\s*(?:```|~~~)\s*([^\s`{]*)/.exec(state.doc.lineAt(from).text);
+    const info = /^\s*(?:```|~~~)\s*([^\s`{]*)/.exec(state.doc.sliceString(from, state.doc.lineAt(from).to));
     if (!info || to <= from) return null;
     const lang = info[1].toLowerCase();
     return (host2.languages ?? ["view"]).includes(lang) ? lang : null;
   };
   var ViewBlockWidget = class extends WidgetType {
-    constructor(source, host2, lang = "view") {
+    constructor(source, host2, lang = "view", indent2 = 0) {
       super();
       this.source = source;
       this.host = host2;
       this.lang = lang;
+      this.indent = indent2;
     }
     source;
     host;
     lang;
+    indent;
     eq(o4) {
-      return o4.source === this.source && o4.host === this.host && o4.lang === this.lang;
+      return o4.source === this.source && o4.host === this.host && o4.lang === this.lang && o4.indent === this.indent;
     }
     get estimatedHeight() {
       return 160;
@@ -43527,28 +43757,32 @@ ${this.text()}` }, userEvent: "input.table" });
     toDOM(view) {
       const el3 = document.createElement("div");
       el3.className = this.lang === "view" ? "cm-view-block" : `cm-view-block cm-${this.lang}-block`;
+      if (this.indent > 0) {
+        el3.classList.add("cm-li-block");
+        el3.style.marginLeft = `${this.indent}em`;
+      }
       const lang = this.lang;
       const api = {
         lang,
         updateSource: (next) => {
-          const pos = view.posAtDOM(el3);
-          let node2 = syntaxTree(view.state).resolveInner(pos, 1);
-          while (node2.name !== "FencedCode" && node2.parent) node2 = node2.parent;
-          if (node2.name !== "FencedCode") return;
+          const node2 = fenceAtDOM(view, el3);
+          if (!node2) return;
           const inner = fenceInner(view.state, node2.from, node2.to);
-          view.dispatch({ changes: { from: inner.from, to: inner.to, insert: next.replace(/\n*$/, "\n") } });
+          const pad = " ".repeat(fenceColumn(view.state, node2.from));
+          const body = next.replace(/\n*$/, "").split("\n").map((l5) => l5 === "" ? l5 : pad + l5).join("\n") + "\n";
+          view.dispatch({ changes: { from: inner.from, to: inner.to, insert: body } });
         },
         edit: () => enterBlock(view, el3),
         get readOnly() {
           return view.state.readOnly;
         },
         remove: () => {
-          const pos = view.posAtDOM(el3);
-          let node2 = syntaxTree(view.state).resolveInner(pos, 1);
-          while (node2.name !== "FencedCode" && node2.parent) node2 = node2.parent;
-          if (node2.name !== "FencedCode") return;
+          const node2 = fenceAtDOM(view, el3);
+          if (!node2) return;
           const to = Math.min(view.state.doc.length, node2.to + (view.state.doc.sliceString(node2.to, node2.to + 1) === "\n" ? 1 : 0));
-          view.dispatch({ changes: { from: node2.from, to }, selection: { anchor: node2.from }, userEvent: "delete" });
+          const line2 = view.state.doc.lineAt(node2.from);
+          const from = view.state.doc.sliceString(line2.from, node2.from).trim() === "" ? line2.from : node2.from;
+          view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: "delete" });
         }
       };
       const handle2 = this.host.mount(el3, this.source, api);
@@ -43642,7 +43876,10 @@ ${this.text()}` }, userEvent: "input.table" });
             return false;
           }
           const inner = fenceInner(state, ref.from, ref.to);
-          out.push(Decoration.replace({ widget: new ViewBlockWidget(state.doc.sliceString(inner.from, inner.to), host2, lang), block: true }).range(ref.from, ref.to));
+          const source = unindented(state.doc.sliceString(inner.from, inner.to), fenceColumn(state, ref.from));
+          const line2 = state.doc.lineAt(ref.from);
+          const start = state.doc.sliceString(line2.from, ref.from).trim() === "" ? line2.from : ref.from;
+          out.push(Decoration.replace({ widget: new ViewBlockWidget(source, host2, lang, listTextIndent(ref.node)), block: true }).range(start, ref.to));
           return false;
         }
         if (ref.name !== "Table" && ref.name !== "Frontmatter") return;
@@ -46336,53 +46573,6 @@ ${parts.join(",\n")}
     }
   });
 
-  // ../../packages/editor/src/dashes.ts
-  var EN_DASH = "\u2013";
-  var EM_DASH = "\u2014";
-  var inTable = (state, pos, lineText) => {
-    if (/^\s*\|/.test(lineText)) return true;
-    for (let n3 = syntaxTree(state).resolveInner(pos, -1); n3; n3 = n3.parent) if (n3.name === "Table") return true;
-    return false;
-  };
-  function dashAction(state, pos) {
-    const line2 = state.doc.lineAt(pos);
-    const before = state.doc.sliceString(line2.from, pos);
-    if (before.length === 0) return null;
-    const prev = before.slice(-1);
-    if (prev !== "-" && prev !== EN_DASH) return null;
-    const lead = before.replace(/^[ \t>]*/, "");
-    if (/^[-–]+$/.test(lead)) return null;
-    if (inTable(state, pos, line2.text)) return null;
-    if (plainContext(state, pos, before)) return null;
-    if (prev === EN_DASH) return "em";
-    if (before.length >= 2 && before.slice(-2, -1) === "-") return null;
-    return "en";
-  }
-  function dashes() {
-    return Prec.high(
-      EditorView.inputHandler.of((view, from, to, text8) => {
-        if (text8 !== "-" || view.composing) return false;
-        const main = view.state.selection.main;
-        if (from !== main.from || to !== main.to || !main.empty) return false;
-        if (view.state.selection.ranges.length !== 1) return false;
-        const action = dashAction(view.state, main.from);
-        if (!action) return false;
-        const p5 = main.from;
-        const at = EditorSelection.single(p5 + 1);
-        view.dispatch({ changes: { from: p5, insert: "-" }, selection: at, userEvent: "input.type", scrollIntoView: true });
-        const dash3 = action === "en" ? EN_DASH : EM_DASH;
-        view.dispatch({
-          changes: { from: p5 - 1, to: p5 + 1, insert: dash3 },
-          selection: EditorSelection.single(p5),
-          userEvent: "input.type",
-          scrollIntoView: true,
-          annotations: isolateHistory.of("full")
-        });
-        return true;
-      })
-    );
-  }
-
   // ../../packages/editor/src/indentGuide.ts
   var LIST_START = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,9}[.)]|[A-Za-z]{1,6}[.)])(?:[ \t]|$)/;
   function wantsIndentGuide(text8) {
@@ -46537,7 +46727,6 @@ ${parts.join(",\n")}
   var refreshPreview = StateEffect.define();
   var WIKILINK2 = /(!?)\[\[([^[\]\n]+)\]\]/g;
   var AUTOMATION_LINK = /^automation:\s*([A-Za-z0-9][\w.-]{0,63})\s*$/i;
-  var MARKER_WIDTH = 1.4;
   var HIDDEN_FOR_WIKILINKS = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "Frontmatter", "HTMLBlock", "CommentBlock", "HTMLTag"]);
   var BulletWidget = class extends WidgetType {
     constructor(glyph = "\u2022") {
@@ -46720,15 +46909,22 @@ ${parts.join(",\n")}
               }
               return false;
             }
-            case "FencedCode":
-              lines(from, to, "cm-codeblock");
-              add2(line("cm-codeblock-first"), doc2.lineAt(from).from);
-              add2(line("cm-codeblock-last"), doc2.lineAt(Math.max(from, to - 1)).from);
+            case "FencedCode": {
+              const open3 = doc2.lineAt(from);
+              const afterMarker = doc2.sliceString(open3.from, from).trim() !== "";
+              const boxFrom = afterMarker && open3.number < doc2.lines ? doc2.line(open3.number + 1).from : from;
+              if (boxFrom <= Math.max(from, to - 1)) {
+                lines(boxFrom, to, "cm-codeblock");
+                add2(line("cm-codeblock-first"), doc2.lineAt(boxFrom).from);
+                add2(line("cm-codeblock-last"), doc2.lineAt(Math.max(from, to - 1)).from);
+              }
               if (full) {
-                const open3 = doc2.lineAt(from);
                 const marks2 = node2.getChildren("CodeMark");
-                add2(line("cm-fence-hidden"), open3.from);
-                hide2(open3.from, open3.to);
+                if (afterMarker) hide2(from, open3.to);
+                else {
+                  add2(line("cm-fence-hidden"), open3.from);
+                  hide2(open3.from, open3.to);
+                }
                 const last2 = marks2.length > 1 ? marks2[marks2.length - 1] : null;
                 if (last2 && doc2.lineAt(last2.from).number > open3.number) {
                   const close2 = doc2.lineAt(last2.from);
@@ -46739,6 +46935,7 @@ ${parts.join(",\n")}
               }
               for (const m4 of node2.getChildren("CodeMark")) add2(mark2("cm-fence"), m4.from, m4.to);
               return false;
+            }
             case "CodeBlock":
               lines(from, to, "cm-codeblock");
               return false;
@@ -46840,17 +47037,7 @@ ${parts.join(",\n")}
       if (!markNode) return;
       const ordered = node2.parent?.name === "OrderedList";
       const task = node2.getChild("Task")?.getChild("TaskMarker") ?? null;
-      const widthOf = (item) => {
-        const m4 = item.getChild("ListMark");
-        let len = m4 ? m4.to - m4.from : 1;
-        const isOrdered = item.parent?.name === "OrderedList";
-        if (isOrdered && item.parent) for (const sib of item.parent.getChildren("ListItem")) {
-          const sm = sib.getChild("ListMark");
-          if (sm) len = Math.max(len, sm.to - sm.from);
-        }
-        const t5 = item.getChild("Task")?.getChild("TaskMarker") ?? null;
-        return (isOrdered ? Math.max(MARKER_WIDTH, 0.5 * len + 0.4) : t5 ? 0 : MARKER_WIDTH) + (t5 ? 1.5 : 0);
-      };
+      const widthOf = markerWidth;
       let base3 = 0;
       for (let p5 = node2.parent; p5; p5 = p5.parent) if (p5.name === "ListItem") base3 += widthOf(p5);
       const w5 = widthOf(node2);
@@ -47621,7 +47808,9 @@ ${parts.join(",\n")}
         // after the smart quotes, which write their own pairs
         commentAutoClose(),
         // `<!--` closes with ` -->`
-        o4.dashes === false ? [] : dashes(),
+        criticAutoClose(),
+        // `{>>` closes with `<<}`, `{==` with `==}`
+        o4.dashes === false ? [] : [dashes(), spacedEllipsis()],
         this.capsCompartment.of(this.fixCaps ? fixDoubleCapitals() : []),
         listPaste(),
         // right-click on a link: the host's own menu first; a drag of files over the text is a drop target
@@ -92432,7 +92621,7 @@ Everything it hid is shown again.`, confirm: "Delete", destructive: true });
         { keys: "Ctrl+PageDown / Ctrl+PageUp", does: "Next / previous tab, in tab order" },
         { keys: "Alt+1 \u2026 Alt+8 / Alt+9", does: "Go to the first \u2026 eighth tab / the last tab, in tab order, as in a browser" },
         { keys: "Alt+W", does: "Switch to the tab you used before this one; keep Alt down and press W again to go further back (Shift+Alt+W goes the other way)" },
-        { keys: "Alt+Left / Alt+Right", does: "Back / forward in this tab" },
+        { keys: "Alt+Left / Alt+Right", does: "Back / forward in this tab (right-click the Back or Forward button for the list of pages, to go to one or open them in new tabs)" },
         { keys: "Ctrl+,", does: "Preferences" },
         { keys: "Ctrl+/", does: "This list of shortcuts" },
         { keys: "F1", does: "Help (documentation, shortcuts, logs, about)" }
@@ -95178,11 +95367,11 @@ Last, a second note.[^2]
     const st = ctl.update.value;
     if (!st) return null;
     const busy = st.phase === "checking" || st.phase === "downloading" || !!st.checkingLater;
-    const text8 = st.checkingLater ? "Looking for a later version\u2026" : st.phase === "checking" ? "Looking for updates\u2026" : st.phase === "downloading" ? `Downloading ${st.latest ?? ""}\u2026 ${Math.round((st.progress ?? 0) * 100)}%` : st.message || (st.lastCheck ? `Last checked ${new Date(st.lastCheck).toLocaleString()}.` : "Not checked yet.");
+    const text8 = st.checkingLater ? "Looking for a newer version\u2026" : st.phase === "checking" ? "Looking for updates\u2026" : st.phase === "downloading" ? `Downloading ${st.latest ?? ""}\u2026 ${Math.round((st.progress ?? 0) * 100)}%` : st.message || (st.lastCheck ? `Last checked ${new Date(st.lastCheck).toLocaleString()}.` : "Not checked yet.");
     return /* @__PURE__ */ u4("div", { class: `update-row ${st.phase === "error" ? "bad" : ""}`, role: "status", children: [
       /* @__PURE__ */ u4("span", { class: "update-msg", children: text8 }),
       /* @__PURE__ */ u4("span", { class: "update-buttons", children: st.phase === "ready" ? /* @__PURE__ */ u4(S, { children: [
-        /* @__PURE__ */ u4("button", { type: "button", class: "pill-button", disabled: busy, onClick: () => void ctl.checkForLaterUpdate(), children: "Check for later version" }),
+        /* @__PURE__ */ u4("button", { type: "button", class: "pill-button", disabled: busy, onClick: () => void ctl.checkForLaterUpdate(), children: "Check for newer version" }),
         /* @__PURE__ */ u4("button", { type: "button", class: "pill-button suggested", onClick: () => ctl.restartApp(), children: "Restart now" })
       ] }) : /* @__PURE__ */ u4(S, { children: [
         st.phase === "available" && st.canInstall && /* @__PURE__ */ u4("button", { type: "button", class: "pill-button suggested", onClick: () => void ctl.installUpdate(), children: [
@@ -95190,12 +95379,12 @@ Last, a second note.[^2]
           st.latest
         ] }),
         st.phase === "available" && !st.canInstall && st.notes && /* @__PURE__ */ u4("button", { type: "button", class: "pill-button", onClick: () => ctl.openUrl(st.notes), children: "Open the release" }),
-        /* @__PURE__ */ u4("button", { type: "button", class: "pill-button", disabled: busy, onClick: () => void (st.phase === "available" ? ctl.checkForLaterUpdate() : ctl.checkForUpdate()), children: st.phase === "available" ? "Check for later version" : "Check for updates" })
+        /* @__PURE__ */ u4("button", { type: "button", class: "pill-button", disabled: busy, onClick: () => void (st.phase === "available" ? ctl.checkForLaterUpdate() : ctl.checkForUpdate()), children: st.phase === "available" ? "Check for newer version" : "Check for updates" })
       ] }) })
     ] });
   }
   function AboutBody({ ctl }) {
-    const version = true ? "0.25.0" : "";
+    const version = true ? "0.26.0" : "";
     return /* @__PURE__ */ u4("div", { class: "about", children: [
       /* @__PURE__ */ u4("img", { class: "about-icon", src: "../icons/128.png", alt: "", width: "72", height: "72" }),
       /* @__PURE__ */ u4("p", { class: "about-name", children: "About Cave Notes" }),
@@ -97282,6 +97471,7 @@ Last, a second note.[^2]
   }
 
   // src/renderer/views/ViewBlock.tsx
+  var NEW_FOCUS_MS = 5e3;
   var TYPE_INFO = {
     table: { label: "Table", icon: "table" },
     list: { label: "List", icon: "list" },
@@ -97340,10 +97530,22 @@ Last, a second note.[^2]
     const newButton = A2(null);
     h2(() => {
       const want = ctl.newFocus;
-      if (want && want.query === query2 && Date.now() - want.at < 8e3) {
-        ctl.newFocus = null;
-        setTimeout(() => newButton.current?.focus(), 0);
-      }
+      if (!want || want.query !== query2 || Date.now() - want.at > NEW_FOCUS_MS) return;
+      const timers = [];
+      let done = false;
+      const look = () => {
+        if (done || !newButton.current?.isConnected) return;
+        const a4 = document.activeElement;
+        if (a4 === newButton.current) return void (done = true);
+        if (!a4 || a4 === document.body || !a4.isConnected) {
+          newButton.current.focus();
+          done = true;
+          return;
+        }
+        if (!(a4.matches(".vb-new") && a4.dataset.viewQuery === query2)) done = true;
+      };
+      for (const ms of [0, 50, 150, 400, 1e3, 2e3]) timers.push(window.setTimeout(look, ms));
+      return () => timers.forEach((t5) => clearTimeout(t5));
     }, []);
     const saved = ctl.saved.value;
     const savedMap = T2(() => new Map(saved.queries.map((x4) => [x4.name.toLowerCase(), x4.query])), [saved]);
@@ -97715,10 +97917,7 @@ Last, a second note.[^2]
                 setAdding(false);
                 ctl.newFocus = { query: query2, at: Date.now() };
                 setTimeout(() => {
-                  if (newButton.current?.isConnected) {
-                    newButton.current.focus();
-                    ctl.newFocus = null;
-                  }
+                  if (newButton.current?.isConnected) newButton.current.focus();
                 }, 0);
               }
             }
@@ -98302,14 +98501,6 @@ Last, a second note.[^2]
           if (mine !== seq3 || editing) return;
           state = r4;
           draw();
-          const want = ctl.newFocus;
-          if (want && Date.now() - want.at < 5e3) {
-            const btn = [...el3.querySelectorAll("[data-new-page]")].find((b4) => b4.dataset.viewQuery === want.query);
-            if (btn) {
-              ctl.newFocus = null;
-              setTimeout(() => btn.focus(), 0);
-            }
-          }
         };
         draw();
         const stop = j3(() => {

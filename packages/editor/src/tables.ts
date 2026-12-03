@@ -6,6 +6,7 @@ import { frontmatterValue, inputKey, isInputExpr, writeAttribute } from './attrI
 import { embedHost } from './embeds';
 import { drawExpression, findExpressions } from './expressions';
 import { RIGHT_SINGLE, curlyQuoteFor, smartQuotesOn, straightApostrophesIn } from './smartQuotes';
+import { nbspEllipses, typographyOn } from './dashes';
 
 /**
  * Tables. A Markdown pipe table is drawn as a grid that can be edited in place: type in the cells, add, insert and delete
@@ -818,7 +819,9 @@ class TableEditor {
     });
     td.addEventListener('blur', () => {
       this.pointerFocus = false;
-      const raw = td.textContent ?? '';
+      // a spaced ellipsis typed in the cell gets non-breaking spaces as the cell is left (as in the page's own text)
+      const typed = td.textContent ?? '';
+      const raw = !td.dataset.attr && this.view.state.facet(typographyOn) ? nbspEllipses(typed) : typed;
       if (td.dataset.attr) {
         // the cell's own text (`${=this.name}`) is never a value: it would turn the attribute into a broken formula
         if (inputKey(raw.trim().replace(/^\$\{([\s\S]*)\}$/, '$1')) !== td.dataset.attr) writeAttribute(this.view, td.dataset.attr, raw);

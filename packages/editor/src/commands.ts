@@ -1,8 +1,9 @@
 import { syntaxTree } from '@codemirror/language';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
-import { EditorSelection, type Extension, Prec } from '@codemirror/state';
+import { EditorSelection, type EditorState, type Extension, Prec } from '@codemirror/state';
+import type { SyntaxNode } from '@lezer/common';
 import { EditorView, keymap } from '@codemirror/view';
-import { continueLetteredItem } from './lists';
+import { continueLetteredItem, insertBlock } from './lists';
 
 /**
  * The cursor sits just inside the end of a span written with `marker` (`*italic|*`): the position after the closing marker, or null.
@@ -91,21 +92,37 @@ export function insertLink(view: EditorView): boolean {
 
 const VIEW_TEMPLATE = 'type: table\nquery: under:$this\n';
 
-/** Insert an empty database view block after the current line (or on it, when it is blank). */
-export const insertViewBlock = (view: import('@codemirror/view').EditorView, template: string = VIEW_TEMPLATE): boolean => {
-  const line = view.state.doc.lineAt(view.state.selection.main.head);
-  const block = '```view\n' + template + '```\n';
-  if (line.text.trim() === '') {
-    view.dispatch({ changes: { from: line.from, to: line.to, insert: block }, selection: { anchor: line.from + block.length }, scrollIntoView: true });
-  } else {
-    view.dispatch({ changes: { from: line.to, insert: '\n\n' + block }, selection: { anchor: line.to + 2 + block.length }, scrollIntoView: true });
+/** Insert an empty database view block after the current line (or on it, when it is blank); in a list item, inside the item. */
+export const insertViewBlock = (view: import('@codemirror/view').EditorView, template: string = VIEW_TEMPLATE): boolean =>
+  insertBlock(view, '```view\n' + template + '```');
+
+const MERMAID_TEMPLATE = 'flowchart TD\n  A[Start] --> B[Finish]';
+
+/** Insert a Mermaid diagram to start from, with the cursor in its text (in a list item, inside the item). */
+export const insertMermaidBlock = (view: import('@codemirror/view').EditorView): boolean =>
+  insertBlock(view, '```mermaid\n' + MERMAID_TEMPLATE + '\n```', '```mermaid\n'.length + MERMAID_TEMPLATE.length);
+
+/** A line that starts a list item: `- `, `* `, `+ `, `1. `, `1) ` (after any indent). */
+const LIST_ITEM_LINE = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/** Whether `pos` is inside a list item, so an indented fence there belongs to the item (not an indented code block). */
+function inListItem(state: EditorState, pos: number): boolean {
+  for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (n.name === 'ListItem') return true;
+  // a line of its own between two items, not yet seen as part of either: the last line above with text says
+  for (let ln = state.doc.lineAt(pos).number - 1; ln >= 1; ln--) {
+    const text = state.doc.line(ln).text;
+    if (text.trim() === '') continue;
+    if (LIST_ITEM_LINE.test(text)) return true;
+    for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(state.doc.line(ln).from, 1); n; n = n.parent) if (n.name === 'ListItem') return true;
+    return false;
   }
-  return true;
-};
+  return false;
+}
 
 /**
- * Typing the third backtick of an opening code fence (alone at the start of a line) adds the closing
- * fence on the next line and leaves the cursor after the opening one, ready for a language name.
+ * Typing the third backtick of an opening code fence (alone on its line) adds the closing fence on the next line, at the same
+ * indent, and leaves the cursor after the opening one, ready for a language name. In a list item the fence may be indented as
+ * deep as the item's text (it is part of the item), and the line after may be the next item.
  */
 export function fenceAutoClose(): Extension {
   return Prec.highest(
@@ -114,8 +131,15 @@ export function fenceAutoClose(): Extension {
       const { state } = view;
       const line = state.doc.lineAt(from);
       if (from !== line.to) return false;
-      const m = /^( {0,3})``$/.exec(line.text);
+      // alone on its line, or right after a list item's marker ("3. ```"), where the block is the item's first
+      const m = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+)?)``$/.exec(line.text);
       if (!m) return false;
+      const afterMarker = m[1]!.trim() !== '';
+      const listed = afterMarker || inListItem(state, line.from);
+      // four spaces or more outside a list make an indented code block, where backticks are just text
+      if (!listed && m[1]!.replace(/\t/g, '    ').length > 3) return false;
+      // the closing fence lines up with the opening one: under the item's text when it follows a marker
+      const pad = afterMarker ? ' '.repeat(m[1]!.length) : m[1]!;
       // already inside a fenced block (typing a closing fence), or a fence follows: leave it alone
       for (let n = syntaxTree(state).resolveInner(line.from, 1); n; n = n.parent as typeof n) {
         if (n.name === 'FencedCode') return false;
@@ -123,9 +147,11 @@ export function fenceAutoClose(): Extension {
       }
       if (line.number < state.doc.lines && /^\s*(```|~~~)/.test(state.doc.line(line.number + 1).text)) return false;
       // text on the very next line (nothing but one line break between): the fence is going around it, so do not add a closing one
-      if (line.number < state.doc.lines && state.doc.line(line.number + 1).text.trim() !== '') return false;
+      // (the next item of the list is not that: the fence goes in the item above it)
+      const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).text : '';
+      if (next.trim() !== '' && !(listed && LIST_ITEM_LINE.test(next))) return false;
       view.dispatch({
-        changes: { from, to, insert: `\`\n${m[1]}\`\`\`` },
+        changes: { from, to, insert: `\`\n${pad}\`\`\`` },
         selection: { anchor: from + 1 },
         scrollIntoView: true,
         userEvent: 'input.type',
@@ -149,6 +175,31 @@ export function commentAutoClose(): Extension {
       // a comment that is already closed after the cursor is left as it is
       if (/^\s*-->/.test(state.doc.lineAt(from).text.slice(from - state.doc.lineAt(from).from))) return false;
       view.dispatch({ changes: { from, insert: '- -->' }, selection: { anchor: from + 1 }, userEvent: 'input.type', scrollIntoView: true });
+      return true;
+    }),
+  );
+}
+
+/**
+ * CriticMarkup closes the way `<!--` does: typing `{>>` writes `<<}` after the cursor (a comment) and `{==` writes `==}` (a
+ * highlight). The cursor stays inside, ready for the text.
+ */
+export function criticAutoClose(): Extension {
+  const CLOSE: Record<string, string> = { '>': '<<}', '=': '==}' };
+  return Prec.highest(
+    EditorView.inputHandler.of((view, from, to, text) => {
+      if (!(text in CLOSE) || from !== to || view.composing) return false;
+      const { state } = view;
+      if (state.selection.ranges.length !== 1 || !state.selection.main.empty || state.selection.main.from !== from) return false;
+      if (state.doc.sliceString(Math.max(0, from - 2), from) !== '{' + text) return false;
+      if (state.doc.sliceString(Math.max(0, from - 3), from - 2) === '{') return false; // `{{=`: not markup
+      const line = state.doc.lineAt(from);
+      const after = line.text.slice(from - line.from);
+      const close = CLOSE[text]!;
+      // the bracket handler may have closed the `{` already: that `}` becomes the end of the markup
+      const lone = after.startsWith('}');
+      if (!lone && after.startsWith(close)) return false;
+      view.dispatch({ changes: { from, to: lone ? from + 1 : from, insert: text + close }, selection: { anchor: from + 1 }, userEvent: 'input.type', scrollIntoView: true });
       return true;
     }),
   );

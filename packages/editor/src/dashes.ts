@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { EditorSelection, type EditorState, type Extension, Prec } from '@codemirror/state';
+import { type ChangeSpec, EditorSelection, EditorState, type Extension, Facet, Prec, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { plainContext } from './smartQuotes';
@@ -68,4 +68,54 @@ export function dashes(): Extension {
       return true;
     }),
   );
+}
+
+// ---------------------------------------------------------------- spaced ellipsis
+
+const NBSP = '\u00A0';
+/** A spaced ellipsis, ` . . .`, with any of its spaces plain (it also matches the four dots of `end. . . .`). */
+const SPACED_ELLIPSIS = /[ \u00A0]\.[ \u00A0]\.[ \u00A0]\./g;
+
+/**
+ * The spaces of every spaced ellipsis (` . . .`) in a text made non-breaking, so that the dots never part from each other
+ * or from the word before them at the end of a line. The text itself when there is none to change.
+ */
+export function nbspEllipses(text: string): string {
+  return text.includes('. .') ? text.replace(SPACED_ELLIPSIS, (m) => m.replace(/ /g, NBSP)) : text;
+}
+
+/**
+ * Spaced ellipses get non-breaking spaces as they appear in the text: typed (on the last dot), pasted, or put in by a
+ * keyboard's autocorrect. Left alone: code, front matter, HTML and link destinations (see plainContext), and table rows (a
+ * table's cells change their own text when they are left, see tables.ts).
+ */
+/** Whether dashes and spaced ellipses are made as text is typed: for table cells, which are typed in outside the editor. */
+export const typographyOn = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
+
+export function spacedEllipsis(): Extension {
+  return [typographyOn.of(true), EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged) return tr;
+    const ev = tr.annotation(Transaction.userEvent) ?? '';
+    if (!/^(input|paste|drop)/.test(ev) || ev === 'input.table') return tr;
+    const doc = tr.newDoc;
+    const lines = new Set<number>();
+    tr.changes.iterChangedRanges((_fa, _ta, from, to) => {
+      for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) lines.add(n);
+    });
+    if (lines.size > 200) return tr; // a large paste: left as it is
+    const state = tr.state;
+    const changes: ChangeSpec[] = [];
+    for (const n of lines) {
+      const line = doc.line(n);
+      if (!line.text.includes('. .') || /^\s*\|/.test(line.text)) continue;
+      for (const m of line.text.matchAll(SPACED_ELLIPSIS)) {
+        if (!m[0].includes(' ')) continue;
+        const at = line.from + m.index;
+        if (inTable(state, at, line.text) || plainContext(state, at, line.text.slice(0, m.index))) continue;
+        for (let i = 0; i < m[0].length; i++) if (m[0][i] === ' ') changes.push({ from: at + i, to: at + i + 1, insert: NBSP });
+      }
+    }
+    if (changes.length === 0) return tr;
+    return [tr, { changes, sequential: true, userEvent: ev }];
+  })];
 }

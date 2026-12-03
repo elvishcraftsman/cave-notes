@@ -1,5 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
+import type { SyntaxNode } from '@lezer/common';
 import { frameObserver } from './frameObserver';
+import { listTextIndent } from './listWidth';
 import { type EditorState, type Extension, type Range, Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { TableWidget, tableAttrRefresh, tableEnd } from './tables';
@@ -125,9 +127,30 @@ export function fenceInner(state: EditorState, from: number, to: number): { from
   return { from: innerFrom, to: closed ? last.from : to };
 }
 
+/**
+ * The fenced block a drawn block stands for. It is drawn from the start of its line, so the position of its element may be
+ * before the fence (the indent of a block in a list item, or the item's marker).
+ */
+function fenceAtDOM(view: EditorView, el: HTMLElement): SyntaxNode | null {
+  const pos = view.posAtDOM(el);
+  const line = view.state.doc.lineAt(pos);
+  const fence = /(?:```|~~~)/.exec(line.text);
+  for (const at of [pos, fence ? line.from + fence.index : pos]) {
+    for (let n: SyntaxNode | null = syntaxTree(view.state).resolveInner(at, 1); n; n = n.parent) if (n.name === 'FencedCode') return n;
+  }
+  return null;
+}
+
+/** The column a fence starts at: in a list item its lines are indented that far (and the block's text is read without it). */
+const fenceColumn = (state: EditorState, from: number): number => from - state.doc.lineAt(from).from;
+
+/** A fenced block's text without the indent that keeps it in a list item (up to the fence's own column, as Markdown reads it). */
+const unindented = (text: string, col: number): string => (col > 0 ? text.replace(new RegExp(`^ {0,${col}}`, 'gm'), '') : text);
+
 /** The language of a fenced block the host draws (`view`, `mermaid`, …), or null for a block that stays code. */
 const drawnFence = (state: EditorState, from: number, to: number, host: ViewBlockHost): string | null => {
-  const info = /^\s*(?:```|~~~)\s*([^\s`{]*)/.exec(state.doc.lineAt(from).text);
+  // read from the fence itself: in a list item it may come after the item's marker (`2. ```mermaid`)
+  const info = /^\s*(?:```|~~~)\s*([^\s`{]*)/.exec(state.doc.sliceString(from, state.doc.lineAt(from).to));
   if (!info || to <= from) return null;
   const lang = info[1]!.toLowerCase();
   return (host.languages ?? ['view']).includes(lang) ? lang : null;
@@ -140,11 +163,13 @@ class ViewBlockWidget extends WidgetType {
     readonly source: string,
     readonly host: ViewBlockHost,
     readonly lang = 'view',
+    /** how far in (em) the list item it is part of has its text: 0 outside a list */
+    readonly indent = 0,
   ) {
     super();
   }
   override eq(o: ViewBlockWidget): boolean {
-    return o.source === this.source && o.host === this.host && o.lang === this.lang;
+    return o.source === this.source && o.host === this.host && o.lang === this.lang && o.indent === this.indent;
   }
   override get estimatedHeight(): number {
     return 160;
@@ -152,28 +177,35 @@ class ViewBlockWidget extends WidgetType {
   override toDOM(view: EditorView): HTMLElement {
     const el = document.createElement('div');
     el.className = this.lang === 'view' ? 'cm-view-block' : `cm-view-block cm-${this.lang}-block`;
+    // a block that is part of a list item is drawn in line with the item's text
+    if (this.indent > 0) {
+      el.classList.add('cm-li-block');
+      el.style.marginLeft = `${this.indent}em`;
+    }
     const lang = this.lang;
     const api: ViewBlockApi = {
       lang,
       updateSource: (next) => {
-        const pos = view.posAtDOM(el);
-        let node = syntaxTree(view.state).resolveInner(pos, 1);
-        while (node.name !== 'FencedCode' && node.parent) node = node.parent;
-        if (node.name !== 'FencedCode') return;
+        const node = fenceAtDOM(view, el);
+        if (!node) return;
         const inner = fenceInner(view.state, node.from, node.to);
-        view.dispatch({ changes: { from: inner.from, to: inner.to, insert: next.replace(/\n*$/, '\n') } });
+        // in a list item every line keeps the indent that keeps it in the item
+        const pad = ' '.repeat(fenceColumn(view.state, node.from));
+        const body = next.replace(/\n*$/, '').split('\n').map((l) => (l === '' ? l : pad + l)).join('\n') + '\n';
+        view.dispatch({ changes: { from: inner.from, to: inner.to, insert: body } });
       },
       edit: () => enterBlock(view, el),
       get readOnly() {
         return view.state.readOnly;
       },
       remove: () => {
-        const pos = view.posAtDOM(el);
-        let node = syntaxTree(view.state).resolveInner(pos, 1);
-        while (node.name !== 'FencedCode' && node.parent) node = node.parent;
-        if (node.name !== 'FencedCode') return;
+        const node = fenceAtDOM(view, el);
+        if (!node) return;
         const to = Math.min(view.state.doc.length, node.to + (view.state.doc.sliceString(node.to, node.to + 1) === '\n' ? 1 : 0));
-        view.dispatch({ changes: { from: node.from, to }, selection: { anchor: node.from }, userEvent: 'delete' });
+        // an indented block takes its indent with it; one after an item's marker leaves the marker
+        const line = view.state.doc.lineAt(node.from);
+        const from = view.state.doc.sliceString(line.from, node.from).trim() === '' ? line.from : node.from;
+        view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete' });
       },
     };
     const handle = this.host.mount(el, this.source, api);
@@ -280,7 +312,11 @@ function compute(state: EditorState): DecorationSet {
           return false;
         }
         const inner = fenceInner(state, ref.from, ref.to);
-        out.push(Decoration.replace({ widget: new ViewBlockWidget(state.doc.sliceString(inner.from, inner.to), host, lang), block: true }).range(ref.from, ref.to));
+        const source = unindented(state.doc.sliceString(inner.from, inner.to), fenceColumn(state, ref.from));
+        // the indent before an indented fence goes with it (else it is drawn as an empty line above the block)
+        const line = state.doc.lineAt(ref.from);
+        const start = state.doc.sliceString(line.from, ref.from).trim() === '' ? line.from : ref.from;
+        out.push(Decoration.replace({ widget: new ViewBlockWidget(source, host, lang, listTextIndent(ref.node)), block: true }).range(start, ref.to));
         return false;
       }
       if (ref.name !== 'Table' && ref.name !== 'Frontmatter') return;

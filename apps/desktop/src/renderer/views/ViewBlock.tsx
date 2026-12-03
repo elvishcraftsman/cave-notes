@@ -13,6 +13,9 @@ import { ViewError } from './ViewError';
 import { FilterBuilder } from './FilterBuilder';
 import { ColorRules, NewRow, Pager, PropsPanel, SelectionBar, SortEditor } from './ViewExtras';
 
+/** How long after a page is made with New a view drawn anew gives its New button the focus (see `ctl.newFocus`). */
+const NEW_FOCUS_MS = 5000;
+
 const TYPE_INFO: Record<ViewType, { label: string; icon: IconName }> = {
   table: { label: 'Table', icon: 'table' },
   list: { label: 'List', icon: 'list' },
@@ -95,14 +98,30 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const newButton = useRef<HTMLButtonElement>(null);
-  // after a page was made with the New button the text this view is in may be drawn again, which makes a new view with a new
-  // button: the new one gives it the focus back (the old one would be gone). Whoever was asked is told by ctl.newFocus.
+  // after a page was made with the New button the text this view is in may be drawn again (an embedded page, dynamic
+  // content), which makes a new view with a new button, maybe more than once and a moment later: each new one takes the focus
+  // back while it is lost (on nothing, or on the old button that is gone), never from something else that has it now.
+  // The old button may still be there (and have the focus) when this view is drawn, and go a moment later: so it looks a
+  // few times, and waits while the focus is on another New button of the same view.
   useEffect(() => {
     const want = ctl.newFocus;
-    if (want && want.query === query && Date.now() - want.at < 8000) {
-      ctl.newFocus = null;
-      setTimeout(() => newButton.current?.focus(), 0);
-    }
+    if (!want || want.query !== query || Date.now() - want.at > NEW_FOCUS_MS) return;
+    const timers: number[] = [];
+    let done = false;
+    const look = (): void => {
+      if (done || !newButton.current?.isConnected) return;
+      const a = document.activeElement as HTMLElement | null;
+      if (a === newButton.current) return void (done = true);
+      if (!a || a === document.body || !a.isConnected) {
+        newButton.current.focus();
+        done = true;
+        return;
+      }
+      // the focus has gone somewhere else (not an earlier drawing of this view's New button): leave it there
+      if (!(a.matches('.vb-new') && a.dataset.viewQuery === query)) done = true;
+    };
+    for (const ms of [0, 50, 150, 400, 1000, 2000]) timers.push(window.setTimeout(look, ms));
+    return () => timers.forEach((t) => clearTimeout(t));
   }, []);
   const saved = ctl.saved.value;
   const savedMap = useMemo(() => new Map(saved.queries.map((x) => [x.name.toLowerCase(), x.query])), [saved]);
@@ -448,12 +467,10 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
             // inside dynamic content the whole text is drawn again after a save, which replaces this button:
             // say which button should take focus once it is drawn
             ctl.newFocus = { query, at: Date.now() };
-            // the New button takes focus, so Enter starts the next page (when this one is gone, the one drawn in its place does)
+            // the New button takes focus, so Enter starts the next page; the request stays for a moment, since the text may still
+            // be drawn again, with a new button in place of this one (see above)
             setTimeout(() => {
-              if (newButton.current?.isConnected) {
-                newButton.current.focus();
-                ctl.newFocus = null;
-              }
+              if (newButton.current?.isConnected) newButton.current.focus();
             }, 0);
           }}
         />

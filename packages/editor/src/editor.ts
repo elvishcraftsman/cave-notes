@@ -20,10 +20,10 @@ import { codeActions, codeActionsTheme, codeRunHost, type CodeRunHost } from './
 import { embedHost, embeds, type EmbedHost } from './embeds';
 import { queryLinks } from './queryLinks';
 import { expressions } from './expressions';
-import { dashes } from './dashes';
+import { dashes, spacedEllipsis } from './dashes';
 import { footnotes, openingFixes } from './footnotes';
 import { formatMenu, type SpellHost, type ThesaurusHost } from './formatMenu';
-import { commentAutoClose, fenceAutoClose, insertLink, insertViewBlock, listEnterKeepsSpace, pairOnlyBesideSpace, toggleWrap } from './commands';
+import { commentAutoClose, criticAutoClose, fenceAutoClose, insertLink, insertViewBlock, listEnterKeepsSpace, pairOnlyBesideSpace, toggleWrap } from './commands';
 import { type Annotation, annotationsOf, criticMarkup, removeAnnotation } from './critic';
 import { indentGuide } from './indentGuide';
 import { type ListConfig, listConfig, listSupport } from './lists';
@@ -352,7 +352,8 @@ export class NoteEditor {
       o.smartQuotes === false ? [] : smartQuotes(),
       pairOnlyBesideSpace(), // after the smart quotes, which write their own pairs
       commentAutoClose(), // `<!--` closes with ` -->`
-      o.dashes === false ? [] : dashes(),
+      criticAutoClose(), // `{>>` closes with `<<}`, `{==` with `==}`
+      o.dashes === false ? [] : [dashes(), spacedEllipsis()],
       this.capsCompartment.of(this.fixCaps ? fixDoubleCapitals() : []),
       listPaste(),
       // right-click on a link: the host's own menu first; a drag of files over the text is a drop target

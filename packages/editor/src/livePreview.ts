@@ -1,4 +1,5 @@
 import { FootnoteDefWidget, FootnoteRefWidget, footnoteDisplay, footnoteScanOf } from './footnotes';
+import { markerWidth } from './listWidth';
 import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, Facet, StateEffect, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
@@ -35,7 +36,6 @@ const WIKILINK = /(!?)\[\[([^[\]\n]+)\]\]/g;
 /** `automation:rule-id`: the destination of a button that runs an automation rule (letters, digits and - _ . as in a rule's id) */
 export const AUTOMATION_LINK = /^automation:\s*([A-Za-z0-9][\w.-]{0,63})\s*$/i;
 /** width in em of the marker column of a bullet item: numbered items get the same room unless their marker is longer */
-const MARKER_WIDTH = 1.4;
 const HIDDEN_FOR_WIKILINKS = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'Frontmatter', 'HTMLBlock', 'CommentBlock', 'HTMLTag']);
 
 // ---------------------------------------------------------------- widgets
@@ -244,16 +244,24 @@ export function computeDecorations(
             }
             return false;
           }
-          case 'FencedCode':
-            lines(from, to, 'cm-codeblock');
-            add(line('cm-codeblock-first'), doc.lineAt(from).from);
-            add(line('cm-codeblock-last'), doc.lineAt(Math.max(from, to - 1)).from);
+          case 'FencedCode': {
+            // a fence right after a list item's marker (`2. ```js`): that line stays the item's, the code box starts under it
+            const open = doc.lineAt(from);
+            const afterMarker = doc.sliceString(open.from, from).trim() !== '';
+            const boxFrom = afterMarker && open.number < doc.lines ? doc.line(open.number + 1).from : from;
+            if (boxFrom <= Math.max(from, to - 1)) {
+              lines(boxFrom, to, 'cm-codeblock');
+              add(line('cm-codeblock-first'), doc.lineAt(boxFrom).from);
+              add(line('cm-codeblock-last'), doc.lineAt(Math.max(from, to - 1)).from);
+            }
             if (full) {
-              // the opening line (``` and the language) and the closing line carry nothing to read: hide them
-              const open = doc.lineAt(from);
+              // the opening line (``` and the language) and the closing line carry nothing to read: hide them (but not a marker)
               const marks = node.getChildren('CodeMark');
-              add(line('cm-fence-hidden'), open.from);
-              hide(open.from, open.to);
+              if (afterMarker) hide(from, open.to);
+              else {
+                add(line('cm-fence-hidden'), open.from);
+                hide(open.from, open.to);
+              }
               const last = marks.length > 1 ? marks[marks.length - 1] : null;
               if (last && doc.lineAt(last.from).number > open.number) {
                 const close = doc.lineAt(last.from);
@@ -264,6 +272,7 @@ export function computeDecorations(
             }
             for (const m of node.getChildren('CodeMark')) add(mark('cm-fence'), m.from, m.to);
             return false;
+          }
           case 'CodeBlock':
             lines(from, to, 'cm-codeblock');
             return false;
@@ -377,20 +386,7 @@ export function computeDecorations(
     if (!markNode) return;
     const ordered = node.parent?.name === 'OrderedList';
     const task = node.getChild('Task')?.getChild('TaskMarker') ?? null;
-    /** the marker column of an item: as wide as a bullet's, or wider for a long marker ("10.", "viii.") */
-    const widthOf = (item: SyntaxNode): number => {
-      const m = item.getChild('ListMark');
-      let len = m ? m.to - m.from : 1;
-      const isOrdered = item.parent?.name === 'OrderedList';
-      // the items of a numbered list share the room of the longest marker (I. II. III. IV.), so that their text lines up
-      if (isOrdered && item.parent) for (const sib of item.parent.getChildren('ListItem')) {
-        const sm = sib.getChild('ListMark');
-        if (sm) len = Math.max(len, sm.to - sm.from);
-      }
-      const t = item.getChild('Task')?.getChild('TaskMarker') ?? null;
-      // a task item has its checkbox where other items have their bullet, so an unordered one has no marker column of its own
-      return (isOrdered ? Math.max(MARKER_WIDTH, 0.5 * len + 0.4) : t ? 0 : MARKER_WIDTH) + (t ? 1.5 : 0);
-    };
+    const widthOf = markerWidth;
     // A nested item starts exactly where the text of the item it is under starts, whatever kind of marker that has.
     let base = 0;
     for (let p = node.parent; p; p = p.parent) if (p.name === 'ListItem') base += widthOf(p);

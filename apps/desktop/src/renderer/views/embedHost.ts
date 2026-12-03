@@ -421,16 +421,9 @@ export function createEmbedHost(ctl: Controller): EmbedHost {
         const r = await ctl.ws.resolveEmbed(from(), spec.target, spec.heading, spec.named).catch((e: unknown) => ({ ok: false as const, error: String(e) }));
         if (mine !== seq || editing) return;
         state = r;
+        // a view in this text that was redrawn after a page was made with its New button gives that button the focus back
+        // itself (ViewBlock), however many times the text is drawn
         draw();
-        // a view in this text was redrawn after a page was made with its New button: give that button the focus back
-        const want = ctl.newFocus;
-        if (want && Date.now() - want.at < 5000) {
-          const btn = [...el.querySelectorAll<HTMLElement>('[data-new-page]')].find((b) => b.dataset.viewQuery === want.query);
-          if (btn) {
-            ctl.newFocus = null;
-            setTimeout(() => btn.focus(), 0);
-          }
-        }
       };
 
       draw();

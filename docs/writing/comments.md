@@ -24,6 +24,8 @@ In the editor, a highlight has a yellow background and a comment is a small spee
 
 Select the text and press the **Comment** button of the selection toolbar (the speech bubble; also **Ctrl+Alt+M**). The text is highlighted and the cursor is inside the new comment, ready for you to type. With nothing selected, the button adds a comment at the cursor.
 
+Typing them works too: `{>>` adds the closing `<<}` after the cursor, and `{==` adds `==}`, so you only type what goes between.
+
 ## Taking one away
 
 Put the cursor in a highlight or comment and press the same button again: it shows as pressed there, and pressing it takes the highlight and comment away (the text stays, a comment on its own is deleted). In the sidebar and the right-click menu there are the same choices, below.

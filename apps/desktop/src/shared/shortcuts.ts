@@ -17,7 +17,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: 'Ctrl+PageDown / Ctrl+PageUp', does: 'Next / previous tab, in tab order' },
       { keys: 'Alt+1 … Alt+8 / Alt+9', does: 'Go to the first … eighth tab / the last tab, in tab order, as in a browser' },
       { keys: 'Alt+W', does: 'Switch to the tab you used before this one; keep Alt down and press W again to go further back (Shift+Alt+W goes the other way)' },
-      { keys: 'Alt+Left / Alt+Right', does: 'Back / forward in this tab' },
+      { keys: 'Alt+Left / Alt+Right', does: 'Back / forward in this tab (right-click the Back or Forward button for the list of pages, to go to one or open them in new tabs)' },
       { keys: 'Ctrl+,', does: 'Preferences' },
       { keys: 'Ctrl+/', does: 'This list of shortcuts' },
       { keys: 'F1', does: 'Help (documentation, shortcuts, logs, about)' },

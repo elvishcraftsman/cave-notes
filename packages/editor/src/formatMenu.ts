@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { installFormatMenuStyles } from './theme';
 import { selectAllAsHtml, selectAllAsText } from './selectAll';
 import { canIndentListItems, canOutdentListItems, indentListItems, outdentListItems } from './lists';
-import { insertViewBlock } from './commands';
+import { insertMermaidBlock, insertViewBlock } from './commands';
 import { insertTable } from './tables';
 import { activeFormats, type BlockFormat, type InlineFormat, toggleBlock, toggleInline } from './formatting';
 import { insertFootnote } from './footnotes';
@@ -764,6 +764,7 @@ export function formatItems(): FormatItem[] {
   items.push({ label: 'Indent list item', detail: '', run: (v) => void indentListItems(v) });
   items.push({ label: 'Table', detail: '2 \u00d7 2', run: (v) => void insertTable(v) });
   items.push({ label: 'Database view', detail: 'Ctrl+Alt+V', run: (v) => void insertViewBlock(v) });
+  items.push({ label: 'Diagram (Mermaid)', detail: 'flowchart', run: (v) => void insertMermaidBlock(v) });
   for (const q of savedViewsHost ? savedViewsHost().slice(0, 30) : []) items.push({ label: `View: ${q.label}`, detail: 'saved query', run: (v) => void insertViewBlock(v, q.template) });
   items.push({ label: 'Select all text', detail: '', run: (v) => void selectAllAsText(v) });
   items.push({ label: 'Select all as HTML', detail: '', run: (v) => void selectAllAsHtml(v) });

@@ -53,14 +53,15 @@ function inLiteral(ctx: CompletionContext): boolean {
 }
 
 /**
- * A slash at the start of a line lists what the selection menu offers; going on typing narrows the list, and choosing one takes
+ * A slash at the start of a line (or of an empty list item) lists what the selection menu offers; going on typing narrows the list, and choosing one takes
  * the slash and what was typed away and does it.
  */
 export function slashCompletionSource() {
   return (ctx: CompletionContext): CompletionResult | null => {
     const line = ctx.state.doc.lineAt(ctx.pos);
     const before = line.text.slice(0, ctx.pos - line.from);
-    const m = /^(\s*)\/([\w .-]*)$/.exec(before);
+    // at the start of a line, or of an empty list item ("3. /"), where what is chosen goes in the item
+    const m = /^(\s*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?)\/([\w .-]*)$/.exec(before);
     if (!m || inLiteral(ctx)) return null;
     const slash = line.from + m[1]!.length;
     const options: Completion[] = [...formatItems(), ...insertItems(ctx.state)].map((it: FormatItem, i) => ({

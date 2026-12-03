@@ -12,6 +12,35 @@ echo "Hello from $CAVE_TITLE"
 ```
 ````
 
+Typing the third backtick of the opening line adds the closing one under it, with the cursor left after the backticks for the language's name.
+
+## In a list
+
+A code block, a [diagram](diagrams.md) or a database view can be part of a list item, so the list goes on after it (the numbers carry on, and a nested list stays nested). It only has to be indented as far as the item's text:
+
+`````
+1. Install it:
+   ```bash
+   sudo apt install pandoc
+   ```
+2. Then draw what happens next:
+
+   ```mermaid
+   flowchart LR
+     A --> B
+   ```
+3. And on.
+`````
+
+The editor does this for you:
+
+- **Inserting** a code block, diagram or view (the formatting menu, the slash menu, **Ctrl+Alt+V**) with the cursor in a list item puts it in the item, indented to its text. On an empty item (`3. `) it becomes that item's first block, right after the number.
+- **Typing** three backticks on an indented line in a list item, or right after an item's number, adds the closing line too, even when the next line is the next item.
+- The **code block** button on an item's text puts the fence around the text, inside the item.
+- A drawn diagram or view lines up with the item's text, and changing a view's settings keeps every line of it indented in the item.
+
+Exports (PDF, Word and OpenDocument) keep the block in its item too.
+
 ## Copy
 
 Every code block has a **Copy** button at its top right corner. It copies the code only, without the lines of backticks. A block that is indented by four spaces instead of fenced is copied without those four spaces. The button stays in place when a wide line scrolls sideways. The built-in documentation has the buttons too, so you can copy any example from it.

@@ -2774,21 +2774,21 @@ function UpdateRow({ ctl }: { ctl: Controller }): JSX.Element | null {
   const st = ctl.update.value;
   if (!st) return null;
   const busy = st.phase === 'checking' || st.phase === 'downloading' || !!st.checkingLater;
-  const text = st.checkingLater ? 'Looking for a later version…' : st.phase === 'checking' ? 'Looking for updates…' : st.phase === 'downloading' ? `Downloading ${st.latest ?? ''}… ${Math.round((st.progress ?? 0) * 100)}%` : st.message || (st.lastCheck ? `Last checked ${new Date(st.lastCheck).toLocaleString()}.` : 'Not checked yet.');
+  const text = st.checkingLater ? 'Looking for a newer version…' : st.phase === 'checking' ? 'Looking for updates…' : st.phase === 'downloading' ? `Downloading ${st.latest ?? ''}… ${Math.round((st.progress ?? 0) * 100)}%` : st.message || (st.lastCheck ? `Last checked ${new Date(st.lastCheck).toLocaleString()}.` : 'Not checked yet.');
   return (
     <div class={`update-row ${st.phase === 'error' ? 'bad' : ''}`} role="status">
       <span class="update-msg">{text}</span>
       <span class="update-buttons">
         {st.phase === 'ready' ? (
           <>
-            <button type="button" class="pill-button" disabled={busy} onClick={() => void ctl.checkForLaterUpdate()}>Check for later version</button>
+            <button type="button" class="pill-button" disabled={busy} onClick={() => void ctl.checkForLaterUpdate()}>Check for newer version</button>
             <button type="button" class="pill-button suggested" onClick={() => ctl.restartApp()}>Restart now</button>
           </>
         ) : (
           <>
             {st.phase === 'available' && st.canInstall && <button type="button" class="pill-button suggested" onClick={() => void ctl.installUpdate()}>Install {st.latest}</button>}
             {st.phase === 'available' && !st.canInstall && st.notes && <button type="button" class="pill-button" onClick={() => ctl.openUrl(st.notes!)}>Open the release</button>}
-            <button type="button" class="pill-button" disabled={busy} onClick={() => void (st.phase === 'available' ? ctl.checkForLaterUpdate() : ctl.checkForUpdate())}>{st.phase === 'available' ? 'Check for later version' : 'Check for updates'}</button>
+            <button type="button" class="pill-button" disabled={busy} onClick={() => void (st.phase === 'available' ? ctl.checkForLaterUpdate() : ctl.checkForUpdate())}>{st.phase === 'available' ? 'Check for newer version' : 'Check for updates'}</button>
           </>
         )}
       </span>

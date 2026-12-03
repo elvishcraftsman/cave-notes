@@ -58840,7 +58840,7 @@ var UpdateManager = class {
       this.offer = found;
       this.set({ checkingLater: false, ...this.st.phase === "available" ? { phase: "available" } : {}, latest: found.version, notes: found.notes ?? null, message: `Version ${found.version} is available, later than ${baseline}.` });
     } catch (e) {
-      this.set({ checkingLater: false, message: e instanceof UpdateError ? e.message : `The look for a later version failed: ${e.message}` });
+      this.set({ checkingLater: false, message: e instanceof UpdateError ? e.message : `The look for a newer version failed: ${e.message}` });
       return this.state();
     } finally {
       this.busy = false;

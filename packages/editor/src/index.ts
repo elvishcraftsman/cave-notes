@@ -4,7 +4,7 @@ export { extractOutline, findHeading, slugify, type OutlineItem } from './outlin
 export { linkAt, parseWikiInner, type FollowableLink } from './links';
 export { markdownSupport } from './markdown';
 export { noteTheme } from './theme';
-export { toggleWrap, insertLink, insertViewBlock } from './commands';
+export { toggleWrap, insertLink, insertViewBlock, insertMermaidBlock } from './commands';
 export { viewBlockHost, fenceInner, type ViewBlockApi, type ViewBlockHandle, type ViewBlockHost } from './blocks';
 export { blockWidgets, frontmatterPairs, parseTable, splitRow } from './blocks';
 export { dropIndex, moveColIn, moveRowIn, sortTable, sortedRowOrder, tableExportHost, type TableExportFormat, type TableExportHandler } from './tables';

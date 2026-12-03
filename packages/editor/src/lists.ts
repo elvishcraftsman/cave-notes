@@ -53,6 +53,100 @@ export function itemOnLine(state: EditorState, tree: Tree, lineNumber: number): 
   return node;
 }
 
+// ---------------------------------------------------------------- blocks inside list items
+
+/**
+ * The column a block (a fenced code block, a diagram, a view) has to start at to belong to the list item the line
+ * `lineNumber` is in: the column of the item's text. Null when the line is not in a list (or is in a blockquote, left alone).
+ *
+ * A blank line belongs to the item above it when it is indented (to the deepest item its indent reaches), or when the list goes
+ * on below it; a blank line after the end of a list is not in it.
+ */
+export function listBlockIndent(state: EditorState, lineNumber: number): number | null {
+  const tree = parsed(state);
+  const doc = state.doc;
+  const line = doc.line(lineNumber);
+  const ok = (item: SyntaxNode | null): item is SyntaxNode => !!item && quotePrefix(doc.lineAt(item.from).text) === 0 && !!item.getChild('ListMark');
+  if (line.text.trim() !== '') {
+    const item = itemOnLine(state, tree, lineNumber);
+    return ok(item) ? infoOf(state, item).contentCol : null;
+  }
+  let above: SyntaxNode | null = null;
+  for (let n = lineNumber - 1; n >= 1 && !above; n--) {
+    if (doc.line(n).text.trim() === '') continue;
+    above = itemOnLine(state, tree, n);
+    if (!above) return null;
+  }
+  if (!ok(above)) return null;
+  const ws = line.text.replace(/\t/g, '    ').length;
+  if (ws > 0) {
+    // the deepest of the items above whose text the indent reaches
+    for (let it: SyntaxNode | null = above; it; it = it.parent) {
+      if (it.name !== 'ListItem' || !ok(it)) continue;
+      const col = infoOf(state, it).contentCol;
+      if (col <= ws) return col;
+    }
+    return null;
+  }
+  for (let n = lineNumber + 1; n <= doc.lines; n++) {
+    const text = doc.line(n).text;
+    if (text.trim() === '') continue;
+    return itemOnLine(state, tree, n) ? infoOf(state, above).contentCol : null;
+  }
+  return null;
+}
+
+/**
+ * Put a block (`text`: its lines, unindented, without a final line break) where the cursor is, as a block of its own. In a list
+ * item it is indented to the item's text, so the list goes on around it: on an empty item it becomes the item's first block, on
+ * a blank line it takes that line, after a line of text it goes on the next line (no blank line between, so a tight list stays
+ * tight). Elsewhere it takes a blank line, or goes after the line with a blank line between. `cursor` is where the cursor goes,
+ * as an offset in `text` (default: the start of the line after the block).
+ */
+export function insertBlock(view: EditorView, text: string, cursor?: number): boolean {
+  const { state } = view;
+  const line = state.doc.lineAt(state.selection.main.head);
+  const col = listBlockIndent(state, line.number);
+  const lines = text.split('\n');
+  const indented = (pad: string): { insert: string; at: (offset: number) => number } => {
+    const insert = lines.map((l, i) => (i === 0 || l === '' ? l : pad + l)).join('\n');
+    // an offset in `text` to one in `insert`: every line before it got the pad
+    const at = (offset: number): number => {
+      let before = 0;
+      for (let i = 0, p = 0; i < lines.length; i++) {
+        if (offset <= p + lines[i]!.length) return offset + before;
+        p += lines[i]!.length + 1;
+        if (i + 1 < lines.length && lines[i + 1] !== '') before += pad.length;
+      }
+      return offset + before;
+    };
+    return { insert, at };
+  };
+  // the cursor goes, unless told otherwise, to the start of the line after the block (a line break is added when there is none)
+  const last = line.number === state.doc.lines;
+  const go = (from: number, to: number, lead: string, pad: string, tail = last ? '\n' : ''): boolean => {
+    const b = indented(pad);
+    const insert = lead + b.insert + tail;
+    const after = from + insert.length + (tail.endsWith('\n') ? 0 : 1);
+    const anchor = cursor === undefined ? after : from + lead.length + b.at(cursor);
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor }, userEvent: 'input', scrollIntoView: true });
+    return true;
+  };
+  if (col === null) {
+    if (line.text.trim() === '') return go(line.from, line.to, '', '', '\n');
+    return go(line.to, line.to, '\n\n', '', '\n');
+  }
+  const pad = ' '.repeat(col);
+  const item = itemOnLine(state, parsed(state), line.number);
+  // an item with nothing written yet ("2. "): the block is its first one, on the marker's line
+  if (item && state.doc.lineAt(item.from).number === line.number && line.text.slice(col).trim() === '' && line.text.length <= col + 1) {
+    const start = line.from + Math.min(col, line.length);
+    return go(start, line.to, ' '.repeat(Math.max(0, col - line.length)), pad);
+  }
+  if (line.text.trim() === '') return go(line.from, line.to, pad, pad);
+  return go(line.to, line.to, '\n' + pad, pad);
+}
+
 /** The list items touched by the selection. */
 function selectedItems(state: EditorState): SyntaxNode[] {
   const tree = parsed(state);
