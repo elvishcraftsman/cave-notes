@@ -7,6 +7,17 @@ import { EditorView } from '@codemirror/view';
  *   --card-bg --dim-fg --border --editor-font --mono-font
  * and, optionally, --editor-ui-size (size base for sans-serif parts that sit in the text, e.g. link buttons; defaults to --editor-font-size) --editor-font-size --editor-weight --editor-line-height
  */
+/**
+ * `--cm-text-em` registered as a length: set to `1em` on the editor's content it becomes the text font's size in pixels there,
+ * and keeps that value in the lines below that have a smaller font (code), so a code block in a list starts where the item's
+ * text does. Without the registration (an old browser) it is just `1em` of the line's own font, a little short.
+ */
+try {
+  if (typeof CSS !== 'undefined' && 'registerProperty' in CSS) CSS.registerProperty({ name: '--cm-text-em', syntax: '<length>', inherits: true, initialValue: '16px' });
+} catch {
+  /* registered already */
+}
+
 export const noteTheme = EditorView.theme({
   '&': {
     height: '100%',
@@ -17,7 +28,8 @@ export const noteTheme = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'var(--editor-font)', fontWeight: 'var(--editor-weight, 400)', lineHeight: 'var(--editor-line-height, 1.7)', letterSpacing: 'var(--editor-letter-spacing, normal)', wordSpacing: 'var(--editor-word-spacing, normal)', overflow: 'auto' },
   // minWidth 0: a long line of code must not keep the text column from getting narrower than the line (the column is a flex item, whose smallest size is otherwise its widest unbreakable line, so the page scrolled sideways in windows narrower than the column)
-  '.cm-content': { maxWidth: '48rem', margin: '0 auto', padding: '6px 36px 45vh', caretColor: 'var(--view-fg)', minWidth: '0' },
+  // --cm-text-em: the size of the text's font, as a length that keeps its value in lines with another font (code), see below
+  '.cm-content': { maxWidth: '48rem', margin: '0 auto', padding: '6px 36px 45vh', caretColor: 'var(--view-fg)', minWidth: '0', '--cm-text-em': '1em' },
   '.cm-line': { padding: '0' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--view-fg)', borderLeftWidth: '2px' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': {

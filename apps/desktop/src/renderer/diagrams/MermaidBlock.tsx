@@ -76,6 +76,15 @@ export function MermaidBlock({ ctl, source, api }: { ctl: Controller; source: st
           <Icon name="warning" size={14} />
           <div class="mm-error-text">
             <span>{error.message}</span>
+            {error.fix && error.fixLines && (
+              // the lines as Mermaid reads them, and a button that writes them into the page (Undo takes it back)
+              <div class="mm-fix" onClick={(e) => e.stopPropagation()}>
+                <pre>{error.fixLines.join('\n')}</pre>
+                {!api.readOnly && (
+                  <button type="button" class="pill-button small suggested" data-mermaid-fix onClick={() => api.updateSource(error.fix!)}>Use this</button>
+                )}
+              </div>
+            )}
             {error.detail && error.detail !== error.message && (
               // Mermaid's own words, for whoever knows them: open on request, and a click there does not jump to the text
               <details class="mm-error-detail" onClick={(e) => e.stopPropagation()}>

@@ -31494,6 +31494,10 @@ author:                  # nested values become author.name
   }
 
   // ../../packages/editor/src/theme.ts
+  try {
+    if (typeof CSS !== "undefined" && "registerProperty" in CSS) CSS.registerProperty({ name: "--cm-text-em", syntax: "<length>", inherits: true, initialValue: "16px" });
+  } catch {
+  }
   var noteTheme = EditorView.theme({
     "&": {
       height: "100%",
@@ -31504,7 +31508,8 @@ author:                  # nested values become author.name
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: "var(--editor-font)", fontWeight: "var(--editor-weight, 400)", lineHeight: "var(--editor-line-height, 1.7)", letterSpacing: "var(--editor-letter-spacing, normal)", wordSpacing: "var(--editor-word-spacing, normal)", overflow: "auto" },
     // minWidth 0: a long line of code must not keep the text column from getting narrower than the line (the column is a flex item, whose smallest size is otherwise its widest unbreakable line, so the page scrolled sideways in windows narrower than the column)
-    ".cm-content": { maxWidth: "48rem", margin: "0 auto", padding: "6px 36px 45vh", caretColor: "var(--view-fg)", minWidth: "0" },
+    // --cm-text-em: the size of the text's font, as a length that keeps its value in lines with another font (code), see below
+    ".cm-content": { maxWidth: "48rem", margin: "0 auto", padding: "6px 36px 45vh", caretColor: "var(--view-fg)", minWidth: "0", "--cm-text-em": "1em" },
     ".cm-line": { padding: "0" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--view-fg)", borderLeftWidth: "2px" },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
@@ -32724,6 +32729,84 @@ ${next}` },
     if (changes.length) view.dispatch({ changes, userEvent: dir > 0 ? "input.indent" : "delete.dedent", scrollIntoView: true });
     return true;
   };
+  var fenceIntoItem = (view) => {
+    const { state } = view;
+    if (state.selection.ranges.length !== 1) return false;
+    const doc2 = state.doc;
+    const line2 = doc2.lineAt(state.selection.main.head);
+    if (state.selection.main.from < line2.from) return false;
+    const lead = /^\s*/.exec(line2.text)[0].length;
+    if (!/^(`{3,}|~{3,})/.test(line2.text.slice(lead))) return false;
+    let fence3 = null;
+    for (let n3 = parsed(state).resolveInner(line2.from + lead, 1); n3; n3 = n3.parent) if (n3.name === "FencedCode") {
+      fence3 = n3;
+      break;
+    }
+    if (!fence3 || doc2.lineAt(fence3.from).number !== line2.number) return false;
+    for (let n3 = fence3.parent; n3; n3 = n3.parent) if (n3.name === "ListItem") return false;
+    let above = null;
+    for (let n3 = line2.number - 1; n3 >= 1; n3--) {
+      if (doc2.line(n3).text.trim() === "") continue;
+      above = itemOnLine(state, parsed(state), n3);
+      break;
+    }
+    if (!above || quotePrefix(doc2.lineAt(above.from).text) !== 0 || !above.getChild("ListMark")) return false;
+    const col = infoOf(state, above).contentCol;
+    const last2 = doc2.lineAt(Math.max(fence3.from, fence3.to - 1)).number;
+    const indentOf = (t5) => /^\s*/.exec(t5.replace(/\t/g, "    "))[0].length;
+    let least = Infinity;
+    for (let n3 = line2.number; n3 <= last2; n3++) if (doc2.line(n3).text.trim() !== "") least = Math.min(least, indentOf(doc2.line(n3).text));
+    const delta = col - least;
+    const changes = [];
+    for (let n3 = line2.number; n3 <= last2; n3++) {
+      const ln = doc2.line(n3);
+      if (ln.text.trim() === "") continue;
+      const own5 = /^\s*/.exec(ln.text)[0];
+      const isFence = n3 === line2.number || n3 === last2 && /^(`{3,}|~{3,})\s*$/.test(ln.text.trim());
+      const want = isFence ? col : Math.max(col, indentOf(ln.text) + delta);
+      if (want !== own5.length || own5.includes("	")) changes.push({ from: ln.from, to: ln.from + own5.length, insert: " ".repeat(want) });
+    }
+    changes.push(...followingListInto(state, last2, above, col));
+    if (changes.length) view.dispatch({ changes, userEvent: "input.indent", scrollIntoView: true, annotations: listOp.of(true) });
+    return true;
+  };
+  function markerStyle(text8) {
+    if (/^[-*+]$/.test(text8)) return text8;
+    const mk = parseMarker(text8);
+    return mk ? `${mk.kind}${mk.upper ? "U" : ""}${mk.delim}` : text8;
+  }
+  function followingListInto(state, lastLine, item, col) {
+    const doc2 = state.doc;
+    let n3 = lastLine + 1;
+    while (n3 <= doc2.lines && doc2.line(n3).text.trim() === "") n3++;
+    if (n3 > doc2.lines) return [];
+    const ln = doc2.line(n3);
+    const lead = /^ */.exec(ln.text)[0].length;
+    if (lead >= col) return [];
+    const own5 = item.getChild("ListMark");
+    let list4 = null;
+    for (let x4 = parsed(state).resolveInner(ln.from + lead, 1); x4; x4 = x4.parent) {
+      if ((x4.name === "OrderedList" || x4.name === "BulletList") && doc2.lineAt(x4.from).number === n3) list4 = x4;
+    }
+    const mark4 = list4?.firstChild?.getChild("ListMark");
+    if (!list4 || !mark4 || !own5) return [];
+    if (markerStyle(doc2.sliceString(mark4.from, mark4.to)) === markerStyle(doc2.sliceString(own5.from, own5.to))) return [];
+    const style = markerStyle(doc2.sliceString(mark4.from, mark4.to));
+    let end = list4.from;
+    for (let it = list4.firstChild; it; it = it.nextSibling) {
+      if (it.name !== "ListItem") continue;
+      const m4 = it.getChild("ListMark");
+      if (!m4 || markerStyle(doc2.sliceString(m4.from, m4.to)) !== style) break;
+      end = it.to;
+    }
+    const shift2 = " ".repeat(col - lead);
+    const out = [];
+    for (let k3 = n3; k3 <= doc2.lineAt(Math.max(list4.from, end - 1)).number; k3++) {
+      const l5 = doc2.line(k3);
+      if (l5.text.trim() !== "") out.push({ from: l5.from, insert: shift2 });
+    }
+    return out;
+  }
   function listSupport() {
     return [
       renumbering,
@@ -32733,6 +32816,8 @@ ${next}` },
           { key: "Enter", run: continueLetteredItem },
           // in the text of a code block or diagram inside an item, Tab indents its lines; elsewhere it moves the item
           { key: "Tab", run: codeBlockTab(1), shift: codeBlockTab(-1) },
+          // on the opening fence of a block just under an item but not in it, Tab moves the block into the item
+          { key: "Tab", run: fenceIntoItem },
           { key: "Tab", run: indentListItems, shift: outdentListItems },
           { key: "ArrowUp", run: verticalFromItemStart(-1, false), shift: verticalFromItemStart(-1, true) },
           { key: "ArrowDown", run: verticalFromItemStart(1, false), shift: verticalFromItemStart(1, true) },
@@ -46725,8 +46810,59 @@ ${parts.join(",\n")}
     }
     return out.join("\n");
   }
+  var FENCE3 = /^(\s*)(`{3,}|~{3,})/;
+  function alignBlocks(lines) {
+    const indent2 = (l5) => /^\s*/.exec(l5)[0].length;
+    const filled = lines.filter((l5) => l5.trim() !== "");
+    const common = filled.length ? Math.min(...filled.map(indent2)) : 0;
+    const out = lines.map((l5) => l5.trim() === "" ? "" : l5.slice(common));
+    for (let i5 = 0; i5 < out.length; i5++) {
+      const open3 = FENCE3.exec(out[i5]);
+      if (!open3) continue;
+      const mark4 = open3[2];
+      let close2 = out.length;
+      for (let j4 = i5 + 1; j4 < out.length; j4++) {
+        const m4 = FENCE3.exec(out[j4]);
+        if (m4 && m4[2][0] === mark4[0] && m4[2].length >= mark4.length && out[j4].trim() === m4[2]) {
+          close2 = j4;
+          break;
+        }
+      }
+      const body = out.slice(i5, Math.min(close2 + 1, out.length)).filter((l5) => l5.trim() !== "");
+      const least = Math.min(...body.map(indent2));
+      for (const k3 of [i5, close2]) if (k3 < out.length && indent2(out[k3]) > least) out[k3] = " ".repeat(least) + out[k3].trimStart();
+      i5 = close2;
+    }
+    return out;
+  }
+  function blockPasteText(state, text8) {
+    if (state.selection.ranges.length !== 1) return text8;
+    const lines = text8.replace(/\r\n?/g, "\n").split("\n");
+    const firstFilled = lines.findIndex((l5) => l5.trim() !== "");
+    if (firstFilled < 0 || !FENCE3.test(lines[firstFilled])) return text8;
+    const sel = state.selection.main;
+    if (inCode5(state, sel.from)) return text8;
+    const line2 = state.doc.lineAt(sel.from);
+    const col = listBlockIndent(state, line2.number);
+    if (col === null) return text8;
+    const pad = " ".repeat(col);
+    const aligned = alignBlocks(lines.slice(firstFilled));
+    while (aligned.length > 1 && aligned[aligned.length - 1] === "") aligned.pop();
+    const ending = /\n\s*$/.test(text8) ? "\n" : "";
+    const body = aligned.map((l5, i5) => i5 === 0 || l5 === "" ? l5 : pad + l5).join("\n");
+    const before = state.doc.sliceString(line2.from, sel.from);
+    const after = state.doc.sliceString(sel.to, line2.to);
+    const item = ITEM_LINE.exec(line2.text);
+    const onEmptyItem = !!item && before.length >= item[0].length && before.slice(item[0].length).trim() === "" && line2.text.slice(item[0].length).trim() === "";
+    const lead = before.trim() === "" ? " ".repeat(Math.max(0, col - before.length)) : onEmptyItem ? "" : "\n" + pad;
+    const tail = after.trim() !== "" && !ending ? "\n" + pad : ending;
+    return lead + body + tail;
+  }
   function listPaste() {
-    return EditorView.clipboardInputFilter.of((text8, state) => listPasteText(state, text8));
+    return EditorView.clipboardInputFilter.of((text8, state) => {
+      const block2 = blockPasteText(state, text8);
+      return block2 !== text8 ? block2 : listPasteText(state, text8);
+    });
   }
 
   // ../../packages/editor/src/links.ts
@@ -47096,6 +47232,16 @@ ${parts.join(",\n")}
         if (idle) hide2(ln.from, ln.to);
       }
     }
+    function inCodeOf(item, pos) {
+      for (let n3 = tree.resolveInner(pos, 1); n3; n3 = n3.parent) {
+        if (n3.name === "FencedCode") {
+          for (let p5 = n3.parent; p5; p5 = p5.parent) if (p5.name === "ListItem") return p5.from === item.from;
+          return false;
+        }
+        if (n3.name === "ListItem") return false;
+      }
+      return false;
+    }
     function decorateListItem(node2) {
       const markNode = node2.getChild("ListMark");
       if (!markNode) return;
@@ -47109,12 +47255,24 @@ ${parts.join(",\n")}
       const first = doc2.lineAt(markNode.from);
       const nested = node2.getChild("BulletList") ?? node2.getChild("OrderedList");
       const lastNumber = Math.max(first.number, nested ? doc2.lineAt(nested.from).number - 1 : doc2.lineAt(Math.max(node2.from, node2.to - 1)).number);
+      const textStart = (() => {
+        let e4 = markNode.to;
+        while (e4 < first.to && doc2.sliceString(e4, e4 + 1) === " ") e4++;
+        const markCol = markNode.from - first.from;
+        return e4 === markNode.to ? markCol + (markNode.to - markNode.from) + 1 : Math.min(e4 - first.from, markCol + (markNode.to - markNode.from) + 4);
+      })();
       for (let n3 = first.number; n3 <= lastNumber; n3++) {
         const ln = doc2.line(n3);
         const isFirst = n3 === first.number;
+        const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;
+        if (!isFirst && inCodeOf(node2, ln.from + lead)) {
+          add2(Decoration.line({ class: "cm-li cm-li-code", attributes: { style: `border-left:calc(${Math.round((base3 + w5) * 100) / 100} * var(--cm-text-em, 1em)) solid transparent;background-clip:padding-box` } }), ln.from);
+          const listPart = Math.min(lead, textStart);
+          if (listPart > 0) add2(mark2("cm-list-indent"), ln.from, ln.from + listPart);
+          continue;
+        }
         const style = `padding-left:${em(base3 + w5)};${isFirst ? `text-indent:-${em(w5)}` : ""}`;
         add2(Decoration.line({ class: isFirst ? "cm-li cm-li-first" : "cm-li", attributes: { style } }), ln.from);
-        const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;
         if (lead > 0) add2(mark2("cm-list-indent"), ln.from, ln.from + lead);
       }
       const spacesAfter = (pos) => {
@@ -58872,7 +59030,7 @@ ${parts.join(",\n")}
   }
   var isCropped = (c4) => c4.l > 0 || c4.t > 0 || c4.r > 0 || c4.b > 0;
   var IMAGE = /!\[((?:[^\]\\]|\\.)*)\]\((<[^>\n]*>|[^)\s]*)(?:\s+"[^"\n]*")?\)(\{[^}\n]*\})?/g;
-  var FENCE3 = /^ {0,3}(```+|~~~+)/;
+  var FENCE4 = /^ {0,3}(```+|~~~+)/;
   function imagesInLines(markdown2, fromLine, toLine) {
     const text8 = markdown2.replace(/\r\n?/g, "\n");
     const lines = text8.split("\n");
@@ -58882,7 +59040,7 @@ ${parts.join(",\n")}
     lines.forEach((line2, i5) => {
       const start = at;
       at += line2.length + 1;
-      const f5 = FENCE3.exec(line2);
+      const f5 = FENCE4.exec(line2);
       if (f5) {
         if (fence3 === null) fence3 = f5[1];
         else if (f5[1][0] === fence3[0] && f5[1].length >= fence3.length) fence3 = null;
@@ -79615,28 +79773,47 @@ ${PRESENTER_JS.replace("__W__", String(w5)).replace("__H__", String(h5)).replace
     return d5[a4.length][b4.length];
   }
   var LINK = /\s*(<?(?:-{2,}|={2,}|-\.+-)[->ox]?(?:\|[^|]*\|)?)\s*/;
-  function bracketedLine(line2, source) {
-    const indent2 = /^\s*/.exec(line2)[0];
-    const parts = line2.trim().split(LINK);
+  var KEYWORD_LINE = /^\s*(?:flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction|%%)\b/i;
+  function bracketedDiagram(source) {
+    const lines = source.split("\n");
     const used = new Set(source.match(/\b[A-Za-z]\w*\b/g) ?? []);
+    const known = /* @__PURE__ */ new Map();
+    for (const m4 of source.matchAll(/\b([A-Za-z]\w*)\s*[[({]+"?([^\])}"]+)"?[\])}]+/g)) if (!known.has(m4[2].trim())) known.set(m4[2].trim(), m4[1]);
     let next = 0;
     const id2 = () => {
       for (; ; ) {
         const n3 = next++;
         const name2 = n3 < 26 ? String.fromCharCode(65 + n3) : `N${n3 - 25}`;
-        if (!used.has(name2)) return name2;
+        if (!used.has(name2)) {
+          used.add(name2);
+          return name2;
+        }
       }
     };
-    let changed = false;
-    const out = parts.map((p5, i5) => {
-      if (i5 % 2 === 1) return ` ${p5.trim()} `;
-      const box = p5.trim();
-      if (/^[\w-]*$/.test(box) || /[[\](){}>"]/.test(box)) return box;
-      if (/\s/.test(box) && !box.split(/\s+/).some((w5) => w5.length > 2)) return box;
-      changed = true;
-      return `${id2()}[${/[|#;&]/.test(box) ? `"${box}"` : box}]`;
+    const header = lines.findIndex((l5) => l5.trim() && !/^\s*%%/.test(l5));
+    const changed = [];
+    const out = lines.map((line2, k3) => {
+      if (k3 <= header || !line2.trim() || KEYWORD_LINE.test(line2)) return line2;
+      const indent2 = /^\s*/.exec(line2)[0];
+      const parts = line2.trim().split(LINK);
+      let did = false;
+      const rewritten = parts.map((p5, i5) => {
+        if (i5 % 2 === 1) return ` ${p5.trim()} `;
+        const box = p5.trim();
+        if (/^[\w-]*$/.test(box) || /[[\](){}>"]/.test(box)) return box;
+        if (/\s/.test(box) && !box.split(/\s+/).some((w5) => w5.length > 2)) return box;
+        did = true;
+        const have = known.get(box);
+        if (have) return have;
+        const name2 = id2();
+        known.set(box, name2);
+        return `${name2}[${/[|#;&]/.test(box) ? `"${box}"` : box}]`;
+      });
+      if (!did) return line2;
+      changed.push(k3 + 1);
+      return indent2 + rewritten.join("");
     });
-    return changed ? indent2 + out.join("") : null;
+    return changed.length ? { text: out.join("\n"), lines: changed } : null;
   }
   function explainMermaidError(source, e4) {
     const raw2 = e4 instanceof Error ? e4.message : String(e4);
@@ -79666,12 +79843,15 @@ ${PRESENTER_JS.replace("__W__", String(w5)).replace("__H__", String(h5)).replace
         return { message: `The diagram stops in the middle of line ${n3} (${quote(n3)}): something is missing at its end.`, line: n3, detail };
       }
       if (isFlow && token === "NODE_STRING" && expected.some((x4) => /LINK/.test(x4))) {
-        const fixed = bracketedLine(lines[n3 - 1] ?? "", source);
-        if (fixed) {
+        const fixed = bracketedDiagram(source);
+        if (fixed && fixed.lines.includes(n3)) {
+          const many = fixed.lines.length > 1;
           return {
-            message: `Line ${n3}: a box\u2019s words can\u2019t stand on their own when they have spaces or marks in them. Give the box a short id and put its words in brackets: ${fixed.trim()}`,
+            message: `Line ${n3}: a box\u2019s words can\u2019t stand on their own when they have spaces or marks in them. Give each box a short id, put its words in brackets the first time, and use just the id after that${many ? ` (${fixed.lines.length} lines need it)` : ""}:`,
             line: n3,
-            detail
+            detail,
+            fix: fixed.text,
+            fixLines: fixed.lines.map((l5) => (fixed.text.split("\n")[l5 - 1] ?? "").trim())
           };
         }
         return { message: `Line ${n3} (${quote(n3)}): \u201C${hash2.text}\u201D is out of place. After a box Mermaid expects an arrow (such as -->) or the end of the line.`, line: n3, detail };
@@ -95607,7 +95787,7 @@ Last, a second note.[^2]
     ] });
   }
   function AboutBody({ ctl }) {
-    const version = true ? "0.27.0" : "";
+    const version = true ? "0.27.1" : "";
     return /* @__PURE__ */ u4("div", { class: "about", children: [
       /* @__PURE__ */ u4("img", { class: "about-icon", src: "../icons/128.png", alt: "", width: "72", height: "72" }),
       /* @__PURE__ */ u4("p", { class: "about-name", children: "About Cave Notes" }),
@@ -97052,6 +97232,11 @@ Last, a second note.[^2]
             /* @__PURE__ */ u4(Icon, { name: "warning", size: 14 }),
             /* @__PURE__ */ u4("div", { class: "mm-error-text", children: [
               /* @__PURE__ */ u4("span", { children: error.message }),
+              error.fix && error.fixLines && // the lines as Mermaid reads them, and a button that writes them into the page (Undo takes it back)
+              /* @__PURE__ */ u4("div", { class: "mm-fix", onClick: (e4) => e4.stopPropagation(), children: [
+                /* @__PURE__ */ u4("pre", { children: error.fixLines.join("\n") }),
+                !api.readOnly && /* @__PURE__ */ u4("button", { type: "button", class: "pill-button small suggested", "data-mermaid-fix": true, onClick: () => api.updateSource(error.fix), children: "Use this" })
+              ] }),
               error.detail && error.detail !== error.message && // Mermaid's own words, for whoever knows them: open on request, and a click there does not jump to the text
               /* @__PURE__ */ u4("details", { class: "mm-error-detail", onClick: (e4) => e4.stopPropagation(), children: [
                 /* @__PURE__ */ u4("summary", { children: "Mermaid\u2019s message" }),

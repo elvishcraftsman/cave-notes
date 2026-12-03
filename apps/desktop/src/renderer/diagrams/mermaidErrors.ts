@@ -10,6 +10,10 @@ export interface DiagramError {
   line?: number;
   /** Mermaid's own message, for whoever wants it */
   detail: string;
+  /** The whole diagram written the way Mermaid reads it, when the mistake is one that can be put right for the writer */
+  fix?: string;
+  /** The lines of `fix` that changed, to show */
+  fixLines?: string[];
 }
 
 /** The kinds of diagram Mermaid knows, as their first line starts. */
@@ -52,36 +56,60 @@ function distance(a: string, b: string): number {
 /** A link between two boxes in a flowchart line: `-->`, `---`, `-.->`, `==>`, `<-->`, `--o`, with a `|label|` or not. */
 const LINK = /\s*(<?(?:-{2,}|={2,}|-\.+-)[->ox]?(?:\|[^|]*\|)?)\s*/;
 
+/** Lines of a flowchart that are not boxes and links, left as they are. */
+const KEYWORD_LINE = /^\s*(?:flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction|%%)\b/i;
+
 /**
- * A flowchart line whose boxes are written as plain words with spaces (`Definitely Scripture --- Maybe??`), written the way
- * Mermaid reads: an id for each, the words in brackets (`A[Definitely Scripture] --- B[Maybe??]`). Null when it is not that.
+ * A flowchart whose boxes are written as plain words with spaces (`Definitely Scripture --- Maybe??`), written the way Mermaid
+ * reads it: each box gets a short id, its words go in brackets the first time it appears (`A[Definitely Scripture]`), and the
+ * same words later are the same box, so they are just its id (`A`). Boxes already written with an id and brackets keep theirs.
+ * Null when there is nothing to change.
  */
-export function bracketedLine(line: string, source: string): string | null {
-  const indent = /^\s*/.exec(line)![0];
-  // box, link, box, link, box, …
-  const parts = line.trim().split(LINK);
+export function bracketedDiagram(source: string): { text: string; lines: number[] } | null {
+  const lines = source.split('\n');
   const used = new Set(source.match(/\b[A-Za-z]\w*\b/g) ?? []);
+  // words that already have a box: `B[Definitely not Scripture]`, `C("Maybe")`
+  const known = new Map<string, string>();
+  for (const m of source.matchAll(/\b([A-Za-z]\w*)\s*[[({]+"?([^\])}"]+)"?[\])}]+/g)) if (!known.has(m[2]!.trim())) known.set(m[2]!.trim(), m[1]!);
   let next = 0;
   const id = (): string => {
     for (;;) {
       const n = next++;
       const name = n < 26 ? String.fromCharCode(65 + n) : `N${n - 25}`;
-      if (!used.has(name)) return name;
+      if (!used.has(name)) {
+        used.add(name);
+        return name;
+      }
     }
   };
-  let changed = false;
-  const out = parts.map((p, i) => {
-    if (i % 2 === 1) return ` ${p.trim()} `;
-    const box = p.trim();
-    // an id as it is (`A`, `step_2`), and a box already written with its shape
-    if (/^[\w-]*$/.test(box) || /[[\](){}>"]/.test(box)) return box;
-    // words with a space only when they read as words, not as ids written by mistake side by side (`B C`)
-    if (/\s/.test(box) && !box.split(/\s+/).some((w) => w.length > 2)) return box;
-    changed = true;
-    // brackets, quotes and the like inside the words need the words in quotes
-    return `${id()}[${/[|#;&]/.test(box) ? `"${box}"` : box}]`;
+  const header = lines.findIndex((l) => l.trim() && !/^\s*%%/.test(l));
+  const changed: number[] = [];
+  const out = lines.map((line, k) => {
+    if (k <= header || !line.trim() || KEYWORD_LINE.test(line)) return line;
+    const indent = /^\s*/.exec(line)![0];
+    // box, link, box, link, box, …
+    const parts = line.trim().split(LINK);
+    let did = false;
+    const rewritten = parts.map((p, i) => {
+      if (i % 2 === 1) return ` ${p.trim()} `;
+      const box = p.trim();
+      // an id as it is (`A`, `step_2`), and a box already written with its shape
+      if (/^[\w-]*$/.test(box) || /[[\](){}>"]/.test(box)) return box;
+      // words with a space only when they read as words, not as ids written by mistake side by side (`B C`)
+      if (/\s/.test(box) && !box.split(/\s+/).some((w) => w.length > 2)) return box;
+      did = true;
+      const have = known.get(box);
+      if (have) return have;
+      const name = id();
+      known.set(box, name);
+      // brackets, quotes and the like inside the words need the words in quotes
+      return `${name}[${/[|#;&]/.test(box) ? `"${box}"` : box}]`;
+    });
+    if (!did) return line;
+    changed.push(k + 1);
+    return indent + rewritten.join('');
   });
-  return changed ? indent + out.join('') : null;
+  return changed.length ? { text: out.join('\n'), lines: changed } : null;
 }
 
 /** What went wrong with a diagram, from what Mermaid threw while reading `source`. */
@@ -119,12 +147,15 @@ export function explainMermaidError(source: string, e: unknown): DiagramError {
     }
 
     if (isFlow && token === 'NODE_STRING' && expected.some((x) => /LINK/.test(x))) {
-      const fixed = bracketedLine(lines[n - 1] ?? '', source);
-      if (fixed) {
+      const fixed = bracketedDiagram(source);
+      if (fixed && fixed.lines.includes(n)) {
+        const many = fixed.lines.length > 1;
         return {
-          message: `Line ${n}: a box’s words can’t stand on their own when they have spaces or marks in them. Give the box a short id and put its words in brackets: ${fixed.trim()}`,
+          message: `Line ${n}: a box’s words can’t stand on their own when they have spaces or marks in them. Give each box a short id, put its words in brackets the first time, and use just the id after that${many ? ` (${fixed.lines.length} lines need it)` : ''}:`,
           line: n,
           detail,
+          fix: fixed.text,
+          fixLines: fixed.lines.map((l) => (fixed.text.split('\n')[l - 1] ?? '').trim()),
         };
       }
       return { message: `Line ${n} (${quote(n)}): “${hash.text}” is out of place. After a box Mermaid expects an arrow (such as -->) or the end of the line.`, line: n, detail };

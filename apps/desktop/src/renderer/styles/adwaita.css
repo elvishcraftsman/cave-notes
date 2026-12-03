@@ -468,6 +468,8 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 .mm-tool:hover { background: var(--card-bg); }
 .mm-error { display: flex; align-items: flex-start; gap: 8px; padding: 6px 40px 6px 6px; color: var(--warning-color); white-space: pre-wrap; font-size: 13px; cursor: text; }
 .mm-error-text { flex: 1; min-width: 0; }
+.mm-fix { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; color: var(--fg); cursor: default; }
+.mm-fix pre { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--card-bg); font-size: 12.5px; white-space: pre-wrap; }
 .mm-error-detail { margin-top: 4px; color: var(--dim-fg); font-size: 12px; cursor: default; }
 .mm-error-detail summary { cursor: pointer; width: fit-content; }
 .mm-error-detail pre { margin: 4px 0 0; white-space: pre-wrap; font-size: 11.5px; }

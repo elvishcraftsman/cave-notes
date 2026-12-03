@@ -36,6 +36,8 @@ The editor does this for you:
 
 - **Inserting** a code block, diagram or view (the formatting menu, the slash menu, **Ctrl+Alt+V**) with the cursor in a list item puts it in the item, indented to its text. On an empty item (`3. `) it becomes that item's first block, right after the number.
 - **Typing** three backticks on an indented line in a list item, or right after an item's number, adds the closing line too, even when the next line is the next item.
+- **Pasting** a code block or diagram into a list item (on a blank line in it, after its text, or on an empty item) indents it to the item's text, with its fences lined up with its lines, however it was indented where it was copied from.
+- A block that sits **just under an item but is not in it** (its fence not indented as far as the item's text) moves into the item, all of it, with **Tab** on its opening fence. A list right after it with another kind of marker (`a.` after `8.`) was under the item too, and goes in with it; the next item of the item's own list (`9.`) stays where it is.
 - The **code block** button on an item's text puts the fence around the text, inside the item.
 - **Tab** and **Shift+Tab** in the text of a block indent and outdent its lines, not the item (Shift+Tab stops at the block's own indent, so a line never leaves the item). On the opening line of the block, or on the item's text, they move the whole item as usual.
 - A drawn diagram or view lines up with the item's text, and changing a view's settings keeps every line of it indented in the item.

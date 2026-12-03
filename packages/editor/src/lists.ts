@@ -976,6 +976,101 @@ const codeBlockTab =
     return true;
   };
 
+/**
+ * Tab with the cursor on the opening fence of a code block or diagram that comes right after a list item but is not in it (its
+ * fence is not indented as far as the item's text, as happens when one is pasted): the whole block moves into the item, every
+ * line indented to the item's text and keeping its place relative to the others. False anywhere else.
+ */
+export const fenceIntoItem: Command = (view) => {
+  const { state } = view;
+  if (state.selection.ranges.length !== 1) return false;
+  const doc = state.doc;
+  const line = doc.lineAt(state.selection.main.head);
+  if (state.selection.main.from < line.from) return false;
+  const lead = /^\s*/.exec(line.text)![0].length;
+  if (!/^(`{3,}|~{3,})/.test(line.text.slice(lead))) return false;
+  let fence: SyntaxNode | null = null;
+  for (let n: SyntaxNode | null = parsed(state).resolveInner(line.from + lead, 1); n; n = n.parent) if (n.name === 'FencedCode') { fence = n; break; }
+  if (!fence || doc.lineAt(fence.from).number !== line.number) return false;
+  // already in a list item: Tab moves the item as usual
+  for (let n = fence.parent; n; n = n.parent) if (n.name === 'ListItem') return false;
+  // the item right above it, with nothing but blank lines between
+  let above: SyntaxNode | null = null;
+  for (let n = line.number - 1; n >= 1; n--) {
+    if (doc.line(n).text.trim() === '') continue;
+    above = itemOnLine(state, parsed(state), n);
+    break;
+  }
+  if (!above || quotePrefix(doc.lineAt(above.from).text) !== 0 || !above.getChild('ListMark')) return false;
+  const col = infoOf(state, above).contentCol;
+  const last = doc.lineAt(Math.max(fence.from, fence.to - 1)).number;
+  const indentOf = (t: string): number => /^\s*/.exec(t.replace(/\t/g, '    '))![0].length;
+  let least = Infinity;
+  for (let n = line.number; n <= last; n++) if (doc.line(n).text.trim() !== '') least = Math.min(least, indentOf(doc.line(n).text));
+  const delta = col - least;
+  const changes: ChangeSpec[] = [];
+  for (let n = line.number; n <= last; n++) {
+    const ln = doc.line(n);
+    if (ln.text.trim() === '') continue;
+    const own = /^\s*/.exec(ln.text)![0];
+    const isFence = n === line.number || (n === last && /^(`{3,}|~{3,})\s*$/.test(ln.text.trim()));
+    // the fences line up with the item's text; the lines between keep their place relative to each other
+    const want = isFence ? col : Math.max(col, indentOf(ln.text) + delta);
+    if (want !== own.length || own.includes('\t')) changes.push({ from: ln.from, to: ln.from + own.length, insert: ' '.repeat(want) });
+  }
+  changes.push(...followingListInto(state, last, above, col));
+  if (changes.length) view.dispatch({ changes, userEvent: 'input.indent', scrollIntoView: true, annotations: listOp.of(true) });
+  return true;
+};
+
+/** What kind of marker an item has: the bullet, or the kind of numbering (`1.`, `a)`, `IV.` are each their own). */
+function markerStyle(text: string): string {
+  if (/^[-*+]$/.test(text)) return text;
+  const mk = parseMarker(text);
+  return mk ? `${mk.kind}${mk.upper ? 'U' : ''}${mk.delim}` : text;
+}
+
+/**
+ * A list right after a block that is moving into the item above it (`item`), with another kind of marker than the item's
+ * (`a.` after `8.`): it was under the item too, and goes in with the block. Left where it is, it would join the item's own list
+ * once the block is in, and be numbered along with it (`a.` becoming `9.`). Nothing for a list of the item's own kind (the
+ * next item, `9.`), or when no list follows.
+ */
+function followingListInto(state: EditorState, lastLine: number, item: SyntaxNode, col: number): ChangeSpec[] {
+  const doc = state.doc;
+  let n = lastLine + 1;
+  while (n <= doc.lines && doc.line(n).text.trim() === '') n++;
+  if (n > doc.lines) return [];
+  const ln = doc.line(n);
+  const lead = /^ */.exec(ln.text)![0].length;
+  if (lead >= col) return [];
+  const own = item.getChild('ListMark');
+  let list: SyntaxNode | null = null;
+  for (let x: SyntaxNode | null = parsed(state).resolveInner(ln.from + lead, 1); x; x = x.parent) {
+    if ((x.name === 'OrderedList' || x.name === 'BulletList') && doc.lineAt(x.from).number === n) list = x;
+  }
+  const mark = list?.firstChild?.getChild('ListMark');
+  if (!list || !mark || !own) return [];
+  if (markerStyle(doc.sliceString(mark.from, mark.to)) === markerStyle(doc.sliceString(own.from, own.to))) return [];
+  // lettered and Roman markers reach the parser as numbers, so `a. b. c. 9. 10.` is one list to it: only the items with the
+  // first one's kind of marker move, up to the first that has another (`9.` is the item's own list going on)
+  const style = markerStyle(doc.sliceString(mark.from, mark.to));
+  let end = list.from;
+  for (let it = list.firstChild; it; it = it.nextSibling) {
+    if (it.name !== 'ListItem') continue;
+    const m = it.getChild('ListMark');
+    if (!m || markerStyle(doc.sliceString(m.from, m.to)) !== style) break;
+    end = it.to;
+  }
+  const shift = ' '.repeat(col - lead);
+  const out: ChangeSpec[] = [];
+  for (let k = n; k <= doc.lineAt(Math.max(list.from, end - 1)).number; k++) {
+    const l = doc.line(k);
+    if (l.text.trim() !== '') out.push({ from: l.from, insert: shift });
+  }
+  return out;
+}
+
 /** The list keys and the renumbering; goes in front of the default keymap. */
 export function listSupport(): Extension {
   return [
@@ -986,6 +1081,8 @@ export function listSupport(): Extension {
         { key: 'Enter', run: continueLetteredItem },
         // in the text of a code block or diagram inside an item, Tab indents its lines; elsewhere it moves the item
         { key: 'Tab', run: codeBlockTab(1), shift: codeBlockTab(-1) },
+        // on the opening fence of a block just under an item but not in it, Tab moves the block into the item
+        { key: 'Tab', run: fenceIntoItem },
         { key: 'Tab', run: indentListItems, shift: outdentListItems },
         { key: 'ArrowUp', run: verticalFromItemStart(-1, false), shift: verticalFromItemStart(-1, true) },
         { key: 'ArrowDown', run: verticalFromItemStart(1, false), shift: verticalFromItemStart(1, true) },

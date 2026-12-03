@@ -381,6 +381,18 @@ export function computeDecorations(
    * the text of the first line (a hanging indent the width of the marker). The raw leading spaces
    * are collapsed to nothing so the indent depends on the depth alone.
    */
+  /** Whether `pos` is in a fenced code block that is part of `item` itself (not of an item nested in it). */
+  function inCodeOf(item: SyntaxNode, pos: number): boolean {
+    for (let n: SyntaxNode | null = tree.resolveInner(pos, 1); n; n = n.parent) {
+      if (n.name === 'FencedCode') {
+        for (let p = n.parent; p; p = p.parent) if (p.name === 'ListItem') return p.from === item.from;
+        return false;
+      }
+      if (n.name === 'ListItem') return false;
+    }
+    return false;
+  }
+
   function decorateListItem(node: SyntaxNode): void {
     const markNode = node.getChild('ListMark');
     if (!markNode) return;
@@ -395,12 +407,28 @@ export function computeDecorations(
     const first = doc.lineAt(markNode.from);
     const nested = node.getChild('BulletList') ?? node.getChild('OrderedList');
     const lastNumber = Math.max(first.number, nested ? doc.lineAt(nested.from).number - 1 : doc.lineAt(Math.max(node.from, node.to - 1)).number);
+    // the column of the item's text: in a code block of the item, the spaces up to it are the list's, the rest the code's own
+    const textStart = (() => {
+      let e = markNode.to;
+      while (e < first.to && doc.sliceString(e, e + 1) === ' ') e++;
+      const markCol = markNode.from - first.from;
+      return e === markNode.to ? markCol + (markNode.to - markNode.from) + 1 : Math.min(e - first.from, markCol + (markNode.to - markNode.from) + 4);
+    })();
     for (let n = first.number; n <= lastNumber; n++) {
       const ln = doc.line(n);
       const isFirst = n === first.number;
+      const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;
+      if (!isFirst && inCodeOf(node, ln.from + lead)) {
+        // a line of a code block (or diagram's text) in the item: its box starts at the item's text (measured in the text's
+        // font, see --cm-text-em), and the code keeps its own indent, so Tab and Shift-Tab in it show
+        // (a transparent border, not a margin: the margins of code lines are codeScroll's, for scrolling long lines sideways)
+        add(Decoration.line({ class: 'cm-li cm-li-code', attributes: { style: `border-left:calc(${Math.round((base + w) * 100) / 100} * var(--cm-text-em, 1em)) solid transparent;background-clip:padding-box` } }), ln.from);
+        const listPart = Math.min(lead, textStart);
+        if (listPart > 0) add(mark('cm-list-indent'), ln.from, ln.from + listPart);
+        continue;
+      }
       const style = `padding-left:${em(base + w)};${isFirst ? `text-indent:-${em(w)}` : ''}`;
       add(Decoration.line({ class: isFirst ? 'cm-li cm-li-first' : 'cm-li', attributes: { style } }), ln.from);
-      const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;
       if (lead > 0) add(mark('cm-list-indent'), ln.from, ln.from + lead);
     }
     // The marker (and the checkbox) get a fixed width, so the text always starts `w` in from the item's own indent.

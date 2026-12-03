@@ -2,6 +2,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { formatMarker, parseMarker } from './listMarkers';
+import { listBlockIndent } from './lists';
 
 /**
  * Pasting into a list takes on the list. Text copied with its Markdown marker (`- item`, `1. item`, `> quote`,
@@ -81,6 +82,72 @@ export function listPasteText(state: EditorState, text: string): string {
   return out.join('\n');
 }
 
+const FENCE = /^(\s*)(`{3,}|~{3,})/;
+
+/**
+ * The lines of a pasted text lined up the way they relate: the indent they all share taken off, and each fenced block's fences
+ * brought back to the indent of its least indented line (copied from somewhere else, a fence is often further in than its text).
+ */
+function alignBlocks(lines: string[]): string[] {
+  const indent = (l: string): number => /^\s*/.exec(l)![0].length;
+  const filled = lines.filter((l) => l.trim() !== '');
+  const common = filled.length ? Math.min(...filled.map(indent)) : 0;
+  const out = lines.map((l) => (l.trim() === '' ? '' : l.slice(common)));
+  for (let i = 0; i < out.length; i++) {
+    const open = FENCE.exec(out[i]!);
+    if (!open) continue;
+    const mark = open[2]!;
+    let close = out.length;
+    for (let j = i + 1; j < out.length; j++) {
+      const m = FENCE.exec(out[j]!);
+      if (m && m[2]![0] === mark[0] && m[2]!.length >= mark.length && out[j]!.trim() === m[2]) {
+        close = j;
+        break;
+      }
+    }
+    const body = out.slice(i, Math.min(close + 1, out.length)).filter((l) => l.trim() !== '');
+    const least = Math.min(...body.map(indent));
+    for (const k of [i, close]) if (k < out.length && indent(out[k]!) > least) out[k] = ' '.repeat(least) + out[k]!.trimStart();
+    i = close;
+  }
+  return out;
+}
+
+/**
+ * A code block or diagram pasted into a list item goes in the item: its lines are indented to the item's text (and lined up with
+ * each other, see alignBlocks), so the list goes on after it. Pasted after the item's text, it starts on a line of its own.
+ * The text itself when it is not a block pasted into a list.
+ */
+export function blockPasteText(state: EditorState, text: string): string {
+  if (state.selection.ranges.length !== 1) return text;
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const firstFilled = lines.findIndex((l) => l.trim() !== '');
+  if (firstFilled < 0 || !FENCE.test(lines[firstFilled]!)) return text;
+  const sel = state.selection.main;
+  if (inCode(state, sel.from)) return text;
+  const line = state.doc.lineAt(sel.from);
+  const col = listBlockIndent(state, line.number);
+  if (col === null) return text;
+  const pad = ' '.repeat(col);
+  const aligned = alignBlocks(lines.slice(firstFilled));
+  // a trailing line break stays one
+  while (aligned.length > 1 && aligned[aligned.length - 1] === '' ) aligned.pop();
+  const ending = /\n\s*$/.test(text) ? '\n' : '';
+  const body = aligned.map((l, i) => (i === 0 || l === '' ? l : pad + l)).join('\n');
+  const before = state.doc.sliceString(line.from, sel.from);
+  const after = state.doc.sliceString(sel.to, line.to);
+  const item = ITEM_LINE.exec(line.text);
+  const onEmptyItem = !!item && before.length >= item[0].length && before.slice(item[0].length).trim() === '' && line.text.slice(item[0].length).trim() === '';
+  // where the first line goes: at the cursor on a blank line (filled up to the item's text) or on an empty item; else on a new line
+  const lead = before.trim() === '' ? ' '.repeat(Math.max(0, col - before.length)) : onEmptyItem ? '' : '\n' + pad;
+  // text after the cursor goes on a line of its own after the block
+  const tail = after.trim() !== '' && !ending ? '\n' + pad : ending;
+  return lead + body + tail;
+}
+
 export function listPaste(): Extension {
-  return EditorView.clipboardInputFilter.of((text, state) => listPasteText(state, text));
+  return EditorView.clipboardInputFilter.of((text, state) => {
+    const block = blockPasteText(state, text);
+    return block !== text ? block : listPasteText(state, text);
+  });
 }

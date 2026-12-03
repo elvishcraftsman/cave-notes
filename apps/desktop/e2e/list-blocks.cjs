@@ -89,14 +89,16 @@ module.exports = async ({ win, app }) => {
     check(read().includes('```\n2. Second'), 'and the list goes on after it');
 
     // 6. a diagram pasted into a top-level item, with a mistake: a plain message, a click goes to the line, Tab indents the line
-    fs.writeFileSync(path.join(ws, 'Pasted diagram.md'), '# Pasted diagram\n\n- Sources\n   ```mermaid\n   flowchart LR\n         Definitely Scripture --- Maybe??\n     ```\n- After\n');
+    fs.writeFileSync(path.join(ws, 'Pasted diagram.md'), '# Pasted diagram\n\n- Sources\n   ```mermaid\n   flowchart LR\n         Definitely Scripture --- Definitely not Scripture\n     Definitely not Scripture --- Maybe Scripture\n     ```\n- After\n');
     await js(`${ctl}.openPage('Pasted diagram.md', { reveal: true, focus: true })`);
     await waitFor(`${ctl}.editor.text().includes('Definitely')`, 'the pasted diagram page');
     await cursorAt('- After');
     await waitFor(`document.querySelector('.cm-mermaid-block .mm-error')`, 'the error shown');
     const msg = await js(`document.querySelector('.mm-error-text > span').textContent`);
     console.log('[e2e] error:', msg);
-    check(msg.includes('A[Definitely Scripture] --- B[Maybe??]') && msg.startsWith('Line 2'), 'the error says how to write the line');
+    const shown = await js(`(document.querySelector('.mm-fix pre') || {}).textContent`);
+    console.log('[e2e] suggested:', JSON.stringify(shown));
+    check(msg.startsWith('Line 2') && shown === 'A[Definitely Scripture] --- B[Definitely not Scripture]\nB --- C[Maybe Scripture]', 'the error shows how to write the diagram, the same words as the same box');
     check(await js(`!!document.querySelector('.mm-error-detail') && !document.querySelector('.mm-error-detail').open`), 'Mermaid’s own message is there, folded');
     await js(`document.querySelector('.mm-error > span, .mm-error-text > span').click()`);
     await sleep(200);
@@ -109,11 +111,45 @@ module.exports = async ({ win, app }) => {
     await tab(false);
     now = await text();
     check(now.includes('\n     Definitely Scripture') && now.includes('\n- Sources'), 'Tab indents only that line');
-    // the fixed line is drawn
-    await js(`(() => { const v = ${ctl}.editor.view; const l = v.state.doc.lineAt(v.state.selection.main.head); v.dispatch({ changes: { from: l.from, to: l.to, insert: '     A[Definitely Scripture] --- B[Maybe??]' } }); })()`);
+    // and it shows: the line's text starts further in than the line above it, and the box starts at the item's text
+    const xs = await js(`(() => { const v = ${ctl}.editor.view; const d = v.state.doc; const c = v.contentDOM.getBoundingClientRect().left; const at = (needle) => { const l = d.line(d.lineAt(d.toString().indexOf(needle)).number); const lead = /^\\s*/.exec(l.text)[0].length; return Math.round(v.coordsAtPos(l.from + lead, 1).left - c); }; const box = [...document.querySelectorAll('.cm-li-code')][0]; const item = [...document.querySelectorAll('.cm-line')].find((l) => l.textContent.includes('Sources')); return { chart: at('flowchart LR'), words: at('Definitely Scripture'), box: Math.round(box.getBoundingClientRect().left + parseFloat(getComputedStyle(box).borderLeftWidth) - c), text: Math.round(item.getBoundingClientRect().left + parseFloat(getComputedStyle(item).paddingLeft) - c) }; })()`);
+    console.log('[e2e] positions:', JSON.stringify(xs));
+    check(xs.words - xs.chart > 10, 'the indented line is drawn further in');
+    check(Math.abs(xs.box - xs.text) <= 2, 'the code box starts where the item’s text does');
+    // Use this: the diagram written as suggested, still in the item, and drawn
     await cursorAt('- After');
+    await waitFor(`document.querySelector('[data-mermaid-fix]')`, 'the Use this button');
+    await js(`document.querySelector('[data-mermaid-fix]').click()`);
     await waitFor(`document.querySelector('.cm-mermaid-block svg')`, 'the fixed diagram drawn');
-    check(true, 'written as suggested, the diagram is drawn');
+    now = await text();
+    console.log('[e2e] after Use this:\n' + now);
+    check(now.includes('- Sources\n   ```mermaid\n   flowchart LR\n     A[Definitely Scripture] --- B[Definitely not Scripture]\n     B --- C[Maybe Scripture]\n     ```\n- After'), 'Use this writes the diagram into the item, and it is drawn');
+    await waitFor(`document.querySelectorAll('.cm-mermaid-block svg .node').length > 0`, 'the boxes drawn');
+    const boxes = await js(`[...document.querySelectorAll('.cm-mermaid-block svg .node')].map((n) => n.id + ':' + n.textContent.trim()).join(' | ')`);
+    console.log('[e2e] boxes:', boxes);
+    check(['Definitely Scripture', 'Definitely not Scripture', 'Maybe Scripture'].every((t) => boxes.split(' | ').filter((b) => b.endsWith(':' + t)).length === 1), 'three boxes, not four');
+
+    // 7. a diagram pasted just under item 8, not indented into it: Tab on its fence moves it (and the lettered list after it) in
+    const quad = ['  ```mermaid', 'quadrantChart', '    title Books of the NT', '    x-axis In --> Out', '    quadrant-1 All heretical books', '  ```'];
+    fs.writeFileSync(path.join(ws, 'Canon.md'), ['# Canon', '', '8. The actual situation', ...quad, 'a. The four options', 'b. But it’s not infallible', '     i. ~diagram showing how evidence makes it to the Christian', 'c. Responses', '   i. “You wouldn’t have the Bible if it weren’t for us!”', '      1) Us = the church?', '      2) Us = a council of your church?', '9. Paste here', '', '10. Last', ''].join('\n'));
+    await js(`${ctl}.openPage('Canon.md', { reveal: true, focus: true })`);
+    await waitFor(`${ctl}.editor.text().includes('quadrantChart')`, 'the canon page');
+    await cursorAt('  ```mermaid', 5);
+    await tab(false);
+    now = await text();
+    console.log('[e2e] after Tab on the fence:\n' + now);
+    check(now.includes('8. The actual situation\n   ```mermaid\n   quadrantChart\n       title Books of the NT\n       x-axis In --> Out\n       quadrant-1 All heretical books\n   ```\n   a. The four options\n   b. But it’s not infallible\n        i. ~diagram'), 'Tab on the fence moves the diagram into item 8, and the lettered list after it');
+    check(now.includes('\n   c. Responses\n      i. “You wouldn’t have the Bible if it weren’t for us!”\n         1) Us = the church?') && now.includes('\n9. Paste here'), 'the levels under it keep their places, and 9. stays the next item');
+    // a real paste of the same diagram after the text of item 9
+    require('electron').clipboard.writeText(quad.join('\n'));
+    await cursorAt('9. Paste here');
+    wc.paste();
+    await waitFor(`${ctl}.editor.text().split('quadrantChart').length === 3`, 'the paste');
+    now = await text();
+    check(now.includes('9. Paste here\n   ```mermaid\n   quadrantChart\n       title Books of the NT\n       x-axis In --> Out\n       quadrant-1 All heretical books\n   ```\n\n10. Last'), 'a diagram pasted after an item’s text goes in the item, lined up');
+    await cursorAt('10. Last');
+    await waitFor(`document.querySelectorAll('.cm-mermaid-block.cm-li-block svg').length === 2`, 'both drawn as part of their items');
+    check(true, 'both diagrams are drawn as part of their items');
     console.log('[e2e] ALL CHECKS PASSED');
   } catch (e) {
     console.error('[e2e] FAILED', e);

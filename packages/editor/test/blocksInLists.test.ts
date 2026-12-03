@@ -120,3 +120,65 @@ describe('Tab in a code block inside a list item', () => {
     expect(ed.state.doc.toString().startsWith('1. One\n   1. Item')).toBe(true);
   });
 });
+
+const PASTED = `  \`\`\`mermaid
+quadrantChart
+    title Books of the NT
+    quadrant-4 5 additional books
+  \`\`\``;
+const FIXED = `   \`\`\`mermaid
+   quadrantChart
+       title Books of the NT
+       quadrant-4 5 additional books
+   \`\`\``;
+
+describe('a code block or diagram just under a list item', () => {
+  const tab = (ed: NoteEditor): void => void runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: 'Tab' }), 'editor');
+  it('Tab on its opening fence moves the whole block into the item', () => {
+    const ed = make(`8. The actual situation\n${PASTED.replace('```mermaid', '```merm|aid')}\na. The four options\nb. More`);
+    tab(ed);
+    // the lettered list right after it was under item 8 too: it goes in with the block (not numbered on as 9., 10.)
+    expect(ed.state.doc.toString()).toBe(`8. The actual situation\n${FIXED}\n   a. The four options\n   b. More`);
+  });
+  it('the next item of the same list stays the next item', () => {
+    const ed = make(`8. The actual situation\n${PASTED.replace('```mermaid', '```merm|aid')}\n9. Next`);
+    tab(ed);
+    expect(ed.state.doc.toString()).toBe(`8. The actual situation\n${FIXED}\n9. Next`);
+  });
+  it('a block that is not under an item is left to the usual Tab', () => {
+    const ed = make('Text\n  ```js|\nx\n  ```');
+    tab(ed);
+    // only that line moves (the editor's usual Tab), not the block
+    expect(ed.state.doc.toString()).toContain('\nx\n  ```');
+  });
+});
+
+describe('pasting a code block or diagram into a list item', () => {
+  const paste = (doc: string, text: string): string => {
+    const ed = make(doc);
+    const filtered = ed.state.facet(EditorView.clipboardInputFilter).reduce((t, f) => f(t, ed.state), text);
+    ed.view.dispatch(ed.state.replaceSelection(filtered));
+    return ed.state.doc.toString();
+  };
+  it('on a blank line in the item: indented to the item’s text, fences lined up', () => {
+    expect(paste('8. The actual situation\n|\na. The four options', PASTED)).toBe(`8. The actual situation\n${FIXED}\na. The four options`);
+  });
+  it('after the item’s text: on the next line', () => {
+    expect(paste('8. The actual situation|\n9. Next', PASTED)).toBe(`8. The actual situation\n${FIXED}\n9. Next`);
+  });
+  it('on an empty item: the item’s first block', () => {
+    expect(paste('8. |\n9. Next', '```js\nlet x = 1;\n```')).toBe('8. ```js\n   let x = 1;\n   ```\n9. Next');
+  });
+  it('outside a list, and plain text in a list, as it is', () => {
+    expect(paste('Text\n|', PASTED)).toBe(`Text\n${PASTED}`);
+    expect(paste('8. One|', ' two\nthree')).toBe('8. One two\nthree');
+  });
+});
+
+describe('the lettered list moved in with a block', () => {
+  it('stops at the numbered list going on after it', () => {
+    const ed = make(`8. The actual situation\n${PASTED.replace('```mermaid', '```merm|aid')}\na. One\nb. Two\n   i. deeper\n9. Nine\n10. Ten`);
+    runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: 'Tab' }), 'editor');
+    expect(ed.state.doc.toString()).toBe(`8. The actual situation\n${FIXED}\n   a. One\n   b. Two\n      i. deeper\n9. Nine\n10. Ten`);
+  });
+});

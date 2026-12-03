@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracketedLine, explainMermaidError } from '../src/renderer/diagrams/mermaidErrors';
+import { bracketedDiagram, explainMermaidError } from '../src/renderer/diagrams/mermaidErrors';
 
 /** An error shaped like the ones Mermaid's flowchart and sequence parsers throw. */
 const parseError = (message: string, hash: object): Error => Object.assign(new Error(message), { hash });
@@ -11,7 +11,8 @@ describe('Mermaid errors in plain words', () => {
     const e = parseError("Parse error on line 2:\n...LR      Definitely Scripture --- Maybe?\n----------------------^\nExpecting 'SEMI', 'NEWLINE', 'EOF', 'AMP', 'START_LINK', 'LINK', 'LINK_ID', got 'NODE_STRING'", { text: 'Scripture', token: 'NODE_STRING', loc: { first_line: 2, first_column: 16 }, expected: ["'SEMI'", "'NEWLINE'", "'EOF'", "'AMP'", "'START_LINK'", "'LINK'", "'LINK_ID'"] });
     const r = explainMermaidError(src, e);
     expect(r.line).toBe(2);
-    expect(r.message).toContain('A[Definitely Scripture] --- B[Maybe??]');
+    expect(r.fixLines).toEqual(['A[Definitely Scripture] --- B[Maybe??]']);
+    expect(r.fix).toBe('flowchart LR\n      A[Definitely Scripture] --- B[Maybe??]');
     expect(r.detail).toContain("got 'NODE_STRING'");
   });
   it('a word out of place', () => {
@@ -38,7 +39,17 @@ describe('Mermaid errors in plain words', () => {
     expect(explainMermaidError('pie\n  "a": x', e).message).toBe('Mermaid could not read line 2 (“"a": x”): it expected a number but found the end of the line.');
   });
   it('rewrites only lines that need it, with ids not used yet', () => {
-    expect(bracketedLine('A --> B', 'flowchart TD\nA --> B')).toBeNull();
-    expect(bracketedLine('  one two -->|yes| three four', 'flowchart TD\nA --> B')).toBe('  C[one two] -->|yes| D[three four]');
+    expect(bracketedDiagram('flowchart TD\nA --> B')).toBeNull();
+    expect(bracketedDiagram('flowchart TD\n  A --> B\n  one two -->|yes| three four')!.text).toBe('flowchart TD\n  A --> B\n  C[one two] -->|yes| D[three four]');
+  });
+  it('the same words are the same box', () => {
+    const src = 'flowchart LR\n  Definitely Scripture --- Definitely not Scripture\n  Definitely not Scripture --- Maybe Scripture';
+    expect(bracketedDiagram(src)).toEqual({
+      text: 'flowchart LR\n  A[Definitely Scripture] --- B[Definitely not Scripture]\n  B --- C[Maybe Scripture]',
+      lines: [2, 3],
+    });
+    // half done already: the box written with an id keeps it
+    expect(bracketedDiagram('flowchart LR\n  X[Definitely not Scripture] --- Y\n  Definitely not Scripture --- Maybe Scripture')!.text)
+      .toBe('flowchart LR\n  X[Definitely not Scripture] --- Y\n  X --- A[Maybe Scripture]');
   });
 });
