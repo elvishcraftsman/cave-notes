@@ -10,8 +10,8 @@ export const CANVAS_CSS = `
 .cv-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .cv-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 0; }
 .cv-edge-hit { fill: none; stroke: transparent; stroke-width: 16px; pointer-events: stroke; cursor: pointer; }
-.cv-edge-line { fill: none; stroke-width: 2px; pointer-events: none; }
-.cv-edge.cv-selected .cv-edge-line { stroke-width: 4px; }
+.cv-edge-line { fill: none; stroke-width: var(--cv-lw, 2px); pointer-events: none; }
+.cv-edge.cv-selected .cv-edge-line { stroke-width: calc(var(--cv-lw, 2px) + 2px); }
 .cv-edge-draft { stroke: var(--accent, #3584e4); stroke-dasharray: 6 4; }
 .cv-edge-moving .cv-edge-line { opacity: .3; }
 .cv-edge-end { fill: var(--accent, #3584e4); stroke: var(--editor-bg, #fff); stroke-width: 2px; pointer-events: all; cursor: grab; }

@@ -46,6 +46,7 @@
     "electron-builder": "^26.15.3",
     "esbuild": "*",
     "jsdom": "*",
+    "mermaid": "^11.17.2",
     "typescript": "*",
     "vitest": "*"
   },

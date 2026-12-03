@@ -1,5 +1,6 @@
 import { SIDES, type Canvas, type CanvasEdge, type CanvasNode, type FileNode, type LinkNode, type Side, type TextNode } from './model';
 import {
+  DEFAULT_LINE_WIDTH, lineStyleOf, lineWidthOf,
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
@@ -659,6 +660,13 @@ export class CanvasView {
       path.setAttribute('d', ends.geo.d);
       path.setAttribute('class', 'cv-edge-line');
       path.setAttribute('stroke', color);
+      const lw = lineWidthOf(e);
+      if (lw !== DEFAULT_LINE_WIDTH) path.style.setProperty('--cv-lw', `${lw}px`);
+      const line = lineStyleOf(e);
+      if (line !== 'solid') {
+        path.setAttribute('stroke-dasharray', line === 'dashed' ? `${4 * lw} ${3 * lw}` : `0 ${2.5 * lw}`);
+        if (line === 'dotted') path.setAttribute('stroke-linecap', 'round');
+      }
       const heads = arrowEnds(e);
       if (heads.to) path.setAttribute('marker-end', 'url(#cv-arrow)');
       if (heads.from) path.setAttribute('marker-start', 'url(#cv-arrow)');

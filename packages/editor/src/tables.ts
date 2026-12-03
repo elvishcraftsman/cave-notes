@@ -5,6 +5,7 @@ import { installFormatMenuStyles } from './theme';
 import { frontmatterValue, inputKey, isInputExpr, writeAttribute } from './attrInputs';
 import { embedHost } from './embeds';
 import { drawExpression, findExpressions } from './expressions';
+import { RIGHT_SINGLE, curlyQuoteFor, smartQuotesOn, straightApostrophesIn } from './smartQuotes';
 
 /**
  * Tables. A Markdown pipe table is drawn as a grid that can be edited in place: type in the cells, add, insert and delete
@@ -432,6 +433,7 @@ class TableEditor {
     this.dom.tabIndex = -1;
     editors.set(this.dom, this);
     this.build();
+    this.fitWordsSoon();
     this.dom.addEventListener('keydown', (e) => this.onWrapKey(e));
     this.dom.addEventListener('copy', (e) => this.onCopy(e, false));
     this.dom.addEventListener('cut', (e) => this.onCopy(e, true));
@@ -728,6 +730,67 @@ class TableEditor {
     }
   }
 
+  // ---- words
+
+  private fitPending = false;
+  /** Fit the columns to their words once the table is on the page (and the browser has drawn what was just typed). */
+  private fitWordsSoon(tries = 20): void {
+    if (this.fitPending) return;
+    this.fitPending = true;
+    // a timer, not an animation frame: measuring needs no drawing, and a window that is not drawn (hidden) gets no frames
+    setTimeout(() => {
+      this.fitPending = false;
+      if (this.dom.isConnected) this.fitWords();
+      else if (tries > 0) this.fitWordsSoon(tries - 1); // not put on the page yet
+    }, 0);
+  }
+
+  /**
+   * Keep a column wide enough for its longest word, so no word is broken, up to the word limit setting (`--vb-word-max`
+   * letters, 22 unless set, applied in the CSS): a longer word is broken at that width. The browser would otherwise narrow a column down to a
+   * letter or two when the table is wider than the page, since a cell may break a word anywhere. The minimum is in `em`,
+   * so it holds when the text size changes. Columns given a width by hand keep it.
+   */
+  fitWords(): void {
+    const heads = [...this.table.querySelectorAll<HTMLElement>('th.cm-table-cell[data-r="0"]')];
+    if (this.model.widths.some((w) => w !== null)) {
+      for (const th of heads) th.style.minWidth = '';
+      return;
+    }
+    const fonts = new Map<Element, string>();
+    const fontOf = (el: Element): string => {
+      let f = fonts.get(el);
+      if (f === undefined) {
+        f = getComputedStyle(el).font;
+        fonts.set(el, f);
+      }
+      return f;
+    };
+    const ctx = measureContext();
+    if (!ctx) return;
+    // the cells are sized with their padding and border (border-box): those are added to the word
+    const cellStyle = getComputedStyle(this.table.querySelector('td.cm-table-cell') ?? heads[0] ?? this.dom);
+    const sides = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'] as const;
+    const extra = cellStyle.boxSizing === 'border-box' ? sides.reduce((sum, k) => sum + (Number.parseFloat(cellStyle[k]) || 0), 0) : 0;
+    for (const th of heads) {
+      const c = Number(th.dataset.c);
+      const size = Number.parseFloat(getComputedStyle(th).fontSize) || 16;
+      let widest = 0;
+      for (const cell of this.table.querySelectorAll<HTMLElement>(`.cm-table-cell[data-c="${c}"]`)) {
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+          if (!n.parentElement) continue;
+          ctx.font = fontOf(n.parentElement);
+          for (const w of n.data.split(/\s+/)) if (w) widest = Math.max(widest, ctx.measureText(w).width);
+        }
+      }
+      // the longest word, up to the limit (in CSS, so a change of the setting shows at once); a pixel spare for rounding; never
+      // less than the cell's own minimum
+      const word = `${((Math.ceil(widest) + 1) / size).toFixed(3)}em`;
+      th.style.minWidth = widest > 0 ? `max(3em, calc(min(${word}, var(--vb-word-max, 22) * 1ch) + ${extra}px))` : '';
+    }
+  }
+
   private applyWidths(): void {
     const w = this.model.widths;
     const any = w.some((x) => x !== null);
@@ -735,6 +798,7 @@ class TableEditor {
       col.style.width = w[i] ? `${w[i]}px` : '';
     });
     this.table.style.tableLayout = any ? 'fixed' : '';
+    this.fitWordsSoon(); // widths set by hand: no minimum; back to automatic: the words' minimum again
     this.table.style.width = any ? `${28 + w.reduce<number>((s, x) => s + (x ?? 140), 0)}px` : '';
   }
 
@@ -766,6 +830,7 @@ class TableEditor {
         this.write(false);
       }
       if (td.isConnected) this.render(td, this.value(r, c));
+      this.fitWordsSoon(); // drawn again, as it shows (no Markdown marks)
     });
     td.addEventListener('paste', (e) => {
       // a column of amounts pasted into an input cell becomes one line of them, not new rows of the table
@@ -777,12 +842,63 @@ class TableEditor {
       const one = text.replace(/[\r\n\t]+/g, ' ').trim();
       if (!document.execCommand?.('insertText', false, one)) td.textContent = `${td.textContent ?? ''}${one}`;
     });
-    td.addEventListener('input', () => {
+    // smart quotes, as in the text of the page (a cell is typed in outside the editor, so its own handling never sees the key)
+    td.addEventListener('beforeinput', (e) => this.onCellQuote(e, td));
+    td.addEventListener('compositionend', () => setTimeout(() => this.curlCellApostrophes(td), 0));
+    td.addEventListener('input', (e) => {
+      // a phone keyboard's autocorrect puts in a whole word (it's) without the quote key ever being typed
+      const kind = (e as InputEvent).inputType;
+      if ((kind === 'insertReplacementText' || kind === 'insertFromComposition') && !(e as InputEvent).isComposing) setTimeout(() => this.curlCellApostrophes(td), 0);
       if (td.dataset.attr) return; // saved in the attributes when the cell is left
+      this.fitWordsSoon();
       this.setValue(r, c, td.textContent ?? '');
       this.write(false);
     });
     td.addEventListener('keydown', (e) => this.onCellKey(e, td, r, c));
+  }
+
+  /** Smart quotes are on, and the cell is one whose text they apply to (not an attribute's value, which is kept as typed). */
+  private curlyIn(td: HTMLElement): boolean {
+    return !td.dataset.attr && !this.view.state.readOnly && this.view.state.facet(smartQuotesOn);
+  }
+
+  /** A quote key typed in a cell writes the curly quote the text around it asks for (or stays straight in code and links). */
+  private onCellQuote(e: InputEvent, td: HTMLElement): void {
+    if (e.inputType !== 'insertText' || (e.data !== '"' && e.data !== "'") || e.isComposing || !this.curlyIn(td)) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !td.contains(sel.getRangeAt(0).startContainer)) return;
+    const start = sel.getRangeAt(0).cloneRange();
+    start.collapse(true);
+    const curly = curlyQuoteFor(textBefore(td, start), e.data);
+    if (!curly) return;
+    e.preventDefault();
+    // through the browser's own editing, so Ctrl+Z in the cell takes it back
+    document.execCommand('insertText', false, curly);
+  }
+
+  /** The straight apostrophes of the word just put in a cell (by autocorrect) made curly. */
+  private curlCellApostrophes(td: HTMLElement): void {
+    if (!this.curlyIn(td) || document.activeElement !== td) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !td.contains(sel.anchorNode)) return;
+    const caret = sel.getRangeAt(0).cloneRange();
+    const before = textBefore(td, caret);
+    const spots = straightApostrophesIn(before);
+    if (spots.length === 0) return;
+    const end = before.length;
+    for (const at of spots) {
+      const r = rangeOf(td, at, at + 1);
+      if (!r) continue;
+      sel.removeAllRanges();
+      sel.addRange(r);
+      document.execCommand('insertText', false, RIGHT_SINGLE);
+    }
+    // the caret back where it was (each swap keeps the length)
+    const back = rangeOf(td, end, end);
+    if (back) {
+      sel.removeAllRanges();
+      sel.addRange(back);
+    }
   }
 
   private pointerFocus = false;
@@ -1246,6 +1362,47 @@ function selectContents(el: HTMLElement): void {
   const sel = window.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(range);
+}
+
+let measurer: CanvasRenderingContext2D | null | undefined;
+/** A canvas to measure text with, made once. */
+function measureContext(): CanvasRenderingContext2D | null {
+  if (measurer === undefined) measurer = document.createElement('canvas').getContext('2d');
+  return measurer;
+}
+
+/** The text of a cell before a point in it. */
+function textBefore(el: HTMLElement, at: Range): string {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  r.setEnd(at.startContainer, at.startOffset);
+  return r.toString();
+}
+
+/** A range over characters `from`..`to` of a cell's text, or null when it holds fewer. */
+function rangeOf(el: HTMLElement, from: number, to: number): Range | null {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const r = document.createRange();
+  let seen = 0;
+  let started = false;
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    const len = n.data.length;
+    if (!started && from <= seen + len) {
+      r.setStart(n, from - seen);
+      started = true;
+    }
+    if (started && to <= seen + len) {
+      r.setEnd(n, to - seen);
+      return r;
+    }
+    seen += len;
+  }
+  if (!started && from === 0 && to === 0) {
+    r.selectNodeContents(el);
+    r.collapse(true);
+    return r;
+  }
+  return null;
 }
 
 /** The caret's offset within the text of a cell. */

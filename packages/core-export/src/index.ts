@@ -1,10 +1,10 @@
-export { parseDoc, plainText, type Block, type Inline, type ListItem, type ListKind } from './doc';
+export { DIAGRAM_LANGS, diagramKey, diagramSources, parseDoc, plainText, type Block, type DiagramImage, type Inline, type ListItem, type ListKind } from './doc';
 export { renderHtml, styleCss } from './html';
 export { renderDocx } from './docx';
 export { renderOdt } from './odt';
 export { BUILTIN_NAMED, BUILTIN_STYLES, PAGE_CM, cleanNamedStyles, cleanStyleSet, resolveNamed, hasHeaderFooter, headerFooterDiffers, hfText, hfTokens, type HeaderFooter, type HeaderFooterText, type HfToken, type NamedStyle, type StyleSet, type TextStyle, type Units } from './styles';
 export { lengthToCm, lengthToPt, namedStylesFromYaml, parseStyleSetsYaml, stringifyStyleSets, unwrapStyleSets, unwrapStyleYaml, styleSetFromYaml, styleSetToYaml, type ParsedStyles } from './styleYaml';
-import { parseDoc } from './doc';
+import { type DiagramImage, parseDoc } from './doc';
 import { renderDocx } from './docx';
 import { renderHtml } from './html';
 import { renderOdt } from './odt';
@@ -13,8 +13,8 @@ import type { StyleSet } from './styles';
 export type ExportFormat = 'docx' | 'odt' | 'pdf' | 'html';
 
 /** A page's Markdown as a document in `format` (pdf is made by the app from the html). */
-export async function exportPage(markdown: string, format: 'docx' | 'odt' | 'html', style: StyleSet, title = ''): Promise<Uint8Array | string> {
-  const blocks = parseDoc(markdown);
+export async function exportPage(markdown: string, format: 'docx' | 'odt' | 'html', style: StyleSet, title = '', diagrams?: Readonly<Record<string, DiagramImage>>): Promise<Uint8Array | string> {
+  const blocks = parseDoc(markdown, diagrams ? { diagrams } : {});
   if (format === 'html') return renderHtml(blocks, style, { title });
   return format === 'docx' ? renderDocx(blocks, style, { title }) : renderOdt(blocks, style, { title });
 }

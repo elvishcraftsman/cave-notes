@@ -1,8 +1,10 @@
 // Bundles the app into dist/: main, preload and worker with esbuild, and the renderer as one script and one stylesheet.
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { cjsMeta, workerExternal } from './build-config.mjs';
 
+const require = createRequire(import.meta.url);
 const watch = process.argv.includes('--minify');
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 await rm('dist', { recursive: true, force: true });
@@ -41,6 +43,8 @@ await Promise.all([
     assetNames: 'fonts/[name]-[hash]',
   }),
   cp('src/renderer/index.html', 'dist/renderer/index.html'),
+  // Mermaid is loaded only when a page has a diagram (see src/renderer/diagrams/mermaid.ts), so it is a file of its own
+  cp(require.resolve('mermaid/dist/mermaid.min.js'), 'dist/renderer/mermaid.min.js'),
   cp('assets/fonts', 'dist/fonts', { recursive: true }),
   cp('packaging/icons', 'dist/icons', { recursive: true }),
   // licence texts that go with the app (WordNet's terms require its notice on every copy)

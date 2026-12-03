@@ -1,4 +1,4 @@
-import { type Block, parseDoc, slideBreaks } from './doc';
+import { type Block, type DiagramImage, parseDoc, slideBreaks } from './doc';
 import type { ImageAttrs } from './slideImages';
 
 /**
@@ -52,6 +52,8 @@ export interface Slide {
 export interface SlideOptions {
   /** the pixel size of an image, to tell portrait from landscape (unknown: landscape) */
   imageSize?: (url: string) => { w: number; h: number } | null;
+  /** pictures of the diagrams, as for `parseDoc` */
+  diagrams?: Readonly<Record<string, DiagramImage>>;
 }
 
 /** The definitions of footnotes (`[^id]: text`, with their indented lines) found anywhere in the text. */
@@ -169,7 +171,7 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
 export function buildSlides(markdown: string, opts: SlideOptions = {}): Slide[] {
   const defs = footnoteDefinitions(markdown.replace(/\r\n?/g, '\n')).join('\n\n');
   return splitSlides(markdown).map((seg, index) => {
-    let blocks = parseDoc(defs ? `${seg.text}\n\n${defs}` : seg.text, { splitImages: true });
+    let blocks = parseDoc(defs ? `${seg.text}\n\n${defs}` : seg.text, { splitImages: true, ...(opts.diagrams ? { diagrams: opts.diagrams } : {}) });
     // the footnotes called `note…` are the presenter's notes; the others are not shown on a slide
     const last = blocks[blocks.length - 1];
     const notes: SlideNote[] = [];

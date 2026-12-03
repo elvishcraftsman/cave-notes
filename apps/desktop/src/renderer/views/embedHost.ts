@@ -6,6 +6,7 @@ import { createCanvasHost } from '../canvas/host';
 import { h, render } from 'preact';
 import type { Controller } from '../controller';
 import { ViewBlock } from './ViewBlock';
+import { drawMermaid } from '../diagrams/mermaid';
 
 /** Inline formatting, as text nodes and a few safe elements (nothing from the source is ever parsed as HTML). */
 /** Fills a `[[?query|template]]` placeholder with the pages the query finds. */
@@ -113,6 +114,14 @@ export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, 
         const box = document.createElement('div');
         box.className = 'cm-view-block';
         viewFill(box, code.join('\n'));
+        out.append(box);
+        continue;
+      }
+      // a ```mermaid block is its diagram
+      if (/^\s*(?:```+|~~~+)\s*mermaid\s*$/i.test(line)) {
+        const box = document.createElement('div');
+        box.className = 'mm-diagram mm-mini';
+        drawMermaid(box, code.join('\n'));
         out.append(box);
         continue;
       }

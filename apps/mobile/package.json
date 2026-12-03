@@ -24,6 +24,7 @@
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",
     "esbuild": "*",
+    "mermaid": "^11.17.2",
     "typescript": "*",
     "vitest": "*"
   },

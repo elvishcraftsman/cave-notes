@@ -1,4 +1,4 @@
-import { BORDER_STYLES, NODE_KIND, PRESET_COLORS, PRESET_NAMES, SHAPES, SHAPE_NAMES, arrowGlyph, borderStyleOf, cssColor, describeNode, objectTree, shapeOf, type CanvasEdge, type CanvasNode, type CanvasView } from '@cave-notes/ui-canvas';
+import { BORDER_STYLES, DEFAULT_LINE_WIDTH, LINE_STYLES, lineStyleOf, lineWidthOf, NODE_KIND, PRESET_COLORS, PRESET_NAMES, SHAPES, SHAPE_NAMES, arrowGlyph, borderStyleOf, cssColor, describeNode, objectTree, shapeOf, type CanvasEdge, type CanvasNode, type CanvasView } from '@cave-notes/ui-canvas';
 import type { JSX } from 'preact';
 import type { Controller } from '../controller';
 
@@ -172,6 +172,13 @@ function EdgeProps({ cv, edge, count, off, note }: { cv: CanvasView; edge: Canva
         <span>Arrowheads</span>
         <button type="button" class="pill-button small" disabled={off} onClick={() => cv.cycleArrowheads()} title="One end, the other end, both, none">{arrowGlyph(edge)} Change</button>
       </div>
+      <label class="cv-field">
+        <span>Line</span>
+        <select disabled={off} value={lineStyleOf(edge)} onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; cv.patchSelectedEdges({ lineStyle: v === 'solid' ? undefined : v }); }}>
+          {LINE_STYLES.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}
+        </select>
+      </label>
+      <Num label="Line width" value={lineWidthOf(edge)} min={1} disabled={off} onSet={(v) => { const w = Math.max(1, Math.min(12, v)); cv.patchSelectedEdges({ lineWidth: w === DEFAULT_LINE_WIDTH ? undefined : w }); }} />
     </div>
   );
 }

@@ -2,9 +2,10 @@ import type { ComponentChildren, JSX } from 'preact';
 import { frameObserver } from '@cave-notes/editor';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import YAML from 'yaml';
-import { PAGE_CM, SLIDE_PT, paginate, cropFractions, formatLen, parseDoc, pxToLen, type Fractions, type ImageRef, type Unit, parseStyleSetsYaml, renderHtml, stringifyStyleSets, type StyleSet } from '@cave-notes/core-export';
+import { PAGE_CM, SLIDE_PT, paginate, cropFractions, formatLen, parseDoc, pxToLen, type Fractions, type ImageRef, type Unit, type DiagramImage, parseStyleSetsYaml, renderHtml, stringifyStyleSets, type StyleSet } from '@cave-notes/core-export';
 import { logLinesOfDay } from '../logText';
 import { latestOnly } from '../latestOnly';
+import { exportDiagrams } from '../diagrams/mermaid';
 import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, LogSource, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
 import { AUTO_FONT_SIZE, type Controller, type DialogSpec, type HelpPage, type NewPageMode } from '../controller';
 import { HELP_TOPICS } from '../helpTopics';
@@ -1984,7 +1985,14 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
   const [busy, setBusy] = useState(false);
   const [pages, setPages] = useState<number | null>(null);
   const chosen = ctl.withWorkspaceStyles((all.find((x) => x.set.name === name) ?? all[0]!).set);
-  const blocks = useMemo(() => parseDoc(markdown), [markdown]);
+  // the page's diagrams as the export prints them: shown as their text until they are drawn
+  const [diagrams, setDiagrams] = useState<Record<string, DiagramImage>>({});
+  useEffect(() => {
+    let live = true;
+    void exportDiagrams(markdown).then((d) => { if (live) setDiagrams(d); }, () => undefined);
+    return () => { live = false; };
+  }, [markdown]);
+  const blocks = useMemo(() => parseDoc(markdown, { diagrams }), [markdown, diagrams]);
   const html = useMemo(() => renderHtml(blocks, chosen, { title, paged: true, css: ctl.fontCss.value }), [blocks, chosen, title, ctl.fontCss.value]);
   const go = async (): Promise<void> => {
     setBusy(true);

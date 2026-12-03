@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../components/icons';
 import { FloatingMenu, MenuItem } from '../components/Overlays';
 import { CalendarBody, GalleryBody, KanbanBody, ListBody, TableBody, type BodyProps } from './bodies';
 import { EmptyView } from './EmptyView';
+import { MermaidBlock } from '../diagrams/MermaidBlock';
 import { ViewError } from './ViewError';
 import { FilterBuilder } from './FilterBuilder';
 import { ColorRules, NewRow, Pager, PropsPanel, SelectionBar, SortEditor } from './ViewExtras';
@@ -534,14 +535,16 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
   );
 }
 
-/** Lets the editor draw ```view blocks with Preact. */
+/** Lets the editor draw ```view blocks (and ```mermaid diagrams) with Preact. */
 export function createViewHost(ctl: Controller): ViewBlockHost {
   return {
+    languages: ['view', 'mermaid'],
     mount(el, source, api) {
-      render(<ViewBlock ctl={ctl} source={source} api={api} />, el);
+      const draw = (src: string) => (api.lang === 'mermaid' ? <MermaidBlock ctl={ctl} source={src} api={api} /> : <ViewBlock ctl={ctl} source={src} api={api} />);
+      render(draw(source), el);
       return {
         // new settings arrive as new text; re-render the same component so its panels and position are kept
-        update: (next) => render(<ViewBlock ctl={ctl} source={next} api={api} />, el),
+        update: (next) => render(draw(next), el),
         destroy: () => render(null, el),
       };
     },

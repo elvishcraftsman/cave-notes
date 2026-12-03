@@ -33,6 +33,14 @@ export type BorderStyle = (typeof BORDER_STYLES)[number];
 export const shapeOf = (n: Record<string, unknown>): Shape => ((SHAPES as readonly string[]).includes(n.shape as string) ? (n.shape as Shape) : 'rounded');
 export const borderStyleOf = (n: Record<string, unknown>): BorderStyle | null => ((BORDER_STYLES as readonly string[]).includes(n.borderStyle as string) ? (n.borderStyle as BorderStyle) : null);
 
+/** The line of an arrow (a field `lineStyle` that other programs ignore): the default is `solid`. */
+export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
+export type LineStyle = (typeof LINE_STYLES)[number];
+export const lineStyleOf = (e: Record<string, unknown>): LineStyle => ((LINE_STYLES as readonly string[]).includes(e.lineStyle as string) ? (e.lineStyle as LineStyle) : 'solid');
+/** How thick an arrow is drawn, in pixels (a field `lineWidth`): 2 unless it says, and never more than 12. */
+export const DEFAULT_LINE_WIDTH = 2;
+export const lineWidthOf = (e: Record<string, unknown>): number => (typeof e.lineWidth === 'number' && Number.isFinite(e.lineWidth) ? Math.max(0.5, Math.min(12, e.lineWidth)) : DEFAULT_LINE_WIDTH);
+
 /** What an arrow shows at its two ends. A missing `toEnd` is an arrow and a missing `fromEnd` is none (JSON Canvas's defaults). */
 export function arrowEnds(e: { fromEnd?: unknown; toEnd?: unknown }): { from: boolean; to: boolean } {
   return { from: e.fromEnd === 'arrow', to: (e.toEnd ?? 'arrow') === 'arrow' };

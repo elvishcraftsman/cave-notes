@@ -455,6 +455,19 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 .view-block { container-type: inline-size; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--card-bg) 50%, transparent); font-size: 14px; line-height: 1.4; overflow: hidden; user-select: text; }
 .view-block.error { display: flex; align-items: center; gap: 10px; padding: 10px 14px; color: var(--warning-color); }
 .view-block.error span { flex: 1; }
+/* ```mermaid diagrams: the picture, with two small buttons that show on hover (Convert to Canvas, Edit) */
+.mm-block { position: relative; border: 1px solid transparent; border-radius: 10px; padding: 8px; }
+.mm-block:hover { border-color: var(--border); }
+.mm-diagram { display: flex; justify-content: center; overflow-x: auto; }
+.mm-diagram svg { height: auto; }
+.mm-loading { min-height: 60px; }
+.mm-mini { margin: 6px 0; }
+.mm-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; z-index: 1; }
+.mm-block:hover .mm-tools, .mm-block:focus-within .mm-tools, .mm-has-error .mm-tools { opacity: 1; }
+.mm-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--window-bg); color: inherit; cursor: pointer; }
+.mm-tool:hover { background: var(--card-bg); }
+.mm-error { display: flex; align-items: flex-start; gap: 8px; padding: 6px 40px 6px 6px; color: var(--warning-color); white-space: pre-wrap; font-size: 13px; cursor: text; }
+.mm-error span { flex: 1; }
 .vb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .vb-heading { font-size: 15px; margin-right: 6px; }
 .vb-spacer { flex: 1; }
@@ -511,7 +524,8 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 .vb-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .vb-chip { padding: 0 8px; border-radius: 999px; background: var(--hover-bg); font-size: 12px; }
 .vb-scroll { overflow-x: auto; }
-.vb-table { border-collapse: collapse; width: 100%; }
+/* not the editor's own wrapping (a word broken anywhere, which lets a column shrink to a letter): a word is broken only past the word limit */
+.vb-table { border-collapse: collapse; width: 100%; word-break: normal; overflow-wrap: break-word; }
 .vb-table th, .vb-table td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .vb-table th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim-fg); padding: 2px 12px; }
 .vb-table tr:last-child td { border-bottom: 0; }
@@ -1382,7 +1396,8 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .vb-progress-text { font-size: 12px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .vb-table tfoot td, .vb-table .vb-footer td { font-size: 12px; padding-top: 6px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .vb-sum-how { opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10px; margin-right: 2px; }
-.vb-table.vb-wrap .vb-cellbox, .vb-table.vb-wrap td { white-space: normal; overflow-wrap: anywhere; }
+/* lines wrap between words; a word is broken only when it is longer than the word limit (the cell box's max-width) */
+.vb-table.vb-wrap .vb-cellbox, .vb-table.vb-wrap td { white-space: normal; overflow-wrap: break-word; }
 .vb-table .vb-frozen { position: sticky; z-index: 1; background: var(--window-bg); }
 .vb-table thead th.vb-frozen { z-index: 3; }
 .vb-fold { background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; color: inherit; opacity: 0.7; font-size: 12px; }

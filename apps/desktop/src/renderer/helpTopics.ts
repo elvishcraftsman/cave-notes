@@ -10,6 +10,7 @@ export const HELP_TOPICS: Array<[string, string, string]> = [
   ['organizing/templates.md', 'Templates and dynamic blocks', 'Starting pages from templates, and the templates that come with the app.'],
   ['organizing/expressions.md', 'Expressions and formulas', 'Sums, counts, averages, largest and smallest over a query; formula attributes; the functions.'],
   ['writing/canvas.md', 'Canvases', 'Free-form pages of cards, pictures and arrows (.canvas files).'],
+  ['writing/diagrams.md', 'Diagrams', 'Mermaid diagrams in a page, and converting a flowchart to a canvas.'],
   ['writing/code-blocks.md', 'Code blocks', 'Fenced code, running it, wrapping and scrolling.'],
   ['writing/search-and-replace.md', 'Search and replace', 'Searching one page or the whole workspace.'],
   ['exporting.md', 'Exporting and presenting', 'Word, OpenDocument, PDF and slides: an overview.'],

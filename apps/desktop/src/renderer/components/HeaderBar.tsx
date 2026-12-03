@@ -4,13 +4,22 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Controller } from '../controller';
 import { Icon } from './icons';
 import { narrow, drawerPane } from '../layout';
-import { MenuItem, Popover } from './Overlays';
+import { FloatingMenu, MenuItem, Popover } from './Overlays';
+import { pageTitleOf } from '../paths';
 import { PhoneTabCount, TabBar } from './TabBar';
 
 const ws0 = (ctl: Controller): string => ctl.workspace.value?.root ?? '';
 
 export function HeaderBar({ ctl }: { ctl: Controller }): JSX.Element {
   const [menu, setMenu] = useState(false);
+  // the pages before (or after) the shown one in this tab, from a right-click on Back (or Forward)
+  const [hist, setHist] = useState<{ dir: -1 | 1; x: number; y: number } | null>(null);
+  const openHistory = (e: MouseEvent, dir: -1 | 1): void => {
+    e.preventDefault();
+    if (ctl.historyList(dir).length === 0) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setHist({ dir, x: r.left, y: r.bottom + 2 });
+  };
   const [plug, setPlug] = useState(false);
   const [pres, setPres] = useState(false);
   const plugins = ctl.plugins.value;
@@ -35,12 +44,13 @@ export function HeaderBar({ ctl }: { ctl: Controller }): JSX.Element {
         <div class="hb-group">
           {ctl.caps.keyboardAndMouse && (
             <div class="nav-buttons">
-            <button class="icon-button" title="Back in this tab (Alt+Left)" aria-label="Back" disabled={!ctl.canGoBack.value} onClick={() => void ctl.stepHistory(-1)}>
+            <button class="icon-button" title="Back in this tab (Alt+Left); right-click for the pages before" aria-label="Back" disabled={!ctl.canGoBack.value} onClick={() => void ctl.stepHistory(-1)} onContextMenu={(e) => openHistory(e, -1)}>
               <Icon name="chevron" class="flip" />
             </button>
-            <button class="icon-button" title="Forward in this tab (Alt+Right)" aria-label="Forward" disabled={!ctl.canGoForward.value} onClick={() => void ctl.stepHistory(1)}>
+            <button class="icon-button" title="Forward in this tab (Alt+Right); right-click for the pages after" aria-label="Forward" disabled={!ctl.canGoForward.value} onClick={() => void ctl.stepHistory(1)} onContextMenu={(e) => openHistory(e, 1)}>
               <Icon name="chevron" />
             </button>
+            {hist && <HistoryMenu ctl={ctl} dir={hist.dir} x={hist.x} y={hist.y} onClose={() => setHist(null)} />}
           </div>
           )}
           {ws && !single && (
@@ -155,5 +165,42 @@ function MenuToolbar({ ctl, run }: { ctl: Controller; run: (fn: () => void) => (
       </div>
       <div class="menu-separator" />
     </>
+  );
+}
+
+/**
+ * The pages before (dir -1) or after (+1) the shown one in this tab, nearest first, as a browser's Back and Forward buttons
+ * list them: a click goes there, the button at the end of a row opens the page in a new tab beside this one (staying here,
+ * so several can be opened), and the last row opens them all.
+ */
+function HistoryMenu({ ctl, dir, x, y, onClose }: { ctl: Controller; dir: -1 | 1; x: number; y: number; onClose: () => void }): JSX.Element {
+  const list = ctl.historyList(dir).slice(0, 20);
+  // a page that has the same name as another in the list says which folder it is in
+  const names = list.map((h) => pageTitleOf(h.path));
+  const label = (path: string, i: number): string => {
+    if (names.filter((n) => n === names[i]).length < 2) return names[i]!;
+    const folder = path.split('/').slice(-2, -1)[0];
+    return folder ? `${names[i]} (${folder})` : names[i]!;
+  };
+  const [opened, setOpened] = useState<Set<number>>(() => new Set());
+  const open = (index: number, path: string): void => {
+    ctl.openInBackgroundTab(path);
+    setOpened((o) => new Set(o).add(index));
+  };
+  return (
+    <FloatingMenu x={x} y={y} onClose={onClose}>
+      {list.map((h, i) => (
+        <MenuItem
+          key={h.index}
+          icon={/\.canvas$/i.test(h.path) ? 'canvas' : 'page'}
+          label={label(h.path, i)}
+          onClick={() => { onClose(); void ctl.goToHistory(h.index); }}
+          trailing={{ label: opened.has(h.index) ? 'Opened in a new tab (open another)' : 'Open in a new tab', icon: opened.has(h.index) ? 'check' : 'external-link', onClick: () => open(h.index, h.path) }}
+        />
+      ))}
+      {list.length > 1 && (
+        <MenuItem icon="plus" label={`Open All ${list.length} in New Tabs`} onClick={() => { onClose(); for (const h of list) ctl.openInBackgroundTab(h.path); }} />
+      )}
+    </FloatingMenu>
   );
 }

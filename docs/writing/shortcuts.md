@@ -1,5 +1,5 @@
 ---
-order: 6
+order: 7
 ---
 
 # Keyboard shortcuts
@@ -19,7 +19,7 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 | `Ctrl+PageDown / Ctrl+PageUp` | Next / previous tab, in tab order |
 | `Alt+1 … Alt+8 / Alt+9` | Go to the first … eighth tab / the last tab, in tab order, as in a browser |
 | `Alt+W` | Switch to the tab you used before this one; keep Alt down and press W again to go further back (Shift+Alt+W goes the other way) |
-| `Alt+Left / Alt+Right` | Back / forward in this tab |
+| `Alt+Left / Alt+Right` | Back / forward in this tab (right-click the Back or Forward button for the list of pages, to go to one or open them in new tabs) |
 | `Ctrl+,` | Preferences |
 | `Ctrl+/` | This list of shortcuts |
 | `F1` | Help (documentation, shortcuts, logs, about) |

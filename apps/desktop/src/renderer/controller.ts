@@ -10,13 +10,14 @@ import { SearchSession, setSort, toggleToken, type SessionState } from '@cave-no
 import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-notes/ui-tree';
 import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
-import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withImageAttrs, type ImageAttrs, type ImageRef, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
+import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withImageAttrs, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
 import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
 import { type Deps, capabilitiesOf, explain } from './bridge';
 import { accentRoles, headerColorFor } from './color';
 import { drawerPane, narrow } from './layout';
 import { isNoteName, pageTitleOf, parseNoteTypes, relativeLinkPath, stripExt } from './paths';
+import { exportDiagrams } from './diagrams/mermaid';
 
 export type Theme = 'dark' | 'light';
 
@@ -1400,16 +1401,18 @@ export class Controller {
   async exportPage(req: { format: 'docx' | 'odt' | 'pdf'; markdown: string; title: string; style: Record<string, unknown> }): Promise<boolean> {
     try {
       const style = this.withWorkspaceStyles(req.style as unknown as StyleSet);
+      // diagrams are drawn here, the one place that can: the export gets them as pictures
+      const diagrams = await exportDiagrams(req.markdown);
       if (req.format === 'pdf' && !style.footnotes.endnotes && /\[\^[^\]\s]+\]/.test(req.markdown)) {
         // footnotes at the foot of each page: the text is cut into pages here (as in the preview) and those pages are printed
-        const html = await this.paginatedPrintHtml(req.markdown, style, req.title);
+        const html = await this.paginatedPrintHtml(req.markdown, style, req.title, diagrams);
         if (html) {
           const saved = await this.main.exportPresentation({ html, format: 'pdf', defaultName: req.title, title: 'Export Page' });
           if (saved) this.exportDone(saved);
           return saved !== null;
         }
       }
-      const saved = await this.main.exportDocument({ ...req, style: style as unknown as Record<string, unknown>, defaultName: req.title });
+      const saved = await this.main.exportDocument({ ...req, style: style as unknown as Record<string, unknown>, defaultName: req.title, diagrams });
       if (saved) this.exportDone(saved);
       return saved !== null;
     } catch (e) {
@@ -2013,6 +2016,53 @@ export class Controller {
     }
     this.navTick.value++;
   }
+
+  /**
+   * The pages back (-1) or forward (+1) in the shown tab's own history, the nearest first, each with its place in that
+   * history (for `goToHistory`). The menu of the Back and Forward buttons lists them.
+   */
+  historyList(dir: -1 | 1): Array<{ index: number; path: string }> {
+    const n = this.navs.get(this.activeTabId.value ?? '');
+    if (!n || this.activeTab?.single) return [];
+    const out: Array<{ index: number; path: string }> = [];
+    for (let i = n.index + dir; i >= 0 && i < n.entries.length; i += dir) out.push({ index: i, path: n.entries[i]! });
+    return out;
+  }
+
+  /** Go to a page of the shown tab's history (an index from `historyList`), as Back or Forward pressed that many times. */
+  async goToHistory(index: number): Promise<void> {
+    const n = this.navs.get(this.activeTabId.value ?? '');
+    const page = n?.entries[index];
+    if (!n || page === undefined || this.activeTab?.single) return;
+    if (!(await this.ws.pageInfo(page).catch(() => null))) {
+      this.toast(`“${pageTitleOf(page)}” is no longer there.`);
+      return;
+    }
+    n.index = index;
+    n.soft = false;
+    this.navTick.value++;
+    await this.openPage(page, { nav: 'skip', reveal: true });
+  }
+
+  /**
+   * Open a page in a new tab beside the shown one, without leaving it (as a browser's middle-click does), so that several can
+   * be opened one after another: each goes after the ones opened before it. Returns the new tab's id.
+   */
+  openInBackgroundTab(path: string): string | null {
+    const cur = this.activeTab;
+    if (!cur) return null;
+    const tab = this.makeTab(cur.root, path);
+    const tabs = this.tabs.value;
+    let at = tabs.findIndex((t) => t.id === cur.id);
+    // after the tabs already opened this way from the shown one (they follow it in a row)
+    while (at + 1 < tabs.length && this.openedBeside.get(tabs[at + 1]!.id) === cur.id) at++;
+    this.openedBeside.set(tab.id, cur.id);
+    this.tabs.value = [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)];
+    this.persistTabs();
+    return tab.id;
+  }
+  /** Tabs opened in the background, and the tab they were opened from (see `openInBackgroundTab`). */
+  private openedBeside = new Map<string, string>();
 
   /** Go back (-1) or forward (+1) in the shown tab's own history, skipping pages that no longer exist. */
   async stepHistory(delta: -1 | 1): Promise<void> {
@@ -2976,13 +3026,13 @@ export class Controller {
    * The page cut into sheets (what the preview shows, with the footnotes at the foot of their pages) as an HTML document that
    * prints one sheet to a paper page. Null when the page could not be laid out.
    */
-  private async paginatedPrintHtml(markdown: string, style: StyleSet, title: string): Promise<string | null> {
+  private async paginatedPrintHtml(markdown: string, style: StyleSet, title: string, diagrams?: Record<string, DiagramImage>): Promise<string | null> {
     await this.loadFonts();
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.setAttribute('aria-hidden', 'true');
     frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1400px;height:900px;border:0;visibility:hidden;pointer-events:none';
-    frame.srcdoc = renderHtml(parseDoc(markdown), style, { title, paged: true, css: this.fontCss.value });
+    frame.srcdoc = renderHtml(parseDoc(markdown, diagrams ? { diagrams } : {}), style, { title, paged: true, css: this.fontCss.value });
     const loaded = new Promise<void>((resolve) => frame.addEventListener('load', () => resolve(), { once: true }));
     document.body.append(frame);
     try {
@@ -3002,11 +3052,13 @@ export class Controller {
 
   private async countPages(markdown: string, style: StyleSet, title: string): Promise<number | null> {
     await this.loadFonts();
+    // diagrams take room on the page: counted as the pictures an export prints
+    const diagrams = await exportDiagrams(markdown).catch(() => ({}));
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.setAttribute('aria-hidden', 'true');
     frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1400px;height:900px;border:0;visibility:hidden;pointer-events:none';
-    frame.srcdoc = renderHtml(parseDoc(markdown), style, { title, paged: true, css: this.fontCss.value });
+    frame.srcdoc = renderHtml(parseDoc(markdown, { diagrams }), style, { title, paged: true, css: this.fontCss.value });
     const loaded = new Promise<void>((resolve) => frame.addEventListener('load', () => resolve(), { once: true }));
     document.body.append(frame);
     try {
@@ -3158,12 +3210,14 @@ export class Controller {
     const want = (this.presentationTheme.value ?? '').toLowerCase();
     const theme = themes.find((t) => t.name.toLowerCase() === want) ?? themes[0]!;
     const sizes = await this.measureImages(md);
+    const diagrams = await exportDiagrams(md).catch(() => ({}));
     const look = this.active ? this.looks.value[this.active.root] : undefined;
     const { html, presenter, placed, slides } = renderSlidesHtml(md, theme, {
       title: this.current.value ? pageTitleOf(this.current.value.path) : 'Presentation',
       rules: cleanRules(look?.presentation?.rules),
       imageSrc: (u) => this.assetUrl(u.replace(/^<|>$/g, '')),
       imageSize: (u) => sizes.get(u.replace(/^<|>$/g, '')) ?? null,
+      diagrams,
       start,
     });
     const warnings = themeWarnings(theme);
@@ -5033,8 +5087,11 @@ export class Controller {
     view.focus();
   }
 
-  /** Make a canvas where a page would go (the same placement as New Page). */
-  async newCanvas(mode?: NewPageMode): Promise<void> {
+  /**
+   * Make a canvas where a page would go (the same placement as New Page). With `content` it starts with those cards (a
+   * diagram made into a canvas), is offered `name`, and opens in a new tab so the page it came from stays open.
+   */
+  async newCanvas(mode?: NewPageMode, from?: { content: string; name: string; title: string }): Promise<void> {
     if (!this.workspace.value) return;
     const m = mode ?? this.newPageMode;
     const ref = this.current.value?.path ?? this.tree.selected;
@@ -5042,19 +5099,20 @@ export class Controller {
     const where = parent ? stripExt(parent).split('/').pop() : this.workspace.value.name;
     this.dialog.value = {
       kind: 'prompt',
-      title: 'New Canvas',
+      title: from?.title ?? 'New Canvas',
       body: parent ? `It will be created inside “${where}”.` : 'It will be created at the top level.',
       label: 'Name',
-      value: '',
+      value: from?.name ?? '',
       confirm: 'Create',
       submit: async (name) => {
         const typed = name.trim().replace(/\.canvas$/i, '');
         if (!typed) return 'Enter a name.';
         try {
-          const created = await this.ws.createPage(parent, `${typed}.canvas`);
+          const created = await this.ws.createPage(parent, `${typed}.canvas`, from?.content);
           if (parent) await this.tree.expand(parent);
           await this.tree.refresh([parent]);
-          await this.openPage(created, { reveal: true });
+          if (from) await this.openInNewTab(created);
+          else await this.openPage(created, { reveal: true });
           return null;
         } catch (e) {
           return explain(e);

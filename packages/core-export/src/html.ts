@@ -70,6 +70,11 @@ function block(b: Block, indent = false): string {
       const src = imageSrc?.(b.url);
       return src ? `<img class="slide-img" src="${esc(src)}" alt="${esc(b.alt)}">` : `<p class="img">[${esc(b.alt || 'image')}]</p>`;
     }
+    case 'diagram': {
+      // as a picture of its own: the diagram's styles cannot reach the page, nor the page's the diagram
+      const { svg, width, height } = b.image;
+      return `<figure class="diagram"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" width="${Math.round(width)}" height="${Math.round(height)}" alt="${esc(`${b.lang} diagram`)}"></figure>`;
+    }
     case 'notes': return `<section class="notes"><hr>${b.items.map((n, k) => `<div class="note" id="fn${k + 1}"><span class="note-n">${k + 1}</span> ${n.map((x) => (x.t === 'para' ? inline(x.inlines) : block(x))).join(' ')}</div>`).join('')}</section>`;
     case 'list': {
       const tag = b.ordered ? 'ol' : 'ul';
@@ -140,6 +145,8 @@ table{border-collapse:collapse;margin:0 0 ${s.body.paragraphAfter}pt;max-width:1
 th,td{border:.5pt solid ${s.table.border};padding:3pt 6pt;vertical-align:top}
 th{background:${s.table.headerBackground}}
 .img{color:#777;font-style:italic}
+figure.diagram{margin:0 0 ${s.body.paragraphAfter}pt;text-align:center;page-break-inside:avoid}
+figure.diagram img{max-width:100%;height:auto}
 sup.cm{font-size:.75em;line-height:0}sup.cm a{text-decoration:none;color:#8a5a00}mark.hl{background:#fff2a8;color:inherit}\n.comments{margin-top:14pt;font-size:${s.footnotes.sizePt}pt;line-height:1.3}.comments h2{font-size:1em;margin:0 0 4pt 0}.comment{margin:0 0 3pt 0}.comment-n{font-weight:bold;margin-right:4pt}\nsup.fn{font-size:.75em;line-height:0}sup.fn a{text-decoration:none;color:${s.link.color}}
 .notes{margin-top:14pt;font-size:${s.footnotes.sizePt}pt;color:${s.footnotes.color};font-style:${s.footnotes.italic ? 'italic' : 'normal'};line-height:1.3}
 .notes hr{border:0;border-top:.5pt solid #999;width:30%;margin:0 0 6pt 0}

@@ -1,4 +1,4 @@
-import { type Block, type Inline } from './doc';
+import { type Block, type DiagramImage, type Inline } from './doc';
 import { blocksHtml, escapeHtml as esc } from './html';
 import { SLIDE_PT, type Layout, type Region, type SlideTheme, defaultHolds } from './slideThemes';
 import { type LayoutRule, type Slide, type SlideBlock, buildSlides, chooseLayout } from './slides';
@@ -10,6 +10,8 @@ export interface RenderOptions {
   /** the address an image link gets in the page (null: not found) */
   imageSrc?: (url: string) => string | null;
   imageSize?: (url: string) => { w: number; h: number } | null;
+  /** pictures of the page's diagrams (see `parseDoc`) */
+  diagrams?: Readonly<Record<string, DiagramImage>>;
   /** extra CSS, such as the @font-face of the bundled fonts */
   css?: string;
   /** the slide to show first (0-based) */
@@ -120,7 +122,8 @@ function lineCount(blocks: Block[], cpl: number): number {
       case 'table': n += b.rows.length + 1; break;
       case 'quote':
       case 'div': n += lineCount(b.blocks, cpl - 2); break;
-      case 'image': n += 8; break;
+      case 'image':
+      case 'diagram': n += 8; break;
       default: break;
     }
   }
@@ -279,6 +282,8 @@ ${q}.r table { border-collapse: collapse; font-size: 0.85em }
 ${q}.r td, ${q}.r th { border: 1px solid ${theme.accent}55; padding: 0.15em 0.5em }
 ${q}.r a { color: ${theme.accent} }
 ${q}.r img.slide-img { max-width: 100%; max-height: 60%; object-fit: contain }
+${q}.r figure.diagram { margin: 0.3em 0; text-align: center; height: 100%; max-height: 100% }
+${q}.r figure.diagram img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 6px; padding: 0.3em; box-sizing: border-box }
 ${q}.r.images .cell { position: absolute; object-fit: contain }
 ${q}.bgimg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover }
 ${q}.bgdim { position: absolute; left: 0; top: 0; width: 100%; height: 100% }
@@ -389,7 +394,7 @@ ${PRESENTER_JS.replace('__W__', String(w)).replace('__H__', String(h)).replace('
 
 /** The whole presentation as one HTML page: shown one slide at a time (arrow keys, click), printed one slide to a page. */
 export function renderSlidesHtml(markdown: string, theme: SlideTheme, o: RenderOptions = {}): { html: string; presenter: string; placed: PlacedSlide[]; slides: string[] } {
-  const slides = buildSlides(markdown, o.imageSize ? { imageSize: o.imageSize } : {});
+  const slides = buildSlides(markdown, { ...(o.imageSize ? { imageSize: o.imageSize } : {}), ...(o.diagrams ? { diagrams: o.diagrams } : {}) });
   const placed = slides.map((s) => placeSlide(s, theme, o.rules ?? []));
   const { w, h } = SLIDE_PT[theme.size];
   const html = `<!doctype html>

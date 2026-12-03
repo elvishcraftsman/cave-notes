@@ -42,6 +42,8 @@ export type Block =
   /** a `::: name` block: its paragraphs take the named styles */
   | { t: 'div'; classes: string[]; blocks: Block[]; /** `{key=value}` pairs of the opening line (a slide's `layout=`) */ attrs?: Record<string, string> }
   | { t: 'code'; text: string; lang: string }
+  /** a diagram written as text (```mermaid), drawn beforehand by the app (see `parseDoc`'s `diagrams`) */
+  | { t: 'diagram'; lang: string; source: string; image: DiagramImage }
   | { t: 'hr' }
   /** a line of `+++`: the text after it starts on a new page */
   | { t: 'pagebreak' }
@@ -51,6 +53,41 @@ export type Block =
   | { t: 'image'; alt: string; url: string; side?: 'left' | 'right'; orient?: 'portrait' | 'landscape'; /** the rest of what follows the picture in `{…}` (crop, size, background: see slideImages.ts) */ attrs?: ImageAttrs }
   /** the footnotes of the document, in the order they are referred to; always the last block */
   | { t: 'notes'; items: Block[][]; /** the label of each footnote */ ids?: string[]; /** which footnotes were written inside a `::: count` block, and so are counted in the word count */ counted?: boolean[] };
+
+/**
+ * A diagram as a picture. Only the app can draw one (Mermaid needs a browser page), so it draws every diagram of a page
+ * before exporting it, and hands the pictures to `parseDoc`, by the diagram's text.
+ */
+export interface DiagramImage {
+  /** the picture as SVG (for HTML, PDF and slides) */
+  svg: string;
+  /** the picture as PNG, base64 without a `data:` prefix (for Word and OpenDocument); missing when it could not be made */
+  png?: string;
+  /** the natural size, in CSS pixels */
+  width: number;
+  height: number;
+}
+
+/** The fence languages drawn as diagrams. */
+export const DIAGRAM_LANGS: readonly string[] = ['mermaid'];
+
+/** How a diagram's text is looked up in the pictures: without the blank space at its end. */
+export const diagramKey = (source: string): string => source.replace(/\s+$/, '');
+
+/** The text of every diagram in a page (```mermaid blocks, at any depth), each once: what the app draws before an export. */
+export function diagramSources(markdown: string): string[] {
+  const out = new Set<string>();
+  const walk = (bs: readonly Block[]): void => {
+    for (const b of bs) {
+      if (b.t === 'code' && DIAGRAM_LANGS.includes(b.lang.toLowerCase())) out.add(diagramKey(b.text));
+      else if (b.t === 'quote' || b.t === 'div') walk(b.blocks);
+      else if (b.t === 'list') for (const it of b.items) walk(it.blocks);
+      else if (b.t === 'notes') for (const it of b.items) walk(it);
+    }
+  };
+  walk(parseDoc(markdown));
+  return [...out];
+}
 
 // ---------------------------------------------------------------- lettered and Roman markers
 // remark only knows "1."; such a marker is shown to it as a number of the same width, and its real text is kept by line.
@@ -223,6 +260,8 @@ const blankBetween = (endLine: number, startLine: number): boolean => {
 
 /** While slides are made: a picture written at the end (or the start) of a paragraph of text is a picture beside that text. */
 let splitImages = false;
+/** The pictures of the diagrams, while `parseDoc` runs. */
+let diagrams: Readonly<Record<string, DiagramImage>> | null = null;
 
 const hasWords = (nodes: Node[]): boolean => nodes.some((k) => !((k.type === 'text' && (k.value ?? '').trim() === '') || k.type === 'break'));
 
@@ -319,6 +358,14 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
       }
       case 'code':
         if (n.lang === 'view') break; // a database view is drawn live in the app; it has nothing to print
+        {
+          const lang = (n.lang ?? '').toLowerCase();
+          const image = DIAGRAM_LANGS.includes(lang) ? diagrams?.[diagramKey(n.value ?? '')] : undefined;
+          if (image) {
+            out.push({ t: 'diagram', lang, source: n.value ?? '', image });
+            break;
+          }
+        }
         out.push({ t: 'code', text: n.value ?? '', lang: n.lang ?? '' });
         break;
       case 'thematicBreak': out.push({ t: 'hr' }); break;
@@ -396,8 +443,9 @@ export function separateNumberedLists(markdown: string): string {
 }
 
 /** Read Markdown (frontmatter, lists of every kind, tables, task items) into blocks. */
-export function parseDoc(markdown: string, opts: { splitImages?: boolean } = {}): Block[] {
+export function parseDoc(markdown: string, opts: { splitImages?: boolean; /** pictures of the page's diagrams, by `diagramKey` of their text: a diagram without one stays code */ diagrams?: Readonly<Record<string, DiagramImage>> } = {}): Block[] {
   splitImages = opts.splitImages === true;
+  diagrams = opts.diagrams ?? null;
   // characters that cannot be written in XML (and would make Word report a damaged file) are dropped
   const clean = separateNumberedLists(markdown.replace(/\r\n?/g, '\n')).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
   // a page that begins with a horizontal rule is not front matter: the rule needs a closing fence and a non-blank line after it

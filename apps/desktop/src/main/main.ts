@@ -1472,7 +1472,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       if (r.canceled || !r.filePath) return null;
       if (ext === 'pdf') {
         // Chromium prints the same HTML the preview shows, with the style set's paper size and margins
-        const html = renderHtml(parseDoc(req.markdown), style, { title: req.title, css: fontFaceCss() });
+        const html = renderHtml(parseDoc(req.markdown, req.diagrams ? { diagrams: req.diagrams } : {}), style, { title: req.title, css: fontFaceCss() });
         const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
         const tmp = path.join(os.tmpdir(), `cave-export-${process.pid}-${Date.now()}.html`);
         try {
@@ -1485,7 +1485,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
           await fs.promises.rm(tmp, { force: true });
         }
       } else {
-        const bytes = (await exportPage(req.markdown, ext, style, req.title)) as Uint8Array;
+        const bytes = (await exportPage(req.markdown, ext, style, req.title, req.diagrams)) as Uint8Array;
         await fs.promises.writeFile(r.filePath, bytes);
       }
       return r.filePath;

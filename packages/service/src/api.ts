@@ -964,7 +964,8 @@ export interface MainApi {
   exportPresentation(req: { html: string; format: 'pdf' | 'html'; defaultName: string; /** the title of the save dialog (default: Export Presentation) */ title?: string }): Promise<string | null>;
   /** Ask where to save some bytes (a table as CSV, Excel or OpenDocument) and write them there; null if cancelled. */
   saveDataFile(req: { title: string; defaultName: string; extension: string; label: string; data: string | Uint8Array }): Promise<string | null>;
-  exportDocument(req: { format: 'docx' | 'odt' | 'pdf'; markdown: string; title: string; style: Record<string, unknown>; defaultName: string }): Promise<string | null>;
+  /** `diagrams`: pictures of the page's diagrams, drawn by the window (only it can draw them), by their text */
+  exportDocument(req: { format: 'docx' | 'odt' | 'pdf'; markdown: string; title: string; style: Record<string, unknown>; defaultName: string; diagrams?: Record<string, { svg: string; png?: string; width: number; height: number }> }): Promise<string | null>;
   /** Ask for a settings file and apply it. Returns what was applied, or null if cancelled. Throws if the file is not a settings file. */
   importSettings(): Promise<Partial<Settings> | null>;
 }

@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { type ChangeSpec, EditorSelection, type EditorState, type Extension, Prec, Transaction, type TransactionSpec } from '@codemirror/state';
+import { type ChangeSpec, EditorSelection, type EditorState, type Extension, Facet, Prec, Transaction, type TransactionSpec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 
@@ -183,9 +183,49 @@ export function replaceWrappingMark(curly = true): Extension {
   );
 }
 
+/** Whether smart quotes are on in this editor: for the places typed in outside its text (table cells), which follow it. */
+export const smartQuotesOn = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
+
+/**
+ * Text that is not the page's own lines (a table cell's): does a quote typed after `before` stay straight? In code (an odd
+ * number of backticks before it), a link's destination, a wikilink, an HTML tag, and an expression (`${…}`, where quotes
+ * mark strings).
+ */
+function plainText(before: string): boolean {
+  if (((before.match(/`/g) ?? []).length & 1) === 1) return true;
+  if (/\$\{[^}]*$/.test(before)) return true;
+  if (/\[\[[^\]\n]*$/.test(before) || /\]\([^)\n]*$/.test(before) || /<[A-Za-z/!][^>\n]*$/.test(before)) return true;
+  return false;
+}
+
+/** The curly quote that `ch`, typed after `before` in a table cell, becomes; null where it stays straight. */
+export function curlyQuoteFor(before: string, ch: '"' | "'"): string | null {
+  if (plainText(before)) return null;
+  const open = opens(before);
+  return ch === '"' ? (open ? LEFT_DOUBLE : RIGHT_DOUBLE) : open ? LEFT_SINGLE : RIGHT_SINGLE;
+}
+
+/**
+ * Where, in the text before the cursor in a table cell, the straight apostrophes of the word just typed are (between two
+ * letters, the word maybe followed by one space): what a phone keyboard's autocorrect wrote, to make curly.
+ */
+export function straightApostrophesIn(before: string): number[] {
+  const trimmed = before.replace(/\s$/, '');
+  const word = /[\p{L}\p{N}'\u2019]+$/u.exec(trimmed);
+  if (!word) return [];
+  const out: number[] = [];
+  for (let i = 1; i < word[0].length - 1; i++) {
+    if (word[0][i] !== "'" || !/\p{L}/u.test(word[0][i - 1] as string) || !/\p{L}/u.test(word[0][i + 1] as string)) continue;
+    const at = word.index + i;
+    if (!plainText(before.slice(0, at))) out.push(at);
+  }
+  return out;
+}
+
 /** The extension: handles " and ' as they are typed, ahead of the bracket auto-closer. */
 export function smartQuotes(): Extension {
   return [
+    smartQuotesOn.of(true),
     Prec.high(
       EditorView.inputHandler.of((view, from, to, text) => {
         if ((text !== '"' && text !== "'") || view.composing) return false;

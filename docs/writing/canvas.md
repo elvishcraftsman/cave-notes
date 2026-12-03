@@ -81,6 +81,7 @@ The picture is stored by its path, so it follows nothing: if the file is moved o
 - **Label it:** double-click the arrow, or **Edit Label** in the right-click menu.
 - **Arrowheads:** select the arrow and press the arrow button in the little bar above it, or the arrowheads button in the sidebar. Each press goes to the next of four looks: `→` an arrowhead at the far end, `←` at the near end, `↔` at both, `—` at neither.
 - **Colour:** the little bar above a selected arrow or card offers the six preset colours; the sidebar offers any colour.
+- **Line:** the sidebar makes an arrow solid, dashed or dotted, and sets how thick it is drawn.
 
 Edges leave from the middle of a side of a card.
 
@@ -116,6 +117,10 @@ The 👁 button at the bottom right switches a canvas to **view mode**: nothing 
 
 Dragging still moves the view, so you can look around, and the sidebar still lists and selects the objects. The ✎ button goes back to editing. The mode is remembered, so a canvas you keep for looking at can open that way. A canvas on a page that is read-only (a page of the documentation, say) is always in view mode.
 
+## From a diagram
+
+A Mermaid flowchart written in a page can be made into a canvas laid out like it: see [Diagrams](diagrams.md#convert-to-canvas).
+
 ## A canvas inside a page
 
 `![[Name]]` (or `![[Name.canvas]]`) alone on a line shows the canvas inside the page, like any other embed:
@@ -139,11 +144,11 @@ Dragging still moves the view, so you can look around, and the sidebar still lis
 
 ## The file
 
-The file is laid out as Obsidian writes it: tabs, **one card and one arrow per line**. Changing one card changes one line, so a sync can merge two edits to different cards, and a diff stays readable. Anything in the file this app does not know (a field another program added) is kept exactly as it was. A picture behind a card is stored in `background` and `backgroundStyle` (`cover`, `ratio` or `repeat`), the fields JSON Canvas names for the background of a group, here used for every kind of card. The rest of a card's look is stored in four fields of its own, `shape`, `fill`, `borderStyle` and `borderWidth`, that Obsidian ignores and keeps. A file that is not valid JSON is shown as text, so it can be repaired and is never overwritten.
+The file is laid out as Obsidian writes it: tabs, **one card and one arrow per line**. Changing one card changes one line, so a sync can merge two edits to different cards, and a diff stays readable. Anything in the file this app does not know (a field another program added) is kept exactly as it was. A picture behind a card is stored in `background` and `backgroundStyle` (`cover`, `ratio` or `repeat`), the fields JSON Canvas names for the background of a group, here used for every kind of card. The rest of a card's look is stored in four fields of its own, `shape`, `fill`, `borderStyle` and `borderWidth`, and an arrow's line in two, `lineStyle` and `lineWidth`, that Obsidian ignores and keeps. A file that is not valid JSON is shown as text, so it can be repaired and is never overwritten.
 
 ## Limits
 
 - Pictures and page previews are drawn small; a card far off screen is not drawn until you come near it.
 - Edges leave from the middle of a side; a free-floating end is not possible (the format has none).
 - Pages that are not Markdown and are not pictures show their name only.
-- Obsidian shows the colour of a card but not its shape, fill or border style.
+- Obsidian shows the colour of a card but not its shape, fill or border style, nor the line style and width of an arrow.

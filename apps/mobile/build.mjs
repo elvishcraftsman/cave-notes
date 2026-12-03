@@ -28,6 +28,8 @@ await build({
 await build({ ...webWorkerBuildOptions(), outfile: 'www/service-worker.js', sourcemap: true, logLevel: 'warning' });
 await cp(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), 'www/sqlite3.wasm');
 await cp('src/index.html', 'www/index.html');
+// Mermaid, loaded only when a page has a diagram
+await cp(require.resolve('mermaid/dist/mermaid.min.js'), 'www/mermaid.min.js');
 // the documentation, as one file (the app writes it out as a folder when it is asked to show it)
 const docs = {};
 const walk = async (dir, rel = '') => {

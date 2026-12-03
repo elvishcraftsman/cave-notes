@@ -1,8 +1,9 @@
 import {
-  AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, LevelFormat, PageBreak, PageNumber, Packer, Paragraph, ShadingType, Tab, TabStopType, Table, TableCell, TableRow, TextRun, WidthType,
+  AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, ImageRun, LevelFormat, PageBreak, PageNumber, Packer, Paragraph, ShadingType, Tab, TabStopType, Table, TableCell, TableRow, TextRun, WidthType,
   type ILevelsOptions, type ParagraphChild,
 } from 'docx';
 import type { Block, Inline, ListKind } from './doc';
+import { fitDiagram, fromBase64 } from './diagrams';
 import { PAGE_CM, hasHeaderFooter, headerFooterDiffers, hfTokens, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
 
 const twip = (cm: number): number => Math.round((cm / 2.54) * 1440);
@@ -101,7 +102,9 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
 
   function convert(bs: Block[], ctx: { quote: number; list: { ref: string; level: number } | null; hang?: number; named?: NamedStyle }): Array<Paragraph | Table> {
     const out: Array<Paragraph | Table> = [];
-    for (const [bi, b] of bs.entries()) {
+    for (const [bi, given] of bs.entries()) {
+      // a diagram that could not be made into a PNG is printed as its text
+      const b: Block = given.t === 'diagram' && !given.image.png ? { t: 'code', text: given.source, lang: given.lang } : given;
       switch (b.t) {
         case 'heading': {
           const h = style.headings[b.level - 1]!;
@@ -148,6 +151,17 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
         case 'pagebreak': out.push(new Paragraph({ spacing: { before: 0, after: 0 }, children: [new PageBreak()] })); break;
         case 'notes': break;
         case 'image': out.push(new Paragraph({ spacing: spacing(), children: [new TextRun({ text: `[${b.alt || 'image'}]`, italics: true, color: '777777' })] })); break;
+        case 'diagram': {
+          const size = fitDiagram(b.image, style);
+          const name = `${b.lang} diagram`;
+          out.push(new Paragraph({
+            alignment: AlignmentType.CENTER,
+            keepLines: true,
+            spacing: spacing(),
+            children: [new ImageRun({ type: 'png', data: fromBase64(b.image.png!), transformation: size, altText: { name, description: b.source, title: name } })],
+          }));
+          break;
+        }
         case 'list': {
           const level = ctx.list ? ctx.list.level + 1 : 0;
           let ref = 'bullets';

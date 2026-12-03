@@ -281,6 +281,24 @@ suite('view blocks', () => {
     for (const d of state.facet(EditorView.decorations)) if (typeof d !== 'function') (d as import('@codemirror/view').DecorationSet).between(0, other.length, () => void n++);
     expect(n).toBe(0);
   });
+  it('draws the other languages a host names, and gives the drawing the language', () => {
+    const langs: string[] = [];
+    const multi = { languages: ['view', 'mermaid'], mount: (_el: HTMLElement, _s: string, api: { lang?: string }) => { langs.push(api.lang ?? ''); return () => {}; } };
+    const text = '```mermaid\nflowchart LR\n  A --> B\n```\n\n```js\nx\n```\n\nend';
+    const at = (anchor: number): number => {
+      const state = EditorState.create({ doc: text, selection: { anchor }, extensions: [markdownSupport(), blockWidgets(), viewBlockHost.of(multi)] });
+      let n = 0;
+      for (const d of state.facet(EditorView.decorations)) if (typeof d !== 'function') (d as import('@codemirror/view').DecorationSet).between(0, text.length, () => void n++);
+      return n;
+    };
+    expect(at(text.length)).toBe(1); // the diagram only; the js block stays code
+    expect(at(text.indexOf('A -->'))).toBe(0); // cursor inside: the source, and no delete button (that is for views)
+    // a host without `languages` draws only views
+    const state = EditorState.create({ doc: text, selection: { anchor: text.length }, extensions: [markdownSupport(), blockWidgets(), viewBlockHost.of(host)] });
+    let n = 0;
+    for (const d of state.facet(EditorView.decorations)) if (typeof d !== 'function') (d as import('@codemirror/view').DecorationSet).between(0, text.length, () => void n++);
+    expect(n).toBe(0);
+  });
 });
 
 suite('links written as buttons', () => {

@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { Block, Inline, ListKind } from './doc';
+import { fitDiagram, fromBase64 } from './diagrams';
 import { hasHeaderFooter, headerFooterDiffers, hfTokens, PAGE_CM, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
 
 const esc = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -8,7 +9,7 @@ const cm = (n: number): string => `${Math.round(n * 1000) / 1000}cm`;
 
 const QUOTE_LEVELS = 6;
 const NUM_FORMAT: Record<ListKind, string> = { decimal: '1', alpha: 'a', ALPHA: 'A', roman: 'i', ROMAN: 'I' };
-const NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"';
+const NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"';
 
 function listStyle(name: string, kind: ListKind | 'bullet', indent: number): string {
   const levels = Array.from({ length: 9 }, (_, i) => {
@@ -165,9 +166,13 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
     return e.name;
   };
 
+  // the diagrams' pictures, put in the file's Pictures folder
+  const pictures: Array<{ path: string; data: Uint8Array }> = [];
   function body(bs: Block[], quote: number, para = 'Body', top = false, inDiv: NamedStyle | null = null): string {
     return bs
-      .map((x, bi) => {
+      .map((given, bi) => {
+        // a diagram that could not be made into a PNG is printed as its text
+        const x: Block = given.t === 'diagram' && !given.image.png ? { t: 'code', text: given.source, lang: given.lang } : given;
         switch (x.t) {
           case 'heading': return `<text:h text:style-name="H${x.level}" text:outline-level="${x.level}">${inl(x.inlines)}</text:h>`;
           case 'para': {
@@ -184,6 +189,14 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
           case 'hr': return '<text:p text:style-name="Rule"/>';
           case 'pagebreak': return '<text:p text:style-name="PageBreak"/>';
           case 'image': return `<text:p text:style-name="Body"><text:span text:style-name="Dim">[${esc(x.alt || 'image')}]</text:span></text:p>`;
+          case 'diagram': {
+            const path = `Pictures/diagram-${pictures.length + 1}.png`;
+            pictures.push({ path, data: fromBase64(x.image.png!) });
+            const size = fitDiagram(x.image, style);
+            const cmOf = (px: number): string => `${((px / 96) * 2.54).toFixed(3)}cm`;
+            const name = `${x.lang} diagram`;
+            return `<text:p text:style-name="Figure"><draw:frame draw:name="${esc(`${name} ${pictures.length}`)}" text:anchor-type="as-char" svg:width="${cmOf(size.width)}" svg:height="${cmOf(size.height)}" draw:z-index="0"><draw:image xlink:href="${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:title>${esc(name)}</svg:title><svg:desc>${esc(x.source)}</svg:desc></draw:frame></text:p>`;
+          }
           case 'list': return serialize(listToks(x, quote, 0));
           case 'table': return tableXml(x);
         }
@@ -255,6 +268,7 @@ ${par('ListLast', 'Body', `fo:margin-bottom="${pt(b.paragraphAfter)}"`)}
 ${anyHeader ? runPar('RunHeader', style.header) : ''}
 ${anyFooter ? runPar('RunFooter', style.footer) : ''}
 ${par('PageBreak', 'Body', 'fo:margin-top="0cm" fo:margin-bottom="0cm" fo:line-height="100%" fo:break-after="page"', 'fo:font-size="1pt"')}
+${par('Figure', 'Body', 'fo:text-align="center" fo:keep-together="always"')}
 ${par('Rule', 'Body', 'fo:border-bottom="0.75pt solid #999999" fo:margin-bottom="6pt"')}
 <style:style style:name="Footnote_20_Symbol" style:display-name="Footnote Symbol" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>
 <style:style style:name="Footnote_20_anchor" style:display-name="Footnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>
@@ -275,7 +289,7 @@ ${listStyles.join('')}
 <office:body><office:text>${content}</office:text></office:body></office:document-content>`;
 
   const meta = `<?xml version="1.0" encoding="UTF-8"?><office:document-meta ${NS} office:version="1.3"><office:meta><dc:title>${esc(opts.title ?? '')}</dc:title><meta:generator>Cave Notes</meta:generator></office:meta></office:document-meta>`;
-  const manifest = `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
+  const manifest = `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>${pictures.map((p) => `<manifest:file-entry manifest:full-path="${p.path}" manifest:media-type="image/png"/>`).join('')}</manifest:manifest>`;
 
   const zip = new JSZip();
   // the mimetype file must come first and be stored, not compressed
@@ -284,5 +298,6 @@ ${listStyles.join('')}
   zip.file('content.xml', contentXml);
   zip.file('styles.xml', styles);
   zip.file('meta.xml', meta);
+  for (const p of pictures) zip.file(p.path, p.data);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

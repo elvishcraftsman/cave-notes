@@ -99,6 +99,8 @@ export interface ViewBlockApi {
   readonly readOnly?: boolean;
   /** Delete the whole block from the page (Undo brings it back). */
   remove(): void;
+  /** The fence's language, lower case (`view`, `mermaid`, …): a host that draws several kinds of block tells them apart by it. */
+  readonly lang?: string;
 }
 
 /** The app supplies this to draw the contents of a ```view block; the editor only gives it a place to draw. */
@@ -106,6 +108,8 @@ export interface ViewBlockApi {
 export type ViewBlockHandle = (() => void) | { destroy(): void; update?(source: string): void };
 
 export interface ViewBlockHost {
+  /** The fence languages this host draws, lower case. Without it, only ```view. */
+  readonly languages?: readonly string[];
   /** Draw into `el`. */
   mount(el: HTMLElement, source: string, api: ViewBlockApi): ViewBlockHandle;
 }
@@ -121,30 +125,36 @@ export function fenceInner(state: EditorState, from: number, to: number): { from
   return { from: innerFrom, to: closed ? last.from : to };
 }
 
-const isViewFence = (state: EditorState, from: number, to: number): boolean => {
-  const info = /^\s*(?:```|~~~)\s*([^\s`]*)/.exec(state.doc.lineAt(from).text);
-  return !!info && info[1]!.toLowerCase() === 'view' && to > from;
+/** The language of a fenced block the host draws (`view`, `mermaid`, …), or null for a block that stays code. */
+const drawnFence = (state: EditorState, from: number, to: number, host: ViewBlockHost): string | null => {
+  const info = /^\s*(?:```|~~~)\s*([^\s`{]*)/.exec(state.doc.lineAt(from).text);
+  if (!info || to <= from) return null;
+  const lang = info[1]!.toLowerCase();
+  return (host.languages ?? ['view']).includes(lang) ? lang : null;
 };
 
-type BlockEl = HTMLElement & { __cleanup?: () => void; __host?: ViewBlockHost; __update?: (source: string) => void };
+type BlockEl = HTMLElement & { __cleanup?: () => void; __host?: ViewBlockHost; __lang?: string; __update?: (source: string) => void };
 
 class ViewBlockWidget extends WidgetType {
   constructor(
     readonly source: string,
     readonly host: ViewBlockHost,
+    readonly lang = 'view',
   ) {
     super();
   }
   override eq(o: ViewBlockWidget): boolean {
-    return o.source === this.source && o.host === this.host;
+    return o.source === this.source && o.host === this.host && o.lang === this.lang;
   }
   override get estimatedHeight(): number {
     return 160;
   }
   override toDOM(view: EditorView): HTMLElement {
     const el = document.createElement('div');
-    el.className = 'cm-view-block';
+    el.className = this.lang === 'view' ? 'cm-view-block' : `cm-view-block cm-${this.lang}-block`;
+    const lang = this.lang;
     const api: ViewBlockApi = {
+      lang,
       updateSource: (next) => {
         const pos = view.posAtDOM(el);
         let node = syntaxTree(view.state).resolveInner(pos, 1);
@@ -171,6 +181,7 @@ class ViewBlockWidget extends WidgetType {
     ro?.observe(el);
     const slot = el as BlockEl;
     slot.__host = this.host;
+    slot.__lang = this.lang;
     slot.__update = typeof handle === 'object' ? handle.update?.bind(handle) : undefined;
     slot.__cleanup = () => {
       ro?.disconnect();
@@ -182,7 +193,7 @@ class ViewBlockWidget extends WidgetType {
   /** Settings changed: let the drawing update itself in place, so its open panels and position survive. */
   override updateDOM(dom: HTMLElement): boolean {
     const slot = dom as BlockEl;
-    if (slot.__host !== this.host || !slot.__update) return false;
+    if (slot.__host !== this.host || slot.__lang !== this.lang || !slot.__update) return false;
     slot.__update(this.source);
     return true;
   }
@@ -262,13 +273,14 @@ function compute(state: EditorState): DecorationSet {
   const host = state.facet(viewBlockHost);
   syntaxTree(state).iterate({
     enter: (ref) => {
-      if (host && ref.name === 'FencedCode' && isViewFence(state, ref.from, ref.to)) {
+      const lang = host && ref.name === 'FencedCode' ? drawnFence(state, ref.from, ref.to, host) : null;
+      if (host && lang) {
         if (inside(ref.from, ref.to)) {
-          out.push(Decoration.widget({ widget: new DeleteViewWidget(), side: 1 }).range(state.doc.lineAt(ref.from).to));
+          if (lang === 'view') out.push(Decoration.widget({ widget: new DeleteViewWidget(), side: 1 }).range(state.doc.lineAt(ref.from).to));
           return false;
         }
         const inner = fenceInner(state, ref.from, ref.to);
-        out.push(Decoration.replace({ widget: new ViewBlockWidget(state.doc.sliceString(inner.from, inner.to), host), block: true }).range(ref.from, ref.to));
+        out.push(Decoration.replace({ widget: new ViewBlockWidget(state.doc.sliceString(inner.from, inner.to), host, lang), block: true }).range(ref.from, ref.to));
         return false;
       }
       if (ref.name !== 'Table' && ref.name !== 'Frontmatter') return;
