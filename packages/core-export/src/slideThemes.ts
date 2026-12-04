@@ -113,7 +113,7 @@ function standardLayouts(p: Palette): Record<string, Layout> {
     section: { regions: { title: region([12, 34, 76, 32], { sizePt: 96, bold: true, color: p.accent, font: p.headingFont, valign: 'middle', fit: 'shrink' }) } },
     'title-content': { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: 'shrink' }), body: body([10, 34, 80, 50]) } },
     // text and no title: the text has the whole slide
-    'content-only': { regions: { body: body([10, 10, 80, 74], { valign: 'middle' }) } },
+    'content-only': { regions: { body: body([10, 10, 80, 80], { valign: 'middle' }) } },
     // a quotation, large, with its source under it
     quote: {
       regions: {

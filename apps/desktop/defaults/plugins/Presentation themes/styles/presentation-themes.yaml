@@ -56,7 +56,7 @@ presentation-themes:
       content-only:
         regions:
           body:
-            at: [ 10, 10, 80, 74 ]
+            at: [ 10, 10, 80, 80 ]
             valign: middle
             fit: shrink
             size: 52
@@ -251,7 +251,7 @@ presentation-themes:
       content-only:
         regions:
           body:
-            at: [ 10, 10, 80, 74 ]
+            at: [ 10, 10, 80, 80 ]
             valign: middle
             fit: shrink
             size: 52
@@ -446,7 +446,7 @@ presentation-themes:
       content-only:
         regions:
           body:
-            at: [ 10, 10, 80, 74 ]
+            at: [ 10, 10, 80, 80 ]
             valign: middle
             fit: shrink
             size: 52
@@ -642,7 +642,7 @@ presentation-themes:
       content-only:
         regions:
           body:
-            at: [ 10, 10, 80, 74 ]
+            at: [ 10, 10, 80, 80 ]
             valign: middle
             fit: shrink
             size: 52
