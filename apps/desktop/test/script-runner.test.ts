@@ -140,6 +140,8 @@ describe('scripts that need a terminal (sudo)', () => {
     const wrapper = fs.readFileSync(args[2]!, 'utf8');
     expect(wrapper).toContain(fs.realpathSync(path.join(root, 'Notes')));
     expect(wrapper).toContain('export CAVE_PAGE=');
+    // the pretend terminal never runs the wrapper, which is what would remove its folder
+    fs.rmSync(path.dirname(args[2]!), { recursive: true, force: true });
   });
 
   it.skipIf(!findBwrap())('in a terminal, the script still runs in the sandbox (unless it uses sudo)', async () => {
