@@ -930,7 +930,7 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
         <>
         <section>
           <h3>Screens</h3>
-          <p class="pref-hint">A page with <code>presentationTheme:</code> can be presented full screen. See the documentation page “Presentations”.</p>
+          <p class="pref-hint">A page with <code>presentation: true</code>, or with <code>::: slide</code> blocks, can be presented full screen. See the documentation page “Presentations”.</p>
           <label class="pref-field">
             <span class="pref-label">Show the slides on</span>
             <select value={s.presentScreen} onChange={(e) => ctl.setPreferences({ presentScreen: (e.currentTarget as HTMLSelectElement).value })}>
@@ -1982,6 +1982,10 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
   // a page that names its style (`exportStyle:`) starts with it
   const [name, setName] = useState(() => (ctl.docStats.value.style && ctl.exportStyleNamed(ctl.docStats.value.style) ? ctl.docStats.value.style : s.exportStyle));
   const [format, setFormat] = useState<'docx' | 'odt' | 'pdf'>(s.exportFormat);
+  // a page that is not a presentation but has `::: slide` blocks: export the page, its slides, or both (one PDF)
+  const hasSlides = ctl.slideMode.value === 'blocks';
+  const [what, setWhat] = useState<'page' | 'slides' | 'both'>('page');
+  const [slideFormat, setSlideFormat] = useState<'pdf' | 'html'>('pdf');
   const [busy, setBusy] = useState(false);
   const [pages, setPages] = useState<number | null>(null);
   const chosen = ctl.withWorkspaceStyles((all.find((x) => x.set.name === name) ?? all[0]!).set);
@@ -1996,8 +2000,14 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
   const html = useMemo(() => renderHtml(blocks, chosen, { title, paged: true, css: ctl.fontCss.value }), [blocks, chosen, title, ctl.fontCss.value]);
   const go = async (): Promise<void> => {
     setBusy(true);
-    ctl.setPreferences({ exportStyle: chosen.name, exportFormat: format });
-    const ok = await ctl.exportPage({ format, markdown, title, style: chosen as unknown as Record<string, unknown> });
+    if (what === 'slides') {
+      const ok = await ctl.exportPresentation(slideFormat);
+      setBusy(false);
+      if (ok) ctl.closeDialog();
+      return;
+    }
+    ctl.setPreferences({ exportStyle: chosen.name, ...(what === 'page' ? { exportFormat: format } : {}) });
+    const ok = what === 'both' ? await ctl.exportPageWithSlides({ markdown, title, style: chosen as unknown as Record<string, unknown> }) : await ctl.exportPage({ format, markdown, title, style: chosen as unknown as Record<string, unknown> });
     // the page remembers the style it was exported in: the next export, and the page count, start with it
     if (ok) await saveTheme();
     setBusy(false);
@@ -2012,14 +2022,41 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
     <Modal title="Export Page" onClose={() => ctl.closeDialog()} full>
       <div class="export-body">
         <div class="export-controls">
-          <label class="pref-field">
-            <span class="pref-label">Format</span>
-            <select aria-label="Format" value={format} onChange={(e) => setFormat((e.currentTarget as HTMLSelectElement).value as 'docx' | 'odt' | 'pdf')}>
-              <option value="docx">Word document (.docx)</option>
-              <option value="odt">OpenDocument text (.odt)</option>
-              <option value="pdf">PDF (.pdf)</option>
-            </select>
-          </label>
+          {hasSlides && (
+            <label class="pref-field">
+              <span class="pref-label">Export</span>
+              <select aria-label="What to export" value={what} onChange={(e) => setWhat((e.currentTarget as HTMLSelectElement).value as 'page' | 'slides' | 'both')}>
+                <option value="page">The page</option>
+                <option value="slides">The slides</option>
+                <option value="both">The page, with the slides after it</option>
+              </select>
+            </label>
+          )}
+          {what === 'slides' ? (
+            <label class="pref-field">
+              <span class="pref-label">Format</span>
+              <select aria-label="Format" value={slideFormat} onChange={(e) => setSlideFormat((e.currentTarget as HTMLSelectElement).value as 'pdf' | 'html')}>
+                <option value="pdf">PDF (.pdf)</option>
+                <option value="html">HTML page (.html)</option>
+              </select>
+            </label>
+          ) : what === 'both' ? (
+            <p class="pref-hint">One PDF: the page in the style set below, then its slides in the theme “{ctl.presentationTheme.value ?? ctl.presentationThemes()[0]?.name ?? ''}”.</p>
+          ) : (
+            <label class="pref-field">
+              <span class="pref-label">Format</span>
+              <select aria-label="Format" value={format} onChange={(e) => setFormat((e.currentTarget as HTMLSelectElement).value as 'docx' | 'odt' | 'pdf')}>
+                <option value="docx">Word document (.docx)</option>
+                <option value="odt">OpenDocument text (.odt)</option>
+                <option value="pdf">PDF (.pdf)</option>
+              </select>
+            </label>
+          )}
+          {what === 'slides' ? (
+            <div class="dialog-actions start">
+              <button class="pill-button" onClick={() => ctl.openPresentation(false)}>Preview Slides…</button>
+            </div>
+          ) : <>
           <label class="pref-field">
             <span class="pref-label">Style set</span>
             <select aria-label="Style set" value={chosen.name} onChange={(e) => setName((e.currentTarget as HTMLSelectElement).value)}>
@@ -2029,10 +2066,11 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
           <div class="dialog-actions start">
             <button class="pill-button" onClick={() => ctl.openExportStyles()}>Edit Styles…</button>
           </div>
-          {pages !== null && <p class="pref-hint export-pages">{pages === 1 ? '1 page' : `${pages} pages`}{format === 'pdf' ? '' : ' (Word and LibreOffice may break a page or two differently)'}</p>}
+          {pages !== null && <p class="pref-hint export-pages">{pages === 1 ? '1 page' : `${pages} pages`}{format === 'pdf' || what === 'both' ? '' : ' (Word and LibreOffice may break a page or two differently)'}</p>}
           {chosen.footnotes.endnotes ? <p class="pref-hint">This style puts the notes at the end of the document.</p> : null}
+          </>}
         </div>
-        <PagePreview html={html} style={chosen} title={title} onPages={setPages} />
+        {what === 'slides' ? <p class="pref-hint">The slides are the <code>::: slide</code> blocks of this page, in its slide theme.</p> : <PagePreview html={html} style={chosen} title={title} onPages={setPages} />}
       </div>
       <div class="dialog-actions">
         <button class="pill-button" onClick={() => ctl.closeDialog()}>Cancel</button>

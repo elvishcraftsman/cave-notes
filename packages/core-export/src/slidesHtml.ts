@@ -1,7 +1,7 @@
 import { type Block, type DiagramImage, type Inline } from './doc';
 import { blocksHtml, escapeHtml as esc } from './html';
 import { SLIDE_PT, type Layout, type Region, type SlideTheme, defaultHolds } from './slideThemes';
-import { type LayoutRule, type Slide, type SlideBlock, buildSlides, chooseLayout } from './slides';
+import { type LayoutRule, type Slide, type SlideBlock, type SlideMode, buildSlides, chooseLayout } from './slides';
 import { type ImageAttrs, cropFractions, cropStyle, fitImage, isCropped, shownAspect, slidePx } from './slideImages';
 
 export interface RenderOptions {
@@ -16,6 +16,8 @@ export interface RenderOptions {
   css?: string;
   /** the slide to show first (0-based) */
   start?: number;
+  /** the whole page (a presentation, the default) or only its `::: slide` blocks */
+  mode?: SlideMode;
 }
 
 export interface PlacedRegion {
@@ -394,7 +396,7 @@ ${PRESENTER_JS.replace('__W__', String(w)).replace('__H__', String(h)).replace('
 
 /** The whole presentation as one HTML page: shown one slide at a time (arrow keys, click), printed one slide to a page. */
 export function renderSlidesHtml(markdown: string, theme: SlideTheme, o: RenderOptions = {}): { html: string; presenter: string; placed: PlacedSlide[]; slides: string[] } {
-  const slides = buildSlides(markdown, { ...(o.imageSize ? { imageSize: o.imageSize } : {}), ...(o.diagrams ? { diagrams: o.diagrams } : {}) });
+  const slides = buildSlides(markdown, { ...(o.imageSize ? { imageSize: o.imageSize } : {}), ...(o.diagrams ? { diagrams: o.diagrams } : {}), ...(o.mode ? { mode: o.mode } : {}) });
   const placed = slides.map((s) => placeSlide(s, theme, o.rules ?? []));
   const { w, h } = SLIDE_PT[theme.size];
   const html = `<!doctype html>

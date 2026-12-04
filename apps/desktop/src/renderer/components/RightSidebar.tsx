@@ -98,7 +98,7 @@ export function Outline({ ctl }: { ctl: Controller }): JSX.Element {
   // a canvas has no headings: its sidebar lists what is on it, and the properties of what is selected
   if (cur?.exists && cv && /\.canvas$/i.test(cur.path)) return <CanvasObjects ctl={ctl} cv={cv} />;
   if (!cur?.exists) return <p class="empty-note">Open a page to see its headings.</p>;
-  if (ctl.presentationTheme.value) {
+  if (ctl.slideMode.value === 'page') {
     const slides = ctl.slideList.value;
     if (slides.length === 0) return <p class="empty-note">This presentation has no slides yet.</p>;
     // the slide the cursor is in: the last one that starts at or before the line at the top of the editor

@@ -35,7 +35,7 @@ export { codeScroll } from './codeScroll';
 export { listPaste, listPasteText } from './listPaste';
 export { codeActions, codeActionsTheme, codeBlocks, codeText, codeRunHost, SHELL_LANGS, type CodeBlockInfo, type CodeRunHost, type CodeRunResult } from './codeActions';
 export { AUTOMATION_LINK } from './livePreview';
-export { divs, divLines, divClasses, type DivLine } from './divs';
+export { divs, divLines, divLinesOf, divClasses, type DivLine } from './divs';
 export { conflicts, findConflicts, resolveConflict, CONFLICT_OPEN, CONFLICT_MID, CONFLICT_CLOSE, type Conflict, type Keep } from './conflicts';
 export { viewFileMode, viewFileFlag, type ViewFileApi, type ViewFileEditorHost } from './viewFile';
 export { canvasMode, canvasViewOf, textDiff, type CanvasEditorHost } from './canvas';

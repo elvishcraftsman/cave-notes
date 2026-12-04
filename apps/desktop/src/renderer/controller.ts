@@ -10,7 +10,7 @@ import { SearchSession, setSort, toggleToken, type SessionState } from '@cave-no
 import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-notes/ui-tree';
 import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
-import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withImageAttrs, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
+import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, hasSlideBlocks, withImageAttrs, type SlideMode, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
 import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
 import type { PermissionPrompt, PermissionStatus } from '../shared/api';
@@ -211,8 +211,13 @@ export class Controller {
     this.canvasTick.value++;
   }
   readonly activeHeading = signal(-1);
-  /** the theme the open page's front matter names with `presentationTheme:`; null when the page is not a presentation */
+  /** the theme the open page's front matter names with `presentationTheme:`; null when it names none (the first theme is used) */
   readonly presentationTheme = signal<string | null>(null);
+  /**
+   * Where the open page's slides are: `page` when it is a presentation (`presentation: true`), `blocks` when it is not but has
+   * `::: slide` blocks (only they are slides), null when it has none. A page with slides gets the Present button.
+   */
+  readonly slideMode = signal<SlideMode | null>(null);
   /** the slides of the open presentation, for the outline pane: the line each starts at, its title and the start of its text */
   readonly slideList = signal<Array<{ line: number; title: string; body: string }>>([]);
   /** Words, and (when the page names an `exportStyle`) pages or (in a presentation) slides, of the open page: shown under the outline. */
@@ -1429,6 +1434,28 @@ export class Controller {
         }
       }
       const saved = await this.main.exportDocument({ ...req, style: style as unknown as Record<string, unknown>, defaultName: req.title, diagrams });
+      if (saved) this.exportDone(saved);
+      return saved !== null;
+    } catch (e) {
+      this.toast(explain(e));
+      return false;
+    }
+  }
+
+  /**
+   * A page with `::: slide` blocks as one PDF: the page in an export style, then its slides in their theme, each part with its
+   * own page size.
+   */
+  async exportPageWithSlides(req: { markdown: string; title: string; style: Record<string, unknown> }): Promise<boolean> {
+    try {
+      const style = this.withWorkspaceStyles(req.style as unknown as StyleSet);
+      await this.loadFonts();
+      const diagrams = await exportDiagrams(req.markdown);
+      // as Export Page makes a PDF: cut into pages here when the notes go at the foot of each page, otherwise by the printer
+      const paged = !style.footnotes.endnotes && /\[\^[^\]\s]+\]/.test(req.markdown) ? await this.paginatedPrintHtml(req.markdown, style, req.title, diagrams) : null;
+      const page = paged ?? renderHtml(parseDoc(req.markdown, { diagrams }), style, { title: req.title, css: this.fontCss.value });
+      const { html: slides } = await this.buildPresentation(0, true, req.markdown);
+      const saved = await this.main.exportPdfParts({ parts: [page, slides], defaultName: req.title, title: 'Export Page' });
       if (saved) this.exportDone(saved);
       return saved !== null;
     } catch (e) {
@@ -3145,7 +3172,8 @@ export class Controller {
     }
     if (this.docStats.value.path !== cur.path) this.selectedWords.value = 0; // another page: its selection is not the old one
     const text = ed.text();
-    const segs = this.presentationTheme.value ? splitSlides(text) : null;
+    // a presentation lists its slides in the sidebar and counts them; a page with `::: slide` blocks is still a page
+    const segs = this.slideMode.value === 'page' ? splitSlides(text) : null;
     const slides = segs ? segs.length : null;
     this.slideList.value = segs ? segs.map((g) => slidePreview(g.from, g.text)) : [];
     const style = slides === null ? await this.exportStyleOf(cur.path, text) : null;
@@ -3163,14 +3191,22 @@ export class Controller {
     this.docStats.value = { path: cur.path, words: this.docStats.value.words, pages, slides: null, style, missing: set === null };
   }
 
-  /** Read `presentationTheme:` from the front matter of the open page (what makes a page a presentation). */
+  /**
+   * Read the open page's slides: `presentation: true` in its front matter makes it a presentation; otherwise its `::: slide`
+   * blocks, if it has any, are its slides. `presentationTheme:` names the theme either way.
+   */
   refreshPresentation(): void {
-    const text = this.editorRef?.text().slice(0, 6000) ?? '';
-    const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+    const all = this.editorRef?.text() ?? '';
+    const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(all.slice(0, 6000));
     const m = fm ? /^presentationTheme[ \t]*:[ \t]*(.*?)[ \t]*$/m.exec(fm[1]!) : null;
     const v = m ? m[1]!.replace(/^["']|["']$/g, '').trim() : '';
     const next = v === '' ? null : v;
     if (this.presentationTheme.value !== next) this.presentationTheme.value = next;
+    const mode: SlideMode | null = fm && /^presentation[ \t]*:[ \t]*["']?(?:true|yes|on)["']?[ \t]*(?:#.*)?$/im.test(fm[1]!) ? 'page' : hasSlideBlocks(all) ? 'blocks' : null;
+    if (this.slideMode.value !== mode) {
+      this.slideMode.value = mode;
+      this.scheduleStats();
+    }
   }
 
   /** The themes of this workspace: the built-in ones, then its own (`presentation-themes:`). */
@@ -3195,7 +3231,7 @@ export class Controller {
   /** Give slide `index` another layout (null: let the rules decide again). Edits the page itself. */
   setSlideLayout(index: number, layout: string | null): void {
     const ed = this.editorRef;
-    if (ed) this.rewriteEditor(setSlideLayout(ed.text(), index, layout));
+    if (ed) this.rewriteEditor(setSlideLayout(ed.text(), index, layout, this.slideMode.value ?? 'page'));
   }
 
   /** Change which theme the page asks for, in its front matter. */
@@ -3204,7 +3240,12 @@ export class Controller {
     if (!ed) return;
     const text = ed.text();
     const fm = /^(---[ \t]*\r?\n)([\s\S]*?)(\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$))/.exec(text);
-    if (!fm) return;
+    if (!fm) {
+      // a page with `::: slide` blocks may have no attributes yet
+      this.rewriteEditor(`---\npresentationTheme: ${name}\n---\n${text}`);
+      this.refreshPresentation();
+      return;
+    }
     const line = /^presentationTheme[ \t]*:.*$/m;
     const body = line.test(fm[2]!) ? fm[2]!.replace(line, `presentationTheme: ${name}`) : `${fm[2]}\npresentationTheme: ${name}`;
     this.rewriteEditor(`${fm[1]}${body}${fm[3]}${text.slice(fm[0].length)}`);
@@ -3275,6 +3316,7 @@ export class Controller {
     const diagrams = await exportDiagrams(md).catch(() => ({}));
     const look = this.active ? this.looks.value[this.active.root] : undefined;
     const { html, presenter, placed, slides } = renderSlidesHtml(md, theme, {
+      mode: this.slideMode.value ?? 'page',
       title: this.current.value ? pageTitleOf(this.current.value.path) : 'Presentation',
       rules: cleanRules(look?.presentation?.rules),
       imageSrc: (u) => this.assetUrl(u.replace(/^<|>$/g, '')),
@@ -3283,7 +3325,7 @@ export class Controller {
       start,
     });
     const warnings = themeWarnings(theme);
-    if (!themes.some((t) => t.name.toLowerCase() === want)) warnings.unshift(`There is no theme called “${this.presentationTheme.value}”, so “${theme.name}” is used.`);
+    if (want !== '' && !themes.some((t) => t.name.toLowerCase() === want)) warnings.unshift(`There is no theme called “${this.presentationTheme.value}”, so “${theme.name}” is used.`);
     void forFile;
     return { html, presenter, placed, slides, css: slideCss(theme, '.deck-scope'), theme, warnings };
   }
@@ -3306,21 +3348,24 @@ export class Controller {
     }
   }
 
-  async exportPresentation(format: 'pdf' | 'html'): Promise<void> {
+  /** Export the slides of the open page. Resolves true when a file was saved. */
+  async exportPresentation(format: 'pdf' | 'html'): Promise<boolean> {
     const cur = this.current.value;
-    if (!cur) return;
+    if (!cur) return false;
     const { html } = await this.buildPresentation(0, true);
     try {
       const saved = await this.main.exportPresentation({ html, format, defaultName: pageTitleOf(cur.path) });
       if (saved) this.exportDone(saved);
+      return saved !== null;
     } catch (e) {
       this.toast(explain(e));
+      return false;
     }
   }
 
   openPresentation(present: boolean): void {
     this.refreshPresentation();
-    if (!this.presentationTheme.value) return;
+    if (!this.slideMode.value) return;
     if (present) void this.startPresenting(0);
     else this.dialog.value = { kind: 'presentation', present: false };
   }

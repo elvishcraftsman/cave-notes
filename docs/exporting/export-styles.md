@@ -150,7 +150,7 @@ Aquinas, Thomas. *Summa Theologiae*. Notre Dame: Ave Maria Press, 1981.
 :::
 ```
 
-Every paragraph in the block takes the style. `::: {.hanging}` and Pandoc's `::: {custom-style="Name"}` mean the same; several names (`::: hanging wide`) combine, later ones winning. The closing line is `:::` alone. Blocks work at the top level of a page, and a `:::` line inside a code block is only text. In the editor the lines of a block are shown with the style, and the colon lines are dimmed.
+Every paragraph in the block takes the style. `::: {.hanging}` and Pandoc's `::: {custom-style="Name"}` mean the same; several names (`::: hanging wide`) combine, later ones winning. The closing line is `:::` alone. Blocks work at the top level of a page and in list items (indent the colon lines to the item's text, as you would a code block), and a `:::` line inside a code block is only text. In the editor a block has a thin frame around it, the colon lines dimmed at its top and bottom, and its lines are shown with the style; a block inside a block gets a frame of its own.
 
 ### Blocks inside blocks, and leaving a block out of the word count
 

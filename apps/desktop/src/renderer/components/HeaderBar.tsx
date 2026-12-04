@@ -72,8 +72,8 @@ export function HeaderBar({ ctl }: { ctl: Controller }): JSX.Element {
               <Icon name="sidebar-right" />
             </button>
           )}
-          {ws && ctl.presentationTheme.value && <div class="menu-anchor">
-            <button class={`icon-button ${pres ? 'active' : ''}`} title="Present this page as slides" aria-label="Present" aria-haspopup="menu" aria-expanded={pres} onClick={() => setPres(!pres)}>
+          {ws && ctl.slideMode.value && <div class="menu-anchor">
+            <button class={`icon-button ${pres ? 'active' : ''}`} title={ctl.slideMode.value === 'page' ? 'Present this page as slides' : 'Present the slides of this page (its ::: slide blocks)'} aria-label="Present" aria-haspopup="menu" aria-expanded={pres} onClick={() => setPres(!pres)}>
               <Icon name="presentation" />
             </button>
             <Popover open={pres} onClose={() => setPres(false)}>

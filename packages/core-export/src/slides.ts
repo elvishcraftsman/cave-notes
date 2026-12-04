@@ -1,10 +1,75 @@
-import { type Block, type DiagramImage, parseDoc, slideBreaks } from './doc';
+import { type Block, type DiagramImage, divSpec, parseDoc, slideBreaks } from './doc';
 import type { ImageAttrs } from './slideImages';
 
 /**
- * Slides. A page whose front matter has `presentationTheme:` is a presentation: horizontal rules (`---`) on a line of their
- * own separate the slides. Each slide's blocks are sorted into kinds, and the kinds decide the layout.
+ * Slides. A page whose front matter says `presentation: true` is a presentation: horizontal rules (`---`) on a line of their
+ * own separate the slides. Any other page can hold slides in blocks marked `slide` (`::: slide` … `:::`): only what is in
+ * them is cut into slides, the same way. Each slide's blocks are sorted into kinds, and the kinds decide the layout.
  */
+
+/** Where the slides of a page are: the whole page (a presentation), or only its `::: slide` blocks. */
+export type SlideMode = 'page' | 'blocks';
+
+/** A `::: slide` block: the lines of its fences (1-based; `close` is one past the last line when it is never closed) and the indent of its opening fence. */
+export interface SlideBlockRange {
+  open: number;
+  close: number;
+  indent: number;
+}
+
+/**
+ * The `::: slide` blocks of a page (`::: slide`, `::: {.slide}`, with other classes too), outside code and the front matter.
+ * One inside another slide block is part of that one. A fence may be indented, as it is in a list item.
+ */
+export function slideBlocks(markdown: string): SlideBlockRange[] {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const out: SlideBlockRange[] = [];
+  const stack: Array<{ len: number; slide: boolean; open: number; indent: number }> = [];
+  let i = 0;
+  if (/^---[ \t]*$/.test(lines[0] ?? '')) {
+    for (let j = 1; j < lines.length; j++) {
+      if (/^(---|\.\.\.)[ \t]*$/.test(lines[j]!)) {
+        i = j + 1;
+        break;
+      }
+    }
+  }
+  let code: string | null = null;
+  const closeTo = (depth: number, line: number): void => {
+    while (stack.length > depth) {
+      const top = stack.pop()!;
+      if (top.slide && !stack.some((x) => x.slide)) out.push({ open: top.open, close: line, indent: top.indent });
+    }
+  };
+  for (; i < lines.length; i++) {
+    const text = lines[i]!;
+    const c = /^[ \t]*(`{3,}|~{3,})/.exec(text);
+    if (c) {
+      code = code === null ? c[1]![0]! : code === c[1]![0] ? null : code;
+      continue;
+    }
+    if (code !== null) continue;
+    const many = /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(text);
+    if (many) {
+      closeTo(Math.max(0, stack.length - many[1]!.split(/[ \t]+/).length), i + 1);
+      continue;
+    }
+    const f = /^([ \t]*)(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(text);
+    if (!f) continue;
+    const len = f[2]!.length;
+    if (f[3] === '') {
+      const at = stack.map((x) => x.len).lastIndexOf(len);
+      if (at >= 0) closeTo(at, i + 1);
+      continue;
+    }
+    stack.push({ len, slide: divSpec(f[3]!).classes.includes('slide'), open: i + 1, indent: f[1]!.replace(/\t/g, '    ').length });
+  }
+  closeTo(0, lines.length + 1);
+  return out.sort((a, b) => a.open - b.open);
+}
+
+/** Whether a page has any `::: slide` blocks. */
+export const hasSlideBlocks = (markdown: string): boolean => /^[ \t]*:{3,}[ \t]*(?:\{[^}\n]*\.slide\b|[^{\n]*\bslide\b)/m.test(markdown) && slideBlocks(markdown).length > 0;
 
 /** What a block of a slide is. `landscape` and `portrait` are images (by their shape); `text` is anything that is not a heading, image or caption. */
 export type SlideKind = 'title' | 'subtitle' | 'text' | 'text-left' | 'text-right' | 'landscape' | 'portrait' | 'caption';
@@ -54,6 +119,8 @@ export interface SlideOptions {
   imageSize?: (url: string) => { w: number; h: number } | null;
   /** pictures of the diagrams, as for `parseDoc` */
   diagrams?: Readonly<Record<string, DiagramImage>>;
+  /** the whole page (a presentation, the default) or only its `::: slide` blocks */
+  mode?: SlideMode;
 }
 
 /** The definitions of footnotes (`[^id]: text`, with their indented lines) found anywhere in the text. */
@@ -91,7 +158,37 @@ export function noteLetter(k: number): string {
  * The page cut into slides, as the lines each takes (empty slides are left out): at each horizontal rule, and before a
  * heading that follows something that is not a heading.
  */
-export function splitSlides(markdown: string): Array<{ from: number; to: number; text: string }> {
+export function splitSlides(markdown: string, mode: SlideMode = 'page'): Array<{ from: number; to: number; text: string }> {
+  if (mode === 'page') return splitPage(markdown);
+  // each `::: slide` block on its own: the page with everything else blanked out (so the line numbers stay the page's), and
+  // the block's lines taken back to its fence's indent (a block in a list item)
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const out: Array<{ from: number; to: number; text: string }> = [];
+  for (const b of slideBlocks(markdown)) {
+    const only = lines.map((l, k) => (k + 1 > b.open && k + 1 < b.close ? dedent(l, b.indent) : ''));
+    const last = Math.min(b.close - 1, lines.length);
+    for (const g of splitPage(only.join('\n'))) {
+      // the blank lines around the block belong to no slide
+      const from = Math.max(g.from, b.open + 1);
+      const to = Math.min(g.to, last);
+      if (from <= to) out.push({ from, to, text: only.slice(from - 1, to).join('\n') });
+    }
+  }
+  return out;
+}
+
+/** A line with up to `n` columns of its indent taken off. */
+function dedent(line: string, n: number): string {
+  let col = 0;
+  let k = 0;
+  while (k < line.length && col < n && (line[k] === ' ' || line[k] === '\t')) {
+    col += line[k] === '\t' ? 4 - (col % 4) : 1;
+    k++;
+  }
+  return line.slice(k);
+}
+
+function splitPage(markdown: string): Array<{ from: number; to: number; text: string }> {
   const { lines, breaks, cuts, bodyStart } = slideBreaks(markdown);
   const marks = [...breaks.map((line) => ({ line, rule: true })), ...cuts.map((line) => ({ line, rule: false }))].filter((m) => m.line >= bodyStart).sort((a, b) => a.line - b.line);
   const out: Array<{ from: number; to: number; text: string }> = [];
@@ -170,7 +267,7 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
 /** The slides of a presentation page. */
 export function buildSlides(markdown: string, opts: SlideOptions = {}): Slide[] {
   const defs = footnoteDefinitions(markdown.replace(/\r\n?/g, '\n')).join('\n\n');
-  return splitSlides(markdown).map((seg, index) => {
+  return splitSlides(markdown, opts.mode ?? 'page').map((seg, index) => {
     let blocks = parseDoc(defs ? `${seg.text}\n\n${defs}` : seg.text, { splitImages: true, ...(opts.diagrams ? { diagrams: opts.diagrams } : {}) });
     // the footnotes called `note…` are the presenter's notes; the others are not shown on a slide
     const last = blocks[blocks.length - 1];
@@ -298,8 +395,8 @@ export function cleanRules(raw: unknown): LayoutRule[] {
  * The page with slide number `index` given another layout, by wrapping its lines in `:::: {layout=name}` … `::::` (an
  * existing wrapper is changed; `null` takes the wrapper away, so the rules decide again).
  */
-export function setSlideLayout(markdown: string, index: number, layout: string | null): string {
-  const seg = splitSlides(markdown)[index];
+export function setSlideLayout(markdown: string, index: number, layout: string | null, mode: SlideMode = 'page'): string {
+  const seg = splitSlides(markdown, mode)[index];
   if (!seg) return markdown;
   const nl = markdown.includes('\r\n') ? '\r\n' : '\n';
   const lines = markdown.split(/\r?\n/);
@@ -307,16 +404,18 @@ export function setSlideLayout(markdown: string, index: number, layout: string |
   let b = seg.to - 1;
   while (a <= b && lines[a]!.trim() === '') a++;
   while (b >= a && lines[b]!.trim() === '') b--;
-  const wrapped = /^:{4,}\s*\{[^}]*layout\s*=/.test(lines[a] ?? '') && /^:{4,}\s*$/.test(lines[b] ?? '');
+  // a slide in a `::: slide` block of a list item is indented: its wrapper is too
+  const pad = /^[ \t]*/.exec(lines[a] ?? '')![0];
+  const wrapped = /^[ \t]*:{4,}\s*\{[^}]*layout\s*=/.test(lines[a] ?? '') && /^[ \t]*:{4,}\s*$/.test(lines[b] ?? '');
   if (wrapped) {
-    if (layout) lines[a] = `:::: {layout=${layout}}`;
+    if (layout) lines[a] = `${pad}:::: {layout=${layout}}`;
     else {
       lines.splice(b, 1);
       lines.splice(a, 1);
     }
   } else if (layout) {
-    lines.splice(b + 1, 0, '::::');
-    lines.splice(a, 0, `:::: {layout=${layout}}`);
+    lines.splice(b + 1, 0, `${pad}::::`);
+    lines.splice(a, 0, `${pad}:::: {layout=${layout}}`);
   }
   return lines.join(nl);
 }

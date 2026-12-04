@@ -22,3 +22,74 @@ describe('fenced divs', () => {
     expect(l[1]!.classes).toEqual(['hanging', 'nocount']);
   });
 });
+
+describe('frames around styled blocks', () => {
+  const classesOf = (doc: string): Map<number, string> => {
+    const out = new Map<number, string>();
+    for (const d of lines(doc)) out.set(d.line, String(d.depth) + (d.closes ? `/${d.closes}` : ''));
+    return out;
+  };
+
+  it('knows how deep each line is, and how many blocks a fence closes', () => {
+    expect([...classesOf('::: slide\n:::: {layout=compare}\n::: left\nA\n:::\n::::\n:::')]).toEqual([
+      [1, '1'],
+      [2, '2'],
+      [3, '3'],
+      [4, '3'],
+      [5, '3/1'],
+      [6, '2/1'],
+      [7, '1/1'],
+    ]);
+    expect(lines('::: a\n::: b\nx\n::: :::')[3]).toMatchObject({ kind: 'close', depth: 2, closes: 2 });
+  });
+
+  it('draws the top of a frame on the open fence and its bottom on the close fence', async () => {
+    const { divs } = await import('../src/divs');
+    const state = EditorState.create({ doc: '::: note\ntext\n:::', extensions: [divs()] });
+    const { EditorView } = await import('@codemirror/view');
+    const found: string[] = [];
+    for (const f of state.facet(EditorView.decorations)) {
+      const set = typeof f === 'function' ? null : f;
+      set?.between(0, state.doc.length, (from, _to, v) => {
+        found.push(`${state.doc.lineAt(from).number}:${(v.spec as { class: string }).class}`);
+      });
+    }
+    expect(found).toEqual([
+      '1:cm-div-fence cm-div-framed cm-div-f1 cm-div-f1-top',
+      '2:cm-div cm-div-note cm-div-framed cm-div-f1',
+      '3:cm-div-fence cm-div-framed cm-div-f1 cm-div-f1-bottom',
+    ]);
+  });
+
+  it('a fence indented to the text of a list item opens a block of the item; one indented further outside a list does not', () => {
+    expect(lines('5. Where we stand\n   ::: slide\n   # A\n   :::\n6. Next').map((x) => [x.line, x.kind])).toEqual([[2, 'open'], [3, 'body'], [4, 'close']]);
+    expect(lines('10. Ten\n    ::: note\n    x\n    :::').map((x) => x.kind)).toEqual(['open', 'body', 'close']);
+    expect(lines('Text\n\n      ::: note\n      x\n      :::')).toEqual([]);
+  });
+
+  it('finds the slide blocks', async () => {
+    const { slideBlockLines } = await import('../src/divs');
+    const doc = EditorState.create({ doc: 'a\n::: slide\n::: left\nx\n:::\n:::\n::: note\n:::\n- i\n  ::: {.slide}\n  # B' }).doc;
+    expect(slideBlockLines(doc)).toEqual([
+      { open: 2, close: 6 },
+      { open: 10, close: 12 },
+    ]);
+  });
+});
+
+describe('styled blocks in list items', () => {
+  it('start at the item’s text, with the list’s spaces hidden', async () => {
+    const { computeDecorations, markdownSupport } = await import('../src/index');
+    const doc = '5. Where we stand\n   ::: note\n   Inside.\n   :::\n6. Next\n';
+    const state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdownSupport()] });
+    const styles = new Map<number, string>();
+    const hidden: number[] = [];
+    computeDecorations(state, [{ from: 0, to: doc.length }]).between(0, doc.length, (from, to, v) => {
+      const spec = v.spec as { class?: string; attributes?: { style?: string } };
+      if (v.constructor.name === 'LineDecoration' && spec.class?.includes('cm-li')) styles.set(state.doc.lineAt(from).number, `${spec.class}|${spec.attributes?.style ?? ''}`);
+      if (spec.class === 'cm-list-indent') hidden.push(state.doc.lineAt(from).number);
+    });
+    for (const n of [2, 3, 4]) expect(styles.get(n)).toMatch(/^cm-li cm-li-div\|border-left:calc\(1\.4 \* var\(--cm-text-em, 1em\)\) solid transparent$/);
+    expect(hidden).toEqual([2, 3, 4]);
+  });
+});

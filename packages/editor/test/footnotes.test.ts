@@ -81,7 +81,7 @@ describe('inserting a footnote above existing ones', () => {
 describe('presenter notes in a presentation', () => {
   const deck = [
     '---',
-    'presentationTheme: Clean',
+    'presentation: true',
     '---',
     '# One',
     '',
@@ -124,8 +124,44 @@ describe('presenter notes in a presentation', () => {
     expect([...d.order]).toEqual([['note', 1], ['1', 2]]);
   });
 
+  it('a theme alone does not make a presentation', async () => {
+    const { footnoteDisplay } = await import('../src/footnotes');
+    const text = '---\npresentationTheme: Clean\n---\nA[^note] B[^1].\n\n[^note]: n\n[^1]: one\n';
+    expect(footnoteDisplay(EditorState.create({ doc: text }).doc).presentation).toBe(false);
+  });
+
+  it('letters the notes in `::: slide` blocks of a page that is not a presentation, afresh on each slide', async () => {
+    const { footnoteDisplay } = await import('../src/footnotes');
+    const text = [
+      'Intro[^1].',
+      '',
+      '::: slide',
+      '# One',
+      'A[^note] B[^note2]',
+      '',
+      '---',
+      '',
+      'C[^note3]',
+      ':::',
+      '',
+      '::: slide',
+      'D[^note4]',
+      ':::',
+      '',
+      '[^1]: one',
+      '[^note]: a',
+      '[^note2]: b',
+      '[^note3]: c',
+      '[^note4]: d',
+    ].join('\n');
+    const d = footnoteDisplay(EditorState.create({ doc: text }).doc);
+    expect(d.presentation).toBe(true);
+    const shown = (label: string): string[] => scanFootnotes(text).refs.filter((r) => r.label === label).map((r) => d.ref.get(r.from)!);
+    expect([shown('note'), shown('note2'), shown('note3'), shown('note4'), shown('1')]).toEqual([['a'], ['b'], ['a'], ['a'], ['1']]);
+  });
+
   it('does not move the notes when the others are put in order', () => {
-    const text = ['---', 'presentationTheme: Clean', '---', '# T', '', 'x[^note] y[^2] z[^1]', '', '[^note]: n', '[^1]: one', '[^2]: two'].join('\n');
+    const text = ['---', 'presentation: true', '---', '# T', '', 'x[^note] y[^2] z[^1]', '', '[^note]: n', '[^1]: one', '[^2]: two'].join('\n');
     const out = apply(text);
     expect(out).toContain('x[^note] y[^1] z[^2]');
     expect(out.indexOf('[^note]: n')).toBeLessThan(out.indexOf('[^1]: two'));

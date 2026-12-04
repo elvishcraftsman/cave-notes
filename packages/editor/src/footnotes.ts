@@ -1,5 +1,6 @@
-import { Annotation, ChangeSet, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, type ChangeSpec, type Extension, type Text } from '@codemirror/state';
+import { Annotation, ChangeSet, EditorSelection, EditorState, Prec, StateEffect, StateField, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, WidgetType, keymap, type Command } from '@codemirror/view';
+import { slideBlockLines } from './divs';
 
 /**
  * Footnotes, in the usual syntax:
@@ -164,10 +165,38 @@ export function footnoteOrder(scan: FootnoteScan, presentation = false): Map<str
 /** `[^note]`, `[^note2]`, `[^note-intro]`: the presenter's notes of a presentation (as the slides and the presenter window read them). */
 export const isPresenterNote = (label: string): boolean => /^note/i.test(label);
 
-/** Is this page a presentation? Its attributes (the YAML at the top) name a `presentationTheme`. */
+/**
+ * Is this page a presentation? Its attributes (the YAML at the top) say `presentation: true`. (A `presentationTheme` alone
+ * only chooses the look of its slides: a page that is not a presentation can have slides in `::: slide` blocks.)
+ */
 export function isPresentationText(text: string): boolean {
   const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
-  return !!m && /^presentationTheme[ \t]*:/m.test(m[1]!);
+  return !!m && /^presentation[ \t]*:[ \t]*["']?(?:true|yes|on)["']?[ \t]*(?:#.*)?$/im.test(m[1]!);
+}
+
+/** Where a page's slides are: the whole page (a presentation), its `::: slide` blocks, or nowhere (null). */
+export function slideModeOf(doc: Text): 'page' | 'blocks' | null {
+  if (isPresentationText(doc.sliceString(0, Math.min(doc.length, 6000)))) return 'page';
+  return slideBlockLines(doc).length > 0 ? 'blocks' : null;
+}
+
+/**
+ * Where each slide of a page begins, as offsets: in a presentation those of `slideStarts`; on another page those of its
+ * `::: slide` blocks, each cut the same way, its first slide starting on the line after its fence.
+ */
+export function slideStartsOf(doc: Text, mode: 'page' | 'blocks'): number[] {
+  const text = doc.toString();
+  if (mode === 'page') return slideStarts(text);
+  const lines = text.split('\n');
+  const out: number[] = [];
+  for (const b of slideBlockLines(doc)) {
+    if (b.open + 1 > doc.lines) continue;
+    const first = doc.line(b.open + 1).from;
+    // the rest of the page as spaces, so the offsets stay the page's
+    const only = lines.map((l, k) => (k + 1 > b.open && k + 1 < b.close ? l : ' '.repeat(l.length))).join('\n');
+    for (const at of slideStarts(only)) out.push(Math.max(at, first));
+  }
+  return [...new Set(out)].sort((x, y) => x - y);
 }
 
 /** a, b, … z, aa, ab, … (the same letters the presenter window uses) */
@@ -185,7 +214,7 @@ export function noteLetter(k: number): string {
 /**
  * Where each slide of a presentation begins, as offsets in the text (the first is the first line after the attributes).
  * Slides end at a horizontal rule on a line of its own, and before a heading that follows something that is not a heading
- * (a heading inside a `::: block` does not count). Code, the attributes and footnote definitions are left alone. This reads
+ * (a heading inside a `::: block` does not count, but a rule there does). Code, the attributes and footnote definitions are left alone. This reads
  * lines rather than the whole Markdown, and agrees with the slide splitting of the exports on ordinary pages.
  */
 export function slideStarts(text: string): number[] {
@@ -244,7 +273,8 @@ export function slideStarts(text: string): number[] {
       continue;
     }
     const rule = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/.test(l) && (blank || !/\S/.test(lines[i - 1] ?? ''));
-    if (rule && depth === 0) {
+    // a rule ends a slide even inside a `::: block` (as the exports cut it); a heading there does not
+    if (rule) {
       if (i + 1 < lines.length) out.push(starts[i + 1]!);
       prev = null;
       blank = false;
@@ -280,7 +310,8 @@ export function footnoteDisplay(doc: Text): FootnoteDisplay {
   let d = displays.get(doc);
   if (d) return d;
   const scan = footnoteScanOf(doc);
-  const presentation = scan.defs.some((x) => isPresenterNote(x.label)) && isPresentationText(doc.toString());
+  const mode = scan.defs.some((x) => isPresenterNote(x.label)) ? slideModeOf(doc) : null;
+  const presentation = mode !== null;
   const order = footnoteOrder(scan, presentation);
   const ref = new Map<number, string>();
   const def = new Map<string, string>();
@@ -288,7 +319,8 @@ export function footnoteDisplay(doc: Text): FootnoteDisplay {
   for (const [label, n] of order) def.set(label, String(n));
   if (presentation) {
     const defined = new Set(scan.defs.map((x) => x.label));
-    const starts = slideStarts(doc.toString());
+    const starts = slideStartsOf(doc, mode!);
+    if (starts.length === 0) starts.push(0);
     const slideOf = (pos: number): number => {
       let lo = 0;
       let hi = starts.length - 1;
@@ -327,7 +359,7 @@ export interface FootnoteFix {
 export function footnoteFixes(text: string): FootnoteFix | null {
   const scan = scanFootnotes(text);
   if (scan.defs.length === 0 || scan.refs.length === 0) return null;
-  const order = footnoteOrder(scan, isPresentationText(text));
+  const order = footnoteOrder(scan, slideModeOf(Text.of(text.split('\n'))) !== null);
   if (order.size === 0) return null;
 
   const newLabel = (label: string): string => (NUMERIC.test(label) ? String(order.get(label)) : label);

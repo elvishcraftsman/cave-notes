@@ -4,21 +4,60 @@ order: 2
 
 # Presentations
 
-Any page can be a presentation. Put `presentationTheme:` in its attributes (the YAML at the top) and name a theme:
+Any page can be a presentation. Put `presentation: true` in its attributes (the YAML at the top), and `presentationTheme:` to name a theme (without it, the first theme, **Clean**, is used):
 
 ```yaml
 ---
+presentation: true
 presentationTheme: Clean
 ---
 ```
 
 In a presentation, the outline in the right sidebar lists the **slides** instead of the headings: each is a small card with its number, its title and the start of its text, the current one is outlined, and a click goes to it.
 
-That one line is all there is to it: the theme decides how the slides look, and the page gets a **Present** button beside the Plugins button. **Preview slides…** shows the slides one at a time and lets you change the theme and the layout of each slide; **Present** (or **Present full screen**) shows them full screen in a window of their own (Right and Down arrows, Page Down, Space or a click go to the next slide; Left and Up arrows, Page Up or Backspace go back; `Esc` ends the show). The preview takes the same keys; **Export as PDF…** and **Export as HTML…** save a file with the pictures inside. PowerPoint (`.pptx`) and OpenDocument (`.odp`) export are planned; everything here is designed so that it will carry over.
+That is all there is to it: the theme decides how the slides look, and the page gets a **Present** button beside the Plugins button.
+
+`presentationTheme:` alone does not make a page a presentation: it only says how the page's slides look, so a page that is not a presentation can have one too (see the next section). A page that was made a presentation with `presentationTheme:` alone, before there was a `presentation:` attribute, needs `presentation: true` added. **Preview slides…** shows the slides one at a time and lets you change the theme and the layout of each slide; **Present** (or **Present full screen**) shows them full screen in a window of their own (Right and Down arrows, Page Down, Space or a click go to the next slide; Left and Up arrows, Page Up or Backspace go back; `Esc` ends the show). The preview takes the same keys; **Export as PDF…** and **Export as HTML…** save a file with the pictures inside. PowerPoint (`.pptx`) and OpenDocument (`.odp`) export are planned; everything here is designed so that it will carry over.
+
+## Slides in an ordinary page
+
+A page that is not a presentation can still have slides: put them in blocks marked `slide`.
+
+```markdown
+# Lesson three
+
+Notes for the class, as usual.
+
+::: slide
+# Grace
+## A short introduction
+
+---
+
+# Three points
+
+- It is a gift
+- It is not earned
+:::
+
+More notes.
+```
+
+Only what is in the `::: slide` blocks is slides; the rest of the page is not. Inside a block, slides are separated the way a presentation's are (below): by `---`, `+++`, or a heading after something that is not a heading. Each block starts a new slide, and a page can have as many blocks as it needs. A `::: slide` block can be in a list item too (indent its colon lines to the item's text).
+
+A page with slide blocks gets the **Present** button: the preview, **Present** and the slide exports go through its slides one by one, in the page's `presentationTheme` if it has one. Presenter's notes (`[^note]`, below) in the blocks work as they do in a presentation. The outline in the sidebar still lists the page's headings.
+
+**Export Page…** on such a page asks what to export:
+
+| Choice | What you get |
+|---|---|
+| **The page** | The page in a Word, OpenDocument or PDF file, as for any page. The slide blocks are part of it, as ordinary text. |
+| **The slides** | The slides alone, as a PDF or an HTML page, as **Export as PDF…** and **Export as HTML…** in the Present menu make them. |
+| **The page, with the slides after it** | One PDF: the page in its export style, then the slides, each on a page of its own at the slide size. |
 
 ## Slides
 
-A horizontal rule on a line of its own, `---`, ends a slide. So does `+++` on a line of its own, the line that starts a new page in a Word, OpenDocument or PDF export, so the same page can be exported both ways. A `---` or `+++` inside a code block, a table, the attributes or a `::: name` block is not a break. Empty slides are skipped.
+A horizontal rule on a line of its own, `---`, ends a slide. So does `+++` on a line of its own, the line that starts a new page in a Word, OpenDocument or PDF export, so the same page can be exported both ways. A `---` or `+++` inside a code block, a table or the attributes is not a break. Inside a `::: name` block (such as `left` or `right`, below), a `---` on a line of its own **does** start a new slide, but a `+++` or a heading does not. Empty slides are skipped.
 
 A heading that comes after something that is not a heading starts a new slide by itself, so a rule is not needed there. A heading right after another heading (a title and its subtitle) stays on the same slide, and so do headings inside a `left` or `right` block.
 

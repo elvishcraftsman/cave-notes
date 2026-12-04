@@ -28,6 +28,7 @@ import { FRAME_SCHEME, type FrameRequest, FrameStore, subframeNavigationAllowed 
 import { PermissionCenter, pluginFolderOf, type Answer } from './permission-center';
 import { htmlScriptKey, type Prompt } from './permissions';
 import { currentPolicy, findPkexec, readPolicy, writePolicy } from './policy';
+import { PDFDocument } from 'pdf-lib';
 import { sandboxEnv, sandboxProgram, sandboxed } from './sandbox';
 import { BUILTIN_STYLES, stringifyStyleSets, unwrapStyleYaml } from '@cave-notes/core-export';
 import { readPluginSources } from './pluginSource';
@@ -1647,6 +1648,29 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
         win.destroy();
         await fs.promises.rm(tmp, { force: true });
       }
+      return opened(r.filePath);
+    },
+    async exportPdfParts(req) {
+      const base = req.defaultName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'page';
+      const opts = { title: req.title ? String(req.title) : 'Export Page', defaultPath: `${base}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] };
+      const r = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts);
+      if (r.canceled || !r.filePath) return null;
+      // each part is printed on its own (with the page size its @page rule asks for), then the PDFs are put one after another
+      const out = await PDFDocument.create();
+      for (const part of req.parts) {
+        const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+        const tmp = path.join(os.tmpdir(), `cave-part-${process.pid}-${Date.now()}.html`);
+        try {
+          await fs.promises.writeFile(tmp, inlineAssets(part));
+          await win.loadFile(tmp);
+          const pdf = await PDFDocument.load(await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }));
+          for (const page of await out.copyPages(pdf, pdf.getPageIndices())) out.addPage(page);
+        } finally {
+          win.destroy();
+          await fs.promises.rm(tmp, { force: true });
+        }
+      }
+      await fs.promises.writeFile(r.filePath, await out.save());
       return opened(r.filePath);
     },
     async exportSettings() {

@@ -123,26 +123,36 @@ function markerOf(text: string): Marker | null {
 function shadow(text: string): { text: string; markers: Map<number, Marker> } {
   const markers = new Map<number, Marker>();
   let fence: string | null = null;
+  // the column the text of the last list item starts at (null: not in a list): a `::: name` fence indented that far is the
+  // item's, as a code fence would be
+  let itemCol: number | null = null;
   const lines = text.split('\n').map((line, i) => {
-    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    const f = /^[ \t]*(`{3,}|~{3,})/.exec(line);
     if (f) fence = fence === null ? f[1]![0]! : fence === f[1]![0] ? null : fence;
     if (fence !== null) return line;
+    const lead = /^[ \t]*/.exec(line)![0];
+    const col = lead.replace(/\t/g, '    ').length;
+    const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(line);
+    if (item) itemCol = item[1]!.replace(/\t/g, '    ').length + item[2]!.length + Math.min(item[3]!.length, 4);
+    else if (line.trim() !== '' && col === 0) itemCol = null;
+    // a fence in a list item keeps its indent, so the parser puts the block in the item
+    const fenceOk = col <= 3 || (itemCol !== null && col <= itemCol + 3);
     // `::: name` opens a styled block and `:::` closes it; both are shown to the parser as comments (read back in `blocks`)
     // a line of only colons closes blocks: `:::` one, and `::: :::` (or `::: ::: :::`) that many, so a block that holds another
     // can be closed on one line
-    const closers = /^ {0,3}(:{3,}(?:[ \t]+:{3,})*)[ \t]*$/.exec(line);
+    const closers = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})*)[ \t]*$/.exec(line) : null;
     if (closers) {
       const n = closers[1]!.split(/[ \t]+/).length;
-      return n === 1 ? '<!--cn-end-->' : `<!--cn-end ${n}-->`;
+      return `${lead}${n === 1 ? '<!--cn-end-->' : `<!--cn-end ${n}-->`}`;
     }
     // `+++` on a line of its own is a page break (shown to the parser as a comment, read back in `blocks`)
     if (/^ {0,3}\+\+\+[ \t]*$/.test(line)) return '<!--cn-pagebreak-->';
-    const d = /^ {0,3}(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line);
+    const d = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
     if (d) {
-      if (d[2] === '') return '<!--cn-end-->';
+      if (d[2] === '') return `${lead}<!--cn-end-->`;
       const { classes, attrs } = divSpec(d[2]!);
       const q = new URLSearchParams(attrs).toString();
-      return `<!--cn-div ${classes.join(' ')}${q ? ` ::${q}` : ''}-->`;
+      return `${lead}<!--cn-div ${classes.join(' ')}${q ? ` ::${q}` : ''}-->`;
     }
     const m = /^((?:[ \t]*>)*[ \t]*)([A-Za-z]{1,8}[.)])(?=[ \t])/.exec(line);
     if (!m) return line;
@@ -156,7 +166,7 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
 }
 
 /** The classes and `key=value` pairs on the opening line of a `::: …` block: `::: a b`, `::: {.a .b layout=compare}` or `::: {custom-style="A b"}`. */
-function divSpec(spec: string): { classes: string[]; attrs: Record<string, string> } {
+export function divSpec(spec: string): { classes: string[]; attrs: Record<string, string> } {
   const t = spec.trim();
   const classes: string[] = [];
   const attrs: Record<string, string> = {};
