@@ -10,7 +10,7 @@ import type { ImageAttrs } from './slideImages';
 /** Where the slides of a page are: the whole page (a presentation), or only its `::: slide` blocks. */
 export type SlideMode = 'page' | 'blocks';
 
-/** A `::: slide` block: the lines of its fences (1-based; `close` is one past the last line when it is never closed) and the indent of its opening fence. */
+/** A `::: slide` block: the lines of its fences (1-based; `close` is one past the last line when it is never closed) and how far its lines are indented as a block (its fence's indent, or the text of the list item it follows when its fence is not indented past the item's marker, so that it breaks the list). */
 export interface SlideBlockRange {
   open: number;
   close: number;
@@ -35,6 +35,10 @@ export function slideBlocks(markdown: string): SlideBlockRange[] {
     }
   }
   let code: string | null = null;
+  // as the exports read it (see `shadow` in doc.ts): a block whose fence follows a list item without being indented to its text
+  // is not the item's, and its lines lose the indent up to the item's text
+  let itemCol: number | null = null;
+  let markerCol = 0;
   const closeTo = (depth: number, line: number): void => {
     while (stack.length > depth) {
       const top = stack.pop()!;
@@ -49,6 +53,12 @@ export function slideBlocks(markdown: string): SlideBlockRange[] {
       continue;
     }
     if (code !== null) continue;
+    const col = /^[ \t]*/.exec(text)![0].replace(/\t/g, '    ').length;
+    const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(text);
+    if (item) {
+      markerCol = item[1]!.replace(/\t/g, '    ').length;
+      itemCol = markerCol + item[2]!.length + Math.min(item[3]!.length, 4);
+    } else if (text.trim() !== '' && col === 0 && !stack.length && !/^:{3,}/.test(text)) itemCol = null;
     const many = /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(text);
     if (many) {
       closeTo(Math.max(0, stack.length - many[1]!.split(/[ \t]+/).length), i + 1);
@@ -62,7 +72,8 @@ export function slideBlocks(markdown: string): SlideBlockRange[] {
       if (at >= 0) closeTo(at, i + 1);
       continue;
     }
-    stack.push({ len, slide: divSpec(f[3]!).classes.includes('slide'), open: i + 1, indent: f[1]!.replace(/\t/g, '    ').length });
+    const fence = f[1]!.replace(/\t/g, '    ').length;
+    stack.push({ len, slide: divSpec(f[3]!).classes.includes('slide'), open: i + 1, indent: !stack.length && itemCol !== null && fence <= markerCol ? itemCol : fence });
   }
   closeTo(0, lines.length + 1);
   return out.sort((a, b) => a.open - b.open);
@@ -71,10 +82,20 @@ export function slideBlocks(markdown: string): SlideBlockRange[] {
 /** Whether a page has any `::: slide` blocks. */
 export const hasSlideBlocks = (markdown: string): boolean => /^[ \t]*:{3,}[ \t]*(?:\{[^}\n]*\.slide\b|[^{\n]*\bslide\b)/m.test(markdown) && slideBlocks(markdown).length > 0;
 
-/** What a block of a slide is. `landscape` and `portrait` are images (by their shape); `text` is anything that is not a heading, image or caption. */
-export type SlideKind = 'title' | 'subtitle' | 'text' | 'text-left' | 'text-right' | 'landscape' | 'portrait' | 'caption';
+/**
+ * What a block of a slide is. `landscape` and `portrait` are images (by their shape); `quote` is a block quote that is the
+ * slide's only text (with a line after it that starts with a dash, its source, as a `caption`); `text` is anything else that
+ * is not a heading, image or caption.
+ */
+export type SlideKind = 'title' | 'subtitle' | 'text' | 'text-left' | 'text-right' | 'landscape' | 'portrait' | 'caption' | 'quote';
 
-export const SLIDE_KINDS: SlideKind[] = ['title', 'subtitle', 'text', 'text-left', 'text-right', 'landscape', 'portrait', 'caption'];
+export const SLIDE_KINDS: SlideKind[] = ['title', 'subtitle', 'text', 'text-left', 'text-right', 'landscape', 'portrait', 'caption', 'quote'];
+
+/** Layouts that were renamed: the old name still works, in a page, a rule or a theme. */
+const LAYOUT_ALIASES: Record<string, string> = { content: 'title-content' };
+
+/** A layout's name as the themes have it (`content`, its old name, is `title-content`). */
+export const layoutName = (name: string): string => LAYOUT_ALIASES[name] ?? name;
 
 export interface SlideBlock {
   kind: SlideKind;
@@ -168,10 +189,11 @@ export function splitSlides(markdown: string, mode: SlideMode = 'page'): Array<{
     const only = lines.map((l, k) => (k + 1 > b.open && k + 1 < b.close ? dedent(l, b.indent) : ''));
     const last = Math.min(b.close - 1, lines.length);
     for (const g of splitPage(only.join('\n'))) {
-      // the blank lines around the block belong to no slide
+      // the blank lines around the block belong to no slide (a blank slide, beside a `---`, is still one: no lines, at its place)
       const from = Math.max(g.from, b.open + 1);
       const to = Math.min(g.to, last);
       if (from <= to) out.push({ from, to, text: only.slice(from - 1, to).join('\n') });
+      else if (g.text.trim() === '') out.push({ from: Math.min(from, last + 1), to: Math.min(from, last + 1) - 1, text: '' });
     }
   }
   return out;
@@ -193,19 +215,27 @@ function splitPage(markdown: string): Array<{ from: number; to: number; text: st
   const marks = [...breaks.map((line) => ({ line, rule: true })), ...cuts.map((line) => ({ line, rule: false }))].filter((m) => m.line >= bodyStart).sort((a, b) => a.line - b.line);
   const out: Array<{ from: number; to: number; text: string }> = [];
   let start = bodyStart;
-  const close = (end: number): void => {
+  // whether the slide being read started at a `---` (or `+++`)
+  let afterRule = false;
+  // a slide with nothing but white space in it, before or after a `---` or between two, is a blank slide
+  const close = (end: number, beforeRule: boolean): void => {
     const text = lines.slice(start - 1, end).join('\n');
     if (withoutDefinitions(text).trim() !== '') out.push({ from: start, to: end, text });
+    else if (text.trim() === '' && (afterRule || beforeRule)) out.push({ from: start, to: Math.max(start - 1, end), text: '' });
   };
   for (const m of marks) {
-    close(m.line - 1);
+    close(m.line - 1, m.rule);
     start = m.rule ? m.line + 1 : m.line;
+    afterRule = m.rule;
   }
-  close(lines.length);
+  close(lines.length, false);
   return out;
 }
 
 const isCaptionPara = (b: Block): boolean => b.t === 'para' && b.inlines.length > 0 && b.inlines.every((i) => i.italic || i.text.trim() === '');
+
+/** A paragraph that names the source of the quote above it: it starts with a dash (`— Augustine`, `- Augustine`). */
+const isAttribution = (b: Block): boolean => b.t === 'para' && /^\s*[\u2014\u2013-]\s*\S/.test(b.inlines.map((i) => i.text).join(''));
 
 /** Sort the blocks of one slide into kinds. */
 function classify(blocks: Block[], opts: SlideOptions, found: { background: SlideBackground | null }): SlideBlock[] {
@@ -214,6 +244,7 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
   const top = levels.length ? Math.min(...levels) : 0;
   let haveTitle = false;
   let haveSub = false;
+  const attributions = new Set<Block>();
   const walk = (list: Block[], side?: 'left' | 'right', forceCaption = false): void => {
     list.forEach((b, i) => {
       const prev = list[i - 1];
@@ -249,11 +280,25 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
         out.push({ kind: 'caption', blocks: [b] });
         return;
       }
+      if (b.t === 'quote' && !side) {
+        out.push({ kind: 'quote', blocks: [b] });
+        return;
+      }
+      if (prev?.t === 'quote' && !side && isAttribution(b)) {
+        attributions.add(b);
+        out.push({ kind: 'caption', blocks: [b] });
+        return;
+      }
       if (b.t === 'hr' || b.t === 'pagebreak') return; // (a slide is a page already)
       out.push({ kind: side === 'left' ? 'text-left' : side === 'right' ? 'text-right' : 'text', ...(side ? { side } : {}), blocks: [b] });
     });
   };
   walk(blocks);
+  // a quote is a slide of its own kind only when it is all the slide says (besides its title and source): with other text or
+  // pictures it is text like the rest, and so is its source
+  if (out.some((b) => b.kind !== 'quote' && b.kind !== 'title' && !b.blocks.some((x) => attributions.has(x))) || out.filter((b) => b.kind === 'quote').length > 1) {
+    for (const b of out) if (b.kind === 'quote' || b.blocks.some((x) => attributions.has(x))) b.kind = 'text';
+  }
   // neighbouring pieces of text (a paragraph and a list, say) are one block of text
   const merged: SlideBlock[] = [];
   for (const b of out) {
@@ -286,7 +331,7 @@ export function buildSlides(markdown: string, opts: SlideOptions = {}): Slide[] 
     let manual: string | null = null;
     const only = blocks.length === 1 ? blocks[0]! : null;
     if (only && only.t === 'div' && only.attrs?.layout) {
-      manual = only.attrs.layout;
+      manual = layoutName(only.attrs.layout);
       blocks = only.blocks;
     }
     const found: { background: SlideBackground | null } = { background: null };
@@ -312,13 +357,16 @@ export interface LayoutRule {
 export const DEFAULT_RULES: LayoutRule[] = [
   { when: ['title', 'subtitle'], layout: 'title' },
   { when: ['title'], layout: 'section' },
-  { when: ['title?', 'subtitle?', 'text+'], sides: 'none', layout: 'content' },
+  { when: ['title?', 'quote', 'caption?'], layout: 'quote' },
+  { when: ['text+'], sides: 'none', layout: 'content-only' },
+  { when: ['title', 'subtitle?', 'text+'], sides: 'none', layout: 'title-content' },
   { when: ['title?', 'subtitle?', 'text|text-left|text-right*', 'image*', 'caption*'], sides: 'both', layout: 'compare' },
   { when: ['title?', 'subtitle?', 'text|text-left|text-right+', 'image', 'caption?'], sides: 'left', layout: 'image-left' },
   { when: ['title?', 'subtitle?', 'text|text-left|text-right+', 'image', 'caption?'], layout: 'image-right' },
   { when: ['title?', 'image', 'caption?'], layout: 'picture' },
   { when: ['title?', 'image+', 'caption*'], layout: 'gallery' },
-  { when: ['title?', 'subtitle?', 'text|text-left|text-right+'], layout: 'content' },
+  { when: ['text|text-left|text-right+'], layout: 'content-only' },
+  { when: ['title', 'subtitle?', 'text|text-left|text-right+'], layout: 'title-content' },
 ];
 
 interface Token {
@@ -369,9 +417,9 @@ export function ruleMatches(rule: LayoutRule, blocks: SlideBlock[]): boolean {
 
 /** The layout for a slide: the one it asks for, else the first rule it fits (your rules, then the built-in ones), else `content`. */
 export function chooseLayout(slide: Slide, rules: LayoutRule[] = []): string {
-  if (slide.manual) return slide.manual;
-  for (const r of [...rules, ...DEFAULT_RULES]) if (ruleMatches(r, slide.blocks)) return r.layout;
-  return 'content';
+  if (slide.manual) return layoutName(slide.manual);
+  for (const r of [...rules, ...DEFAULT_RULES]) if (ruleMatches(r, slide.blocks)) return layoutName(r.layout);
+  return 'title-content';
 }
 
 /** Clean the layout rules written in YAML (`when` as a list or a comma-separated text). Wrong lines are left out. */

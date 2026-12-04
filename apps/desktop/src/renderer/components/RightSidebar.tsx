@@ -112,7 +112,7 @@ export function Outline({ ctl }: { ctl: Controller }): JSX.Element {
             <button class={`outline-item slide-item ${i === at ? 'active' : ''}`} onClick={() => ctl.goToSlide(sl.line)} title={sl.title || sl.body}>
               <span class="slide-num">{i + 1}</span>
               <span class="slide-card">
-                <span class="slide-card-title">{sl.title || '(no heading)'}</span>
+                <span class="slide-card-title">{sl.title || (sl.body ? '(no heading)' : '(blank slide)')}</span>
                 {sl.body && <span class="slide-card-body">{sl.body}</span>}
               </span>
             </button>

@@ -167,7 +167,7 @@ export class Controller {
   readonly settings = signal<Settings>({
     theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], disabledAutomations: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
     lastWorkspace: null, showLeft: true, showRight: true, leftWidth: 280, rightWidth: 300, rightTab: 'outline', childrenDocked: false, bounds: null, maximized: false,
-    autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: false, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
+    autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, wrapSource: true, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: false, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
   });
   // ---- tabs and workspaces
   readonly tabs = signal<Tab[]>([]);
@@ -478,6 +478,7 @@ export class Controller {
     this.editorRef = ed;
     ed?.setOutlineLists(this.settings.value.outlineOrderedLists);
     ed?.setWrapCode(this.settings.value.wrapCode);
+    ed?.setWrapSource(this.settings.value.wrapSource);
     this.applyListOptions();
   }
   /** Ctrl+F outside the editor (the tree, the outline, the page itself): find in the open page. False when there is none. */
@@ -517,9 +518,46 @@ export class Controller {
     else this.toast(`${ok > 0 ? `${verb} ${ok}; ` : ''}Could not add ${failed.join('; ')}.`);
   }
 
-  /** Alt+Z: wrap or unwrap long lines in code blocks and plain-text files. */
+  /**
+   * Alt+Z: wrap or unwrap long lines in code blocks and plain-text files. On a page shown as its Markdown source it is that
+   * view's own wrapping that changes, not the one for code.
+   */
   toggleWrapCode(): void {
-    this.setPreferences({ wrapCode: !this.settings.value.wrapCode });
+    if (this.editorRef?.isSource) this.setPreferences({ wrapSource: !this.settings.value.wrapSource });
+    else this.setPreferences({ wrapCode: !this.settings.value.wrapCode });
+  }
+
+  /** Is the open page shown as its Markdown source (the code view) rather than as a page? */
+  readonly sourceView = signal(false);
+  /** The pages shown as their source, until the app is closed. */
+  private readonly sourcePages = new Set<string>();
+
+  private isSourcePage(path: string): boolean {
+    return this.sourcePages.has(path) && this.isMarkdownPage(path);
+  }
+
+  /** A Markdown page: not a settings file, canvas, view file or the documentation (what can be shown as its source). */
+  isMarkdownPage(path: string): boolean {
+    return /\.(md|markdown)$/i.test(path) && !this.isPlainPage(path) && !this.isCanvasPage(path) && !this.isViewFilePage(path) && !this.readOnlyPages;
+  }
+
+  /** Show the open page as its Markdown source, or as a page again (the button at the top left of the editor). */
+  toggleSourceView(): void {
+    const ed = this.editorRef;
+    const cur = this.current.value;
+    if (!ed || !cur?.exists || !this.isMarkdownPage(cur.path)) return;
+    if (this.sourcePages.has(cur.path)) this.sourcePages.delete(cur.path);
+    else this.sourcePages.add(cur.path);
+    const text = ed.text();
+    const at = ed.state.selection.main.head;
+    const place = ed.scrollSnapshot();
+    // the text as it is now (saved or not: the save that is due still happens), in the other view, at the same place
+    ed.load(text, { source: this.isSourcePage(cur.path) });
+    ed.view.dispatch({ selection: { anchor: Math.min(at, ed.state.doc.length) } });
+    ed.restoreScroll(place);
+    ed.view.focus();
+    this.sourceView.value = ed.isSource;
+    this.refreshPresentation();
   }
   /** Give the editor the list styles of the preferences. */
   private applyListOptions(): void {
@@ -1527,7 +1565,7 @@ export class Controller {
   }
 
   /** Change one or more preferences (from the preferences dialog). */
-  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'disabledAutomations' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
+  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'wrapSource' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'disabledAutomations' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
     const next = { ...patch };
     if (next.autoCollapseSeconds !== undefined) next.autoCollapseSeconds = Math.max(1, Math.min(3600, Math.round(Number(next.autoCollapseSeconds)) || 10));
     if (next.globalsEnabled !== undefined && next.globalsEnabled !== this.settings.value.globalsEnabled) {
@@ -1541,6 +1579,7 @@ export class Controller {
     this.patchSettings(next);
     if (next.indexAllWorkspaces !== undefined) this.applyBackgroundSetting();
     if (next.wrapCode !== undefined) this.editorRef?.setWrapCode(next.wrapCode);
+    if (next.wrapSource !== undefined) this.editorRef?.setWrapSource(next.wrapSource);
     if (next.fixCapitals !== undefined) this.editorRef?.setFixCapitals(next.fixCapitals);
     if (next.orderedListStyles || next.bulletGlyphs || next.hierarchicalLists !== undefined) this.applyListOptions();
     if (next.showNestedWorkspaces !== undefined || next.hideBareFolders !== undefined) for (const sess of new Set(this.sessions.values())) void this.onTreeChanged('all', sess.root);
@@ -2860,7 +2899,7 @@ export class Controller {
     }
     const cur = this.current.value;
     if (cur?.exists) {
-      editor.load(this.baseText, { plain: this.isPlainPage(cur.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur.path), viewFile: this.isViewFilePage(cur.path) });
+      editor.load(this.baseText, { plain: this.isPlainPage(cur.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur.path), viewFile: this.isViewFilePage(cur.path), source: this.isSourcePage(cur.path) });
       this.outline.value = editor.outline(); this.annotations.value = editor.annotations();
       requestAnimationFrame(() => this.updateActiveHeading());
     }
@@ -2986,7 +3025,7 @@ export class Controller {
         // back to the line that was at the top, not to a pixel offset: heights of views and images are only estimates until drawn
         restore = () => ed.restoreScroll(cached.anchor);
       } else {
-        ed.load(data.exists ? data.text : '', { plain: this.isPlainPage(path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(path), viewFile: this.isViewFilePage(path) });
+        ed.load(data.exists ? data.text : '', { plain: this.isPlainPage(path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(path), viewFile: this.isViewFilePage(path), source: this.isSourcePage(path) });
         // the page changed while it was away (or it was never open here): stay near where it was left
         const line = data.exists ? this.scrollLines.get(this.stateKey(path)) : undefined;
         if (line && line > 1) restore = () => ed.scrollToLine(line);
@@ -3047,7 +3086,7 @@ export class Controller {
     this.conflict.value = null;
     this.saveState.value = 'saved';
     this.current.value = { path: cur.path, exists: data.exists };
-    this.editor?.load(data.exists ? data.text : '', { plain: this.isPlainPage(cur.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur.path), viewFile: this.isViewFilePage(cur.path) });
+    this.editor?.load(data.exists ? data.text : '', { plain: this.isPlainPage(cur.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur.path), viewFile: this.isViewFilePage(cur.path), source: this.isSourcePage(cur.path) });
     if (this.editor) this.outline.value = this.editor.outline(); if (this.editor) this.annotations.value = this.editor.annotations();
     void this.loadLinks();
   }
@@ -6271,6 +6310,9 @@ export class Controller {
 
   setOutline(items: OutlineItem[]): void {
     this.outline.value = items;
+    // (the editor reports its outline whenever a page is put on screen: a good moment to see which view it is in)
+    const source = this.editorRef?.isSource ?? false;
+    if (this.sourceView.value !== source) this.sourceView.value = source;
   }
 
   // ---------------------------------------------------------------- toasts & dialogs

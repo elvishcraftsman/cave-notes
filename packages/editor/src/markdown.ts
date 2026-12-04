@@ -1,6 +1,7 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { shadowInput } from './listMarkers';
-import type { Extension } from '@codemirror/state';
+import { type Extension, Text } from '@codemirror/state';
+import { divLinesOf } from './divs';
 import type { BlockContext, InlineContext, Line, MarkdownConfig } from '@lezer/markdown';
 
 const CLOSING = /^(---|\.\.\.)[ \t]*$/m;
@@ -150,12 +151,112 @@ const PageBreak: MarkdownConfig = {
   ],
 };
 
+const FENCE_LINE = /^:{3,}/;
+const DASHES = /^---[ \t]*$/;
+
+/**
+ * What the parser needs to know about the `::: name` blocks of the text being parsed (it reads lines one at a time, and
+ * cannot see where a block ends): by the start of each line
+ * - `owned`: a line of a block that belongs to the list item it follows (its fence is indented past the item's marker), and
+ *   the end of that item's line: the item, and the lists and items it is in, go on through the block whatever its lines'
+ *   indent, a `+++` or `---` in it included
+ * - `plain`: a line of a block that follows a list item but is not its (it breaks the list): text indented as the item's
+ *   would be is text, not code, as the exports read it
+ * - `cut`: a `---` that ends a slide even right under a line of text (in a `::: slide` block, or anywhere in a presentation),
+ *   not the underline of a heading
+ */
+interface DivInfo {
+  owned: Map<number, number>;
+  plain: Set<number>;
+  cut: Set<number>;
+}
+
+function divInfo(text: string): DivInfo {
+  const doc = Text.of(text.split('\n'));
+  const info: DivInfo = { owned: new Map(), plain: new Set(), cut: new Set() };
+  const presentation = /^---[ \t]*\n(?:[^\n]*\n)*?presentation:[ \t]*(?:true|yes)[ \t]*\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text);
+  if (presentation) {
+    const after = doc.lineAt(presentation[0].length - (presentation[0].endsWith('\n') ? 1 : 0)).number;
+    for (let n = after + 1; n <= doc.lines; n++) if (DASHES.test(doc.line(n).text.trim())) info.cut.add(doc.line(n).from);
+  }
+  for (const d of divLinesOf(doc)) {
+    const line = doc.line(d.line);
+    if (d.item !== null && d.owned) info.owned.set(line.from, doc.line(d.itemLine).to);
+    else if (d.item !== null && d.kind === 'body') info.plain.add(line.from);
+    if (d.kind === 'body' && d.classes.includes('slide') && DASHES.test(line.text.trim())) info.cut.add(line.from);
+  }
+  return info;
+}
+
+/** The `DivInfo` of the parse a block context belongs to. */
+const infoOf = (cx: unknown): DivInfo | undefined => (cx as { input?: { cnDivs?: DivInfo } }).input?.cnDivs;
+const lineStartOf = (cx: BlockContext): number => (cx as unknown as { absoluteLineStart: number }).absoluteLineStart;
+
+/**
+ * The lines of a `::: name` block (`:::` and more colons) are blocks of their own: a fence ends the paragraph above it, so a
+ * block after a list item whose fence is not indented past the item's marker breaks the list, as it does in the exports (it
+ * used to be read as more of the item's text, up to whatever ended that).
+ */
+const DivFence: MarkdownConfig = {
+  defineNodes: [{ name: 'DivFence', block: true }],
+  parseBlock: [
+    {
+      name: 'DivFence',
+      before: 'HorizontalRule',
+      parse(cx: BlockContext, ln: Line): boolean {
+        if (ln.indent - ln.baseIndent >= 4 || !FENCE_LINE.test(ln.text.slice(ln.pos))) return false;
+        const from = cx.lineStart + ln.pos;
+        const to = cx.lineStart + ln.text.length;
+        cx.nextLine();
+        cx.addElement(cx.elt('DivFence', from, to));
+        return true;
+      },
+      endLeaf(cx, line) {
+        const t = line.text.slice(line.pos);
+        if (FENCE_LINE.test(t)) return true;
+        // a `---` that cuts a slide is not a heading's underline
+        return DASHES.test(t) && !!infoOf(cx)?.cut.has(lineStartOf(cx));
+      },
+    },
+  ],
+};
+
 /** GitHub-flavoured Markdown plus frontmatter. */
 export function markdownSupport(): Extension {
-  const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, PageBreak], addKeymap: true });
+  const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, PageBreak, DivFence], addKeymap: true });
   // Lettered and Roman list markers: the parser is shown them as numbers of the same width (see listMarkers.ts).
   const parser = support.language.parser as unknown as { createParse(input: never, ...rest: never[]): unknown };
   const create = parser.createParse.bind(parser) as (...a: unknown[]) => unknown;
-  parser.createParse = ((input: never, ...rest: never[]) => create(shadowInput(input), ...rest)) as typeof parser.createParse;
+  const p = support.language.parser as unknown as {
+    nodeSet: { types: Array<{ name: string; id: number }> };
+    skipContextMarkup: Record<number, (bl: { from: number; value: number }, cx: BlockContext, line: Line) => boolean>;
+    blockParsers: Array<((cx: BlockContext, line: Line) => unknown) | undefined>;
+    blockNames: string[];
+  };
+  parser.createParse = ((input: { length: number; read(from: number, to: number): string }, ...rest: never[]) => {
+    const text = input.read(0, input.length);
+    const shadow = shadowInput(input as never) as ReturnType<typeof shadowInput> & { cnDivs?: DivInfo };
+    if (/^[ \t]*:{3,}/m.test(text) || /^presentation:/m.test(text)) shadow.cnDivs = divInfo(text);
+    return create(shadow, ...rest);
+  }) as unknown as typeof parser.createParse;
+  // The lines of a block that belongs to a list item keep the item (and the lists it is in) going, whatever their indent.
+  const typeId = (name: string): number => p.nodeSet.types.find((t) => t.name === name)!.id;
+  for (const name of ['ListItem', 'OrderedList', 'BulletList']) {
+    const id = typeId(name);
+    const own = p.skipContextMarkup[id]!;
+    p.skipContextMarkup = { ...p.skipContextMarkup };
+    p.skipContextMarkup[id] = (bl, cx, line) => {
+      const end = infoOf(cx)?.owned.get(lineStartOf(cx));
+      if (end !== undefined && bl.from <= end) {
+        if (name === 'ListItem') line.moveBaseColumn(Math.min(line.indent, line.baseIndent + bl.value));
+        return true;
+      }
+      return own(bl, cx, line);
+    };
+  }
+  // Text in a block that follows a list item without being its, indented as the item's text would be, is not code.
+  const code = p.blockNames.indexOf('IndentedCode');
+  const indented = p.blockParsers[code];
+  if (indented) p.blockParsers[code] = (cx, line) => (infoOf(cx)?.plain.has(lineStartOf(cx)) ? false : indented(cx, line));
   return support;
 }

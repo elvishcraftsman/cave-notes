@@ -6,11 +6,11 @@ const kinds = (md: string, opts = {}) => buildSlides(md, opts).map((s) => s.bloc
 const layouts = (md: string, opts = {}, rules: any[] = []) => buildSlides(md, opts).map((s) => chooseLayout(s, rules));
 
 describe('splitting a page into slides', () => {
-  it('cuts at horizontal rules, skipping front matter, code, tables and empty slides', () => {
+  it('cuts at horizontal rules, skipping front matter, code and tables; nothing between two rules is a blank slide', () => {
     const md = '---\npresentationTheme: Clean\n---\n\n# One\n\n---\n\n# Two\n\n```\n---\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n---\n\n# Three\n';
     const segs = splitSlides(md);
-    expect(segs).toHaveLength(3);
-    expect(segs.map((s) => s.text.trim().split('\n')[0])).toEqual(['# One', '# Two', '# Three']);
+    expect(segs).toHaveLength(4);
+    expect(segs.map((s) => s.text.trim().split('\n')[0])).toEqual(['# One', '# Two', '', '# Three']);
   });
 });
 
@@ -31,7 +31,15 @@ describe('choosing a layout', () => {
   it('uses the built-in rules', () => {
     expect(layouts('# T\n\n## S\n')).toEqual(['title']);
     expect(layouts('# T\n')).toEqual(['section']);
-    expect(layouts('# T\n\n- a\n')).toEqual(['content']);
+    expect(layouts('# T\n\n- a\n')).toEqual(['title-content']);
+    // text without a title has the slide to itself; a quote (and its source) is a quote slide
+    expect(layouts('- a\n- b\n')).toEqual(['content-only']);
+    expect(layouts('Just a paragraph.\n')).toEqual(['content-only']);
+    expect(layouts('# T\n\n> Grace is a gift.\n\n— Augustine\n')).toEqual(['quote']);
+    expect(layouts('> Grace is a gift.\n')).toEqual(['quote']);
+    // with other text, a quote is text like the rest
+    expect(layouts('# T\n\nFirst this.\n\n> Grace is a gift.\n')).toEqual(['title-content']);
+    expect(layouts('# T\n\n## S\n\n> Grace is a gift.\n')).toEqual(['title-content']);
     expect(layouts('# T\n\ntext\n\n![i](a.png)\n')).toEqual(['image-right']);
     expect(layouts('# T\n\ntext\n\n![i](a.png){.left}\n')).toEqual(['image-left']);
     expect(layouts('# T\n\n::: left\nA\n:::\n\n::: right\nB\n:::\n')).toEqual(['compare']);
@@ -43,12 +51,15 @@ describe('choosing a layout', () => {
     expect(rules).toHaveLength(1);
     expect(layouts('# T\n\n- a\n', {}, rules)).toEqual(['mine']);
     expect(layouts(':::: {layout=compare}\n# T\n\n- a\n::::\n')).toEqual(['compare']);
+    // `content`, the old name of `title-content`, still works in a page and in a rule
+    expect(layouts(':::: {layout=content}\n- a\n::::\n')).toEqual(['title-content']);
+    expect(layouts('- a\n', {}, cleanRules([{ when: ['text+'], layout: 'content' }]))).toEqual(['title-content']);
   });
   it('changes a slide\'s layout by wrapping it, and takes the wrapper away again', () => {
     const md = '# One\n\n- a\n\n---\n\n# Two\n\n- b\n';
     const once = setSlideLayout(md, 1, 'compare');
     expect(once).toContain(':::: {layout=compare}\n# Two');
-    expect(layouts(once)).toEqual(['content', 'compare']);
+    expect(layouts(once)).toEqual(['title-content', 'compare']);
     const twice = setSlideLayout(once, 1, 'picture');
     expect(twice.match(/layout=/g)).toHaveLength(1);
     expect(setSlideLayout(twice, 1, null)).toBe(md);
@@ -58,7 +69,7 @@ describe('choosing a layout', () => {
 describe('themes', () => {
   it('has built-in themes with the standard layouts', () => {
     expect(BUILTIN_THEMES.length).toBeGreaterThanOrEqual(4);
-    for (const t of BUILTIN_THEMES) for (const l of ['title', 'section', 'content', 'compare', 'image-left', 'image-right', 'picture', 'gallery']) expect(t.layouts[l]).toBeTruthy();
+    for (const t of BUILTIN_THEMES) for (const l of ['title', 'section', 'title-content', 'content-only', 'quote', 'compare', 'image-left', 'image-right', 'picture', 'gallery']) expect(t.layouts[l], `${t.name} ${l}`).toBeTruthy();
   });
   it('lets you tweak one region, or define a layout of your own', () => {
     const [t] = themesFromConfig({
@@ -66,8 +77,10 @@ describe('themes', () => {
     }).filter((x) => x.name === 'Mine');
     expect(t!.accent).toBe('#ff0000');
     expect(t!.background).toBe('#1b2230');
-    expect(t!.layouts.content!.regions.body!.sizePt).toBe(40);
-    expect(t!.layouts.content!.regions.body!.at).toEqual([10, 34, 80, 50]);
+    // `content:`, the old name, changes `title-content`
+    expect(t!.layouts['title-content']!.regions.body!.sizePt).toBe(40);
+    expect(t!.layouts['title-content']!.regions.body!.at).toEqual([10, 34, 80, 50]);
+    expect(t!.layouts.content).toBeUndefined();
     expect(Object.keys(t!.layouts.trio!.regions)).toEqual(['title', 'a']);
   });
   it('warns about css that will not carry over', () => {
@@ -81,7 +94,11 @@ describe('placing and drawing slides', () => {
   const theme = BUILTIN_THEMES[0]!;
   it('puts blocks in the boxes of the layout and reports what does not fit', () => {
     const p = placeSlide(buildSlides('# T\n\n## S\n\ntext\n')[0]!, theme);
-    expect(p.layoutName).toBe('content');
+    expect(p.layoutName).toBe('title-content');
+    const quote = placeSlide(buildSlides('> Grace is a gift.\n\n— Augustine\n')[0]!, theme);
+    expect(quote.layoutName).toBe('quote');
+    expect(Object.fromEntries(quote.regions.map((r) => [r.name, r.blocks.map((b) => b.kind)]))).toEqual({ title: [], quote: ['quote'], caption: ['caption'] });
+    expect(quote.dropped).toEqual([]);
     expect(p.regions.find((r) => r.name === 'title')!.blocks).toHaveLength(1);
     const q = placeSlide(buildSlides(':::: {layout=picture}\n# T\n\n## S\n\n![i](a.png)\n::::\n')[0]!, theme);
     expect(q.dropped.map((b) => b.kind)).toEqual(['subtitle']);

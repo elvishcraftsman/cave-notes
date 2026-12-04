@@ -57,7 +57,9 @@ A page with slide blocks gets the **Present** button: the preview, **Present** a
 
 ## Slides
 
-A horizontal rule on a line of its own, `---`, ends a slide. So does `+++` on a line of its own, the line that starts a new page in a Word, OpenDocument or PDF export, so the same page can be exported both ways. A `---` or `+++` inside a code block, a table or the attributes is not a break. Inside a `::: name` block (such as `left` or `right`, below), a `---` on a line of its own **does** start a new slide, but a `+++` or a heading does not. Empty slides are skipped.
+A horizontal rule on a line of its own, `---`, ends a slide. So does `+++` on a line of its own, the line that starts a new page in a Word, OpenDocument or PDF export, so the same page can be exported both ways. A `---` or `+++` inside a code block, a table or the attributes is not a break. Inside a `::: name` block (such as `left` or `right`, below), a `---` on a line of its own **does** start a new slide, but a `+++` or a heading does not. A `---` right under a line of text ends the slide too: in a presentation or a `::: slide` block it is not the underline of a heading, as it is elsewhere in Markdown.
+
+**Blank slides.** Nothing but white space before a `---` (or `+++`), after one, or between two, is a blank slide: the theme's background and nothing on it. So `---` twice, with only an empty line between, puts a blank slide there, and a `---` at the end of a `::: slide` block adds a blank slide after the block's last one. Footnotes written after the last `---` are not a slide.
 
 A heading that comes after something that is not a heading starts a new slide by itself, so a rule is not needed there. A heading right after another heading (a title and its subtitle) stays on the same slide, and so do headings inside a `left` or `right` block.
 
@@ -91,9 +93,10 @@ Every block of a slide is one of these **kinds**, and the kinds decide the layou
 | `title` | The larger heading of the slide (its highest heading level) |
 | `subtitle` | A smaller heading, after the title |
 | `text` | Anything else: paragraphs, lists, quotes, code, tables. Neighbouring pieces are one block |
+| `quote` | A quotation (`> …`) that is all the slide has, besides perhaps a title and the line saying who said it |
 | `text-left`, `text-right` | Text in a block marked `left` or `right` (below) |
 | `landscape`, `portrait` | An image, by its shape (wider than tall, or taller than wide) |
-| `caption` | An all-italic paragraph right after an image, or a block marked `caption` |
+| `caption` | An all-italic paragraph right after an image, or a block marked `caption`; on a quote slide, a paragraph right after the quotation that starts with a dash (`— Augustine`) |
 
 **Left and right.** Put text or images in a block named `left` or `right`, in the same notation as other styled blocks (see [Export styles](export-styles.md)):
 
@@ -135,7 +138,9 @@ A layout is how a slide is arranged. These come with every theme:
 |---|---|
 | `title` | A title and a subtitle |
 | `section` | Only a title |
-| `content` | A title and text (the default) |
+| `title-content` | A title and text (the default). `content`, its old name, still works |
+| `content-only` | Text and no title: the text has the slide to itself |
+| `quote` | A quotation, large and in the middle, with who said it under it (and perhaps a title) |
 | `compare` | Blocks on both the left and the right |
 | `image-right`, `image-left` | Text and one image (on the left if it says so, otherwise on the right) |
 | `picture` | An image (and perhaps a title and caption) |
@@ -162,7 +167,7 @@ presentation-rules:
     layout: figure
   - when: [title?, text+]
     sides: none                        # no left or right blocks
-    layout: content
+    layout: title-content
 ```
 
 `when` lists the kinds a slide may have, in any order (a slide with a kind that is not listed does not fit):
@@ -190,7 +195,7 @@ presentation-themes:
     font: Crimson Pro
     background: "#fffdf8"
     layouts:
-      content:
+      title-content:
         regions:
           body: { size: 32 }          # change one box, keep the rest
 ```

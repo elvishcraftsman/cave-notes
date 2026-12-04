@@ -90,3 +90,53 @@ describe('`::: name` blocks in list items, in exports', () => {
     expect(items[0]!.blocks[1]!.classes).toEqual(['note']);
   });
 });
+
+describe('a block whose fence is not indented to the list item it follows', () => {
+  const md = '10. Where we stand\n::: slide\n    # Title\n    Some text.\n:::\n11. Next\n';
+  it('is not the item’s, and its lines are not code: in exports', () => {
+    const blocks = parseDoc(md) as Array<{ t: string; classes?: string[]; blocks?: Array<{ t: string }> }>;
+    expect(blocks.map((b) => b.t)).toEqual(['list', 'div', 'list']);
+    expect(blocks[1]!.blocks!.map((b) => b.t)).toEqual(['heading', 'para']);
+  });
+  it('nor in slides', () => {
+    expect(slideBlocks(md)).toEqual([{ open: 2, close: 5, indent: 4 }]);
+    expect(buildSlides(md, { mode: 'blocks' }).map((s) => s.blocks.map((b) => b.kind))).toEqual([['title', 'text']]);
+  });
+});
+
+describe('the Cyprian example: a block, separators, blank slides', () => {
+  const owned = ['IV. Discuss.', '    A. Background.', '    B. Here is what.', '     ::: slide', '    Does he think', '    —Cyprian', '    ---', '    :::', '    C. Cyprian says.', ''].join('\n');
+  it('a `---` right under a line of text ends the slide (it is not a heading’s underline), and white space after it is a blank slide', () => {
+    expect(splitSlides(owned, 'blocks').map((g) => g.text.trim())).toEqual(['Does he think\n—Cyprian', '']);
+    const slides = buildSlides(owned, { mode: 'blocks' });
+    expect(slides.map((s) => s.blocks.map((b) => b.kind))).toEqual([['text'], []]);
+  });
+  it('blank slides: before a separator, between two, after the last, in a presentation too', () => {
+    expect(splitSlides('---\npresentation: true\n---\n\n---\n# A\n---\n\n---\n# B\n---\n').map((g) => g.text.trim())).toEqual(['', '# A', '', '# B', '']);
+    // a page with no separators has no blank slides, and footnote definitions after the last one are not a slide
+    expect(splitSlides('---\npresentation: true\n---\n\n# A\n').length).toBe(1);
+    expect(splitSlides('# A[^1]\n\n---\n\n[^1]: Note\n').map((g) => g.text.trim())).toEqual(['# A[^1]']);
+  });
+  it('a blank slide is drawn, and a layout can be given to it', async () => {
+    const { BUILTIN_THEMES, placeSlide, renderSlidesHtml } = await import('../src/index');
+    const md = '# A\n\n---\n\n---\n\n# B\n';
+    const slides = buildSlides(md);
+    expect(slides).toHaveLength(3);
+    expect(placeSlide(slides[1]!, BUILTIN_THEMES[0]!).dropped).toEqual([]);
+    const out = renderSlidesHtml(md, BUILTIN_THEMES[0]!);
+    expect(out.slides).toHaveLength(3);
+    expect(out.placed[1]!.regions.every((r) => r.blocks.length === 0)).toBe(true);
+    expect(setSlideLayout(md, 1, 'section')).toContain('---\n\n:::: {layout=section}\n::::\n---');
+  });
+  it('in exports, the block whose fence is past the marker stays in the item, `+++` in it too; the list goes on', () => {
+    const md = '1. Here.\n  ::: note\n  Inside.\n  +++\n  After.\n  :::\n2. Next\n';
+    const blocks = parseDoc(md) as Array<{ t: string; items?: Array<{ blocks: Array<{ t: string; blocks?: Array<{ t: string }> }> }> }>;
+    expect(blocks.map((b) => b.t)).toEqual(['list']);
+    expect(blocks[0]!.items).toHaveLength(2);
+    expect(blocks[0]!.items![0]!.blocks.map((b) => b.t)).toEqual(['para', 'div']);
+  });
+  it('and the one whose fence is under the marker breaks the list', () => {
+    const md = '1. Here.\n::: note\n   Inside.\n:::\n1. Again\n';
+    expect((parseDoc(md) as Array<{ t: string }>).map((b) => b.t)).toEqual(['list', 'div', 'list']);
+  });
+});

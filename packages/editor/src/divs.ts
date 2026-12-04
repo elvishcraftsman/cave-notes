@@ -1,5 +1,6 @@
-import { type Extension, type Range, StateField, type EditorState, type Text } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
+import { type Extension, Prec, type Range, StateField, type EditorState, type Text } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { Decoration, type DecorationSet, EditorView, keymap, type Command } from '@codemirror/view';
 
 /**
  * Styled blocks, written as fenced divs (the notation Pandoc, Quarto and MyST use):
@@ -26,6 +27,19 @@ export interface DivLine {
   closes?: number;
   /** on an opening fence: the classes of the block it opens */
   opens?: string[];
+  /** the column of the opening fence of the outermost block the line is in */
+  fence: number;
+  /** the column the text of the list item the outermost block follows starts at, null when it follows none */
+  item: number | null;
+  /** the column of that item's marker */
+  marker: number;
+  /** that item's line */
+  itemLine: number;
+  /**
+   * whether the outermost block is that item's: its fence is indented past the item's marker (the block's lines then belong
+   * to the item, whatever their indent); a fence that is not breaks the list
+   */
+  owned: boolean;
 }
 
 /**
@@ -88,8 +102,12 @@ function scan(doc: Text): DivLine[] {
   let code: string | null = null;
   // the column the text of the last list item starts at (null: not in a list): a fence indented that far is the item's
   let itemCol: number | null = null;
+  let markerCol = 0;
+  let itemLine = 0;
+  // the outermost block that is open: the column of its fence, and the item it follows
+  let outer = { fence: 0, item: null as number | null, marker: 0, itemLine: 0, owned: false };
   const body = (n: number, cont = false): void => {
-    out.push({ line: n, kind: 'body', classes: stack.flatMap((s) => s.classes), cont, depth: stack.length });
+    out.push({ line: n, kind: 'body', classes: stack.flatMap((s) => s.classes), cont, depth: stack.length, ...outer });
   };
   for (let n = 1; n <= doc.lines; n++) {
     const text = doc.line(n).text;
@@ -105,14 +123,18 @@ function scan(doc: Text): DivLine[] {
     }
     const lead = /^[ \t]*/.exec(text)![0].replace(/\t/g, '    ').length;
     const item = ITEM.exec(text);
-    if (item) itemCol = item[1]!.replace(/\t/g, '    ').length + item[2]!.length + Math.min(item[3]!.length, 4);
-    else if (text.trim() !== '' && lead === 0) itemCol = null;
+    if (item) {
+      markerCol = item[1]!.replace(/\t/g, '    ').length;
+      itemCol = markerCol + item[2]!.length + Math.min(item[3]!.length, 4);
+      itemLine = n;
+    }
+    else if (text.trim() !== '' && lead === 0 && !stack.length && !FENCE.test(text)) itemCol = null;
     const fenceOk = lead <= 3 || (itemCol !== null && lead <= itemCol + 3);
     // `::: :::` closes two blocks on one line (the inner one, then the one around it)
     const many = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(text) : null;
     if (many && stack.length) {
       const k = Math.min(stack.length, many[1]!.split(/[ \t]+/).length);
-      out.push({ line: n, kind: 'close', classes: [], cont: false, depth: stack.length, closes: k });
+      out.push({ line: n, kind: 'close', classes: [], cont: false, depth: stack.length, closes: k, ...outer });
       stack.length -= k;
       continue;
     }
@@ -124,13 +146,14 @@ function scan(doc: Text): DivLine[] {
         // a closing fence ends the innermost div it can
         const at = stack.map((s) => s.len).lastIndexOf(len);
         if (at >= 0) {
-          out.push({ line: n, kind: 'close', classes: [], cont: false, depth: stack.length, closes: stack.length - at });
+          out.push({ line: n, kind: 'close', classes: [], cont: false, depth: stack.length, closes: stack.length - at, ...outer });
           stack.length = at;
           continue;
         }
       } else {
+        if (!stack.length) outer = { fence: lead, item: itemCol, marker: markerCol, itemLine, owned: itemCol !== null && lead > markerCol };
         stack.push({ len, classes: divClasses(spec) });
-        out.push({ line: n, kind: 'open', classes: [], cont: false, depth: stack.length, opens: stack[stack.length - 1]!.classes });
+        out.push({ ...outer,  line: n, kind: 'open', classes: [], cont: false, depth: stack.length, opens: stack[stack.length - 1]!.classes });
         continue;
       }
     }
@@ -194,8 +217,45 @@ export const divsTheme = EditorView.baseTheme({
   '.cm-line.cm-div-right': { textAlign: 'right' },
 });
 
+/**
+ * Enter in a `::: name` block that is in a list item: a new line of the block, at the indent of the line (on a blank line or
+ * the opening fence: of the block's fence), not a new item, which would end the block. A list inside the block goes on as a
+ * list, and Enter on a closing fence does what it does anywhere in a list.
+ */
+export const divEnter: Command = (view) => {
+  const { state } = view;
+  if (state.selection.ranges.length !== 1) return false;
+  const line = state.doc.lineAt(state.selection.main.head);
+  const all = divLinesOf(state.doc);
+  const at = all.findIndex((x) => x.line === line.number);
+  const d = all[at];
+  if (!d || d.kind === 'close' || ITEM.test(line.text)) return false;
+  const lead = (t: string): number => /^[ \t]*/.exec(t)![0].replace(/\t/g, '    ').length;
+  let inItem = false;
+  for (let n = syntaxTree(state).resolveInner(line.from + lead(line.text), 1) as { name: string; parent: unknown } | null; n; n = n.parent as typeof n) if (n.name === 'ListItem') inItem = true;
+  if (!inItem && d.item === null) return false;
+  // the fence of the innermost block the line is in
+  let fence = line.text;
+  if (d.kind !== 'open') {
+    for (let k = at - 1; k >= 0; k--) {
+      if (all[k]!.kind === 'open' && all[k]!.depth === d.depth) {
+        fence = state.doc.line(all[k]!.line).text;
+        break;
+      }
+    }
+  }
+  const indent = line.text.trim() === '' || d.kind === 'open' ? lead(fence) : lead(line.text);
+  const pad = ' '.repeat(indent);
+  if (line.text.trim() === '' && state.selection.main.empty) {
+    // a line of only spaces is left empty, as Enter leaves one anywhere
+    view.dispatch({ changes: { from: line.from, to: line.to, insert: `\n${pad}` }, selection: { anchor: line.from + 1 + pad.length }, scrollIntoView: true, userEvent: 'input' });
+  } else view.dispatch(state.replaceSelection(`\n${pad}`), { scrollIntoView: true, userEvent: 'input' });
+  return true;
+};
+
 export function divs(): Extension {
   return [
+    Prec.highest(keymap.of([{ key: 'Enter', run: divEnter }])),
     StateField.define<DecorationSet>({
       create: (s) => build(s),
       update: (v, tr) => (tr.docChanged ? build(tr.state) : v),

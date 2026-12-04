@@ -18502,6 +18502,106 @@
       scope
     };
   }
+  function highlightTags(highlighters, tags3) {
+    let result = null;
+    for (let highlighter of highlighters) {
+      let value2 = highlighter.style(tags3);
+      if (value2)
+        result = result ? result + " " + value2 : value2;
+    }
+    return result;
+  }
+  function highlightTree(tree, highlighter, putStyle, from = 0, to = tree.length) {
+    let builder = new HighlightBuilder(from, Array.isArray(highlighter) ? highlighter : [highlighter], putStyle);
+    builder.highlightRange(tree.cursor(), from, to, "", builder.highlighters);
+    builder.flush(to);
+  }
+  var HighlightBuilder = class {
+    constructor(at, highlighters, span) {
+      this.at = at;
+      this.highlighters = highlighters;
+      this.span = span;
+      this.class = "";
+    }
+    startSpan(at, cls) {
+      if (cls != this.class) {
+        this.flush(at);
+        if (at > this.at)
+          this.at = at;
+        this.class = cls;
+      }
+    }
+    flush(to) {
+      if (to > this.at && this.class)
+        this.span(this.at, to, this.class);
+    }
+    highlightRange(cursor, from, to, inheritedClass, highlighters) {
+      let { type, from: start, to: end } = cursor;
+      if (start >= to || end <= from)
+        return;
+      if (type.isTop)
+        highlighters = this.highlighters.filter((h5) => !h5.scope || h5.scope(type));
+      let cls = inheritedClass;
+      let rule = getStyleTags(cursor) || Rule.empty;
+      let tagCls = highlightTags(highlighters, rule.tags);
+      if (tagCls) {
+        if (cls)
+          cls += " ";
+        cls += tagCls;
+        if (rule.mode == 1)
+          inheritedClass += (inheritedClass ? " " : "") + tagCls;
+      }
+      this.startSpan(Math.max(from, start), cls);
+      if (rule.opaque)
+        return;
+      let mounted = cursor.tree && cursor.tree.prop(NodeProp.mounted);
+      if (mounted && mounted.overlay) {
+        let inner = cursor.node.enter(mounted.overlay[0].from + start, 1);
+        let innerHighlighters = this.highlighters.filter((h5) => !h5.scope || h5.scope(mounted.tree.type));
+        let hasChild2 = cursor.firstChild();
+        for (let i5 = 0, pos = start; ; i5++) {
+          let next = i5 < mounted.overlay.length ? mounted.overlay[i5] : null;
+          let nextPos = next ? next.from + start : end;
+          let rangeFrom2 = Math.max(from, pos), rangeTo2 = Math.min(to, nextPos);
+          if (rangeFrom2 < rangeTo2 && hasChild2) {
+            while (cursor.from < rangeTo2) {
+              this.highlightRange(cursor, rangeFrom2, rangeTo2, inheritedClass, highlighters);
+              this.startSpan(Math.min(rangeTo2, cursor.to), cls);
+              if (cursor.to >= nextPos || !cursor.nextSibling())
+                break;
+            }
+          }
+          if (!next || nextPos > to)
+            break;
+          pos = next.to + start;
+          if (pos > from) {
+            this.highlightRange(inner.cursor(), Math.max(from, next.from + start), Math.min(to, pos), "", innerHighlighters);
+            this.startSpan(Math.min(to, pos), cls);
+          }
+        }
+        if (hasChild2)
+          cursor.parent();
+      } else if (cursor.firstChild()) {
+        if (mounted)
+          inheritedClass = "";
+        do {
+          if (cursor.to <= from)
+            continue;
+          if (cursor.from >= to)
+            break;
+          this.highlightRange(cursor, from, to, inheritedClass, highlighters);
+          this.startSpan(Math.min(to, cursor.to), cls);
+        } while (cursor.nextSibling());
+        cursor.parent();
+      }
+    }
+  };
+  function getStyleTags(node2) {
+    let rule = node2.type.prop(ruleNodeProp);
+    while (rule && rule.context && !node2.matchContext(rule.context))
+      rule = rule.next;
+    return rule || null;
+  }
   var t3 = Tag.define;
   var comment = t3();
   var name = t3();
@@ -19848,6 +19948,68 @@
       return new _HighlightStyle(specs, options || {});
     }
   };
+  var highlighterFacet = /* @__PURE__ */ Facet.define();
+  var fallbackHighlighter = /* @__PURE__ */ Facet.define({
+    combine(values2) {
+      return values2.length ? [values2[0]] : null;
+    }
+  });
+  function getHighlighters(state) {
+    let main = state.facet(highlighterFacet);
+    return main.length ? main : state.facet(fallbackHighlighter);
+  }
+  function syntaxHighlighting(highlighter, options) {
+    let ext = [treeHighlighter], themeType;
+    if (highlighter instanceof HighlightStyle) {
+      if (highlighter.module)
+        ext.push(EditorView.styleModule.of(highlighter.module));
+      themeType = highlighter.themeType;
+    }
+    if (options === null || options === void 0 ? void 0 : options.fallback)
+      ext.push(fallbackHighlighter.of(highlighter));
+    else if (themeType)
+      ext.push(highlighterFacet.computeN([EditorView.darkTheme], (state) => {
+        return state.facet(EditorView.darkTheme) == (themeType == "dark") ? [highlighter] : [];
+      }));
+    else
+      ext.push(highlighterFacet.of(highlighter));
+    return ext;
+  }
+  var TreeHighlighter = class {
+    constructor(view) {
+      this.markCache = /* @__PURE__ */ Object.create(null);
+      this.tree = syntaxTree(view.state);
+      this.decorations = this.buildDeco(view, getHighlighters(view.state));
+      this.decoratedTo = view.viewport.to;
+    }
+    update(update) {
+      let tree = syntaxTree(update.state), highlighters = getHighlighters(update.state);
+      let styleChange = highlighters != getHighlighters(update.startState);
+      let { viewport } = update.view, decoratedToMapped = update.changes.mapPos(this.decoratedTo, 1);
+      if (tree.length < viewport.to && !styleChange && tree.type == this.tree.type && decoratedToMapped >= viewport.to) {
+        this.decorations = this.decorations.map(update.changes);
+        this.decoratedTo = decoratedToMapped;
+      } else if (tree != this.tree || update.viewportChanged || styleChange) {
+        this.tree = tree;
+        this.decorations = this.buildDeco(update.view, highlighters);
+        this.decoratedTo = viewport.to;
+      }
+    }
+    buildDeco(view, highlighters) {
+      if (!highlighters || !this.tree.length)
+        return Decoration.none;
+      let builder = new RangeSetBuilder();
+      for (let { from, to } of view.visibleRanges) {
+        highlightTree(this.tree, highlighters, (from2, to2, style) => {
+          builder.add(from2, to2, this.markCache[style] || (this.markCache[style] = Decoration.mark({ class: style })));
+        }, from, to);
+      }
+      return builder.finish();
+    }
+  };
+  var treeHighlighter = /* @__PURE__ */ Prec.high(/* @__PURE__ */ ViewPlugin.fromClass(TreeHighlighter, {
+    decorations: (v4) => v4.decorations
+  }));
   var defaultHighlightStyle = /* @__PURE__ */ HighlightStyle.define([
     {
       tag: tags.meta,
@@ -32006,6 +32168,194 @@ author:                  # nested values become author.name
     };
   }
 
+  // ../../packages/editor/src/divs.ts
+  function slideBlockLines(doc2) {
+    const out = [];
+    const stack = [];
+    const pop = (close2) => {
+      const top2 = stack.pop();
+      if (top2?.slide && !stack.some((x4) => x4.slide)) out.push({ open: top2.line, close: close2 });
+    };
+    for (const d5 of divLinesOf(doc2)) {
+      if (d5.kind === "open") stack.push({ slide: !!d5.opens?.includes("slide"), line: d5.line });
+      else if (d5.kind === "close") for (let k3 = 0; k3 < (d5.closes ?? 1); k3++) pop(d5.line);
+    }
+    while (stack.length) pop(doc2.lines + 1);
+    return out.sort((x4, y5) => x4.open - y5.open);
+  }
+  var FENCE = /^([ \t]*)(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/;
+  var CODE = /^[ \t]*(`{3,}|~{3,})/;
+  var ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/;
+  var NAME = /^[A-Za-z][\w-]*$/;
+  function divClasses(spec) {
+    const t5 = spec.trim();
+    if (t5 === "") return [];
+    const out = [];
+    if (t5.startsWith("{")) {
+      for (const m4 of t5.matchAll(/\.([A-Za-z][\w-]*)|custom-style\s*=\s*"([^"]+)"/g)) {
+        const n3 = (m4[1] ?? m4[2] ?? "").trim().replace(/\s+/g, "-");
+        if (NAME.test(n3)) out.push(n3);
+      }
+    } else {
+      for (const w5 of t5.split(/\s+/)) if (NAME.test(w5)) out.push(w5);
+    }
+    return out;
+  }
+  var cache = /* @__PURE__ */ new WeakMap();
+  function divLines(state) {
+    return divLinesOf(state.doc);
+  }
+  function divLinesOf(doc2) {
+    let out = cache.get(doc2);
+    if (!out) cache.set(doc2, out = scan(doc2));
+    return out;
+  }
+  function scan(doc2) {
+    const out = [];
+    const stack = [];
+    let code4 = null;
+    let itemCol = null;
+    let markerCol = 0;
+    let itemLine = 0;
+    let outer = { fence: 0, item: null, marker: 0, itemLine: 0, owned: false };
+    const body = (n3, cont = false) => {
+      out.push({ line: n3, kind: "body", classes: stack.flatMap((s4) => s4.classes), cont, depth: stack.length, ...outer });
+    };
+    for (let n3 = 1; n3 <= doc2.lines; n3++) {
+      const text8 = doc2.line(n3).text;
+      const c4 = CODE.exec(text8);
+      if (c4) {
+        code4 = code4 === null ? c4[1][0] : code4 === c4[1][0] ? null : code4;
+        if (stack.length) body(n3);
+        continue;
+      }
+      if (code4 !== null) {
+        if (stack.length) body(n3);
+        continue;
+      }
+      const lead = /^[ \t]*/.exec(text8)[0].replace(/\t/g, "    ").length;
+      const item = ITEM.exec(text8);
+      if (item) {
+        markerCol = item[1].replace(/\t/g, "    ").length;
+        itemCol = markerCol + item[2].length + Math.min(item[3].length, 4);
+        itemLine = n3;
+      } else if (text8.trim() !== "" && lead === 0 && !stack.length && !FENCE.test(text8)) itemCol = null;
+      const fenceOk = lead <= 3 || itemCol !== null && lead <= itemCol + 3;
+      const many = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(text8) : null;
+      if (many && stack.length) {
+        const k3 = Math.min(stack.length, many[1].split(/[ \t]+/).length);
+        out.push({ line: n3, kind: "close", classes: [], cont: false, depth: stack.length, closes: k3, ...outer });
+        stack.length -= k3;
+        continue;
+      }
+      const f5 = fenceOk ? FENCE.exec(text8) : null;
+      if (f5) {
+        const len = f5[2].length;
+        const spec = f5[3];
+        if (spec === "") {
+          const at = stack.map((s4) => s4.len).lastIndexOf(len);
+          if (at >= 0) {
+            out.push({ line: n3, kind: "close", classes: [], cont: false, depth: stack.length, closes: stack.length - at, ...outer });
+            stack.length = at;
+            continue;
+          }
+        } else {
+          if (!stack.length) outer = { fence: lead, item: itemCol, marker: markerCol, itemLine, owned: itemCol !== null && lead > markerCol };
+          stack.push({ len, classes: divClasses(spec) });
+          out.push({ ...outer, line: n3, kind: "open", classes: [], cont: false, depth: stack.length, opens: stack[stack.length - 1].classes });
+          continue;
+        }
+      }
+      if (stack.length) {
+        const prev = out[out.length - 1];
+        const above = n3 > 1 ? doc2.line(n3 - 1).text : "";
+        body(n3, text8.trim() !== "" && !!prev && prev.line === n3 - 1 && prev.kind === "body" && above.trim() !== "");
+      }
+    }
+    return out;
+  }
+  var STEP = 0.6;
+  var ROOM = 0.75;
+  var textEm = (n3) => `calc(${n3} * var(--cm-text-em, 1em))`;
+  function frame(d5) {
+    const depth2 = d5.depth;
+    const cls = ["cm-div-framed"];
+    for (let k3 = 1; k3 <= Math.min(depth2, 2); k3++) {
+      cls.push(`cm-div-f${k3}`);
+      if (d5.kind === "open" && k3 === depth2) cls.push(`cm-div-f${k3}-top`);
+      if (d5.kind === "close" && k3 > depth2 - (d5.closes ?? 1)) cls.push(`cm-div-f${k3}-bottom`);
+    }
+    const pad = textEm((depth2 - 1) * STEP + ROOM);
+    return { cls: cls.join(" "), style: `--div-pad:${pad}` };
+  }
+  function build2(state) {
+    const ranges = [];
+    for (const d5 of divLines(state)) {
+      const from = state.doc.line(d5.line).from;
+      const f5 = frame(d5);
+      const cls = d5.kind !== "body" ? "cm-div-fence" : `cm-div ${d5.cont ? "cm-div-cont " : ""}${d5.classes.map((c4) => `cm-div-${c4}`).join(" ")}`.trim();
+      ranges.push(Decoration.line({ class: `${cls} ${f5.cls}`, attributes: { style: f5.style } }).range(from));
+    }
+    return Decoration.set(ranges, true);
+  }
+  var LINE = "1px solid var(--div-frame, color-mix(in srgb, var(--view-fg, currentColor) 22%, transparent))";
+  var RADIUS = "6px";
+  var divsTheme = EditorView.baseTheme({
+    // the fences are dimmed by their colour, not their opacity, which would dim their part of the frame as well
+    ".cm-div-fence": { color: "color-mix(in srgb, var(--view-fg, currentColor) 45%, transparent)", fontSize: "0.85em" },
+    ".cm-line.cm-div-framed": { position: "relative", paddingLeft: "var(--div-pad)", paddingRight: "var(--div-pad)" },
+    ".cm-line.cm-div-f1::before, .cm-line.cm-div-f2::after": { content: '""', position: "absolute", top: "0", bottom: "0", pointerEvents: "none", borderLeft: LINE, borderRight: LINE, boxSizing: "border-box" },
+    ".cm-line.cm-div-f1::before": { left: "0", right: "0" },
+    ".cm-line.cm-div-f2::after": { left: textEm(STEP), right: textEm(STEP) },
+    ".cm-line.cm-div-f1-top::before, .cm-line.cm-div-f2-top::after": { borderTop: LINE, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, top: "0.15em" },
+    ".cm-line.cm-div-f1-bottom::before, .cm-line.cm-div-f2-bottom::after": { borderBottom: LINE, borderBottomLeftRadius: RADIUS, borderBottomRightRadius: RADIUS, bottom: "0.15em" },
+    ".cm-line.cm-div-hanging": { paddingLeft: "calc(var(--div-pad, 0px) + 2.5em) !important", textIndent: "-2.5em" },
+    ".cm-line.cm-div-hanging.cm-div-cont": { textIndent: "0" },
+    ".cm-line.cm-div-center": { textAlign: "center" },
+    ".cm-line.cm-div-right": { textAlign: "right" }
+  });
+  var divEnter = (view) => {
+    const { state } = view;
+    if (state.selection.ranges.length !== 1) return false;
+    const line2 = state.doc.lineAt(state.selection.main.head);
+    const all2 = divLinesOf(state.doc);
+    const at = all2.findIndex((x4) => x4.line === line2.number);
+    const d5 = all2[at];
+    if (!d5 || d5.kind === "close" || ITEM.test(line2.text)) return false;
+    const lead = (t5) => /^[ \t]*/.exec(t5)[0].replace(/\t/g, "    ").length;
+    let inItem = false;
+    for (let n3 = syntaxTree(state).resolveInner(line2.from + lead(line2.text), 1); n3; n3 = n3.parent) if (n3.name === "ListItem") inItem = true;
+    if (!inItem && d5.item === null) return false;
+    let fence3 = line2.text;
+    if (d5.kind !== "open") {
+      for (let k3 = at - 1; k3 >= 0; k3--) {
+        if (all2[k3].kind === "open" && all2[k3].depth === d5.depth) {
+          fence3 = state.doc.line(all2[k3].line).text;
+          break;
+        }
+      }
+    }
+    const indent2 = line2.text.trim() === "" || d5.kind === "open" ? lead(fence3) : lead(line2.text);
+    const pad = " ".repeat(indent2);
+    if (line2.text.trim() === "" && state.selection.main.empty) {
+      view.dispatch({ changes: { from: line2.from, to: line2.to, insert: `
+${pad}` }, selection: { anchor: line2.from + 1 + pad.length }, scrollIntoView: true, userEvent: "input" });
+    } else view.dispatch(state.replaceSelection(`
+${pad}`), { scrollIntoView: true, userEvent: "input" });
+    return true;
+  };
+  function divs() {
+    return [
+      Prec.highest(keymap.of([{ key: "Enter", run: divEnter }])),
+      StateField.define({
+        create: (s4) => build2(s4),
+        update: (v4, tr) => tr.docChanged ? build2(tr.state) : v4,
+        provide: (f5) => EditorView.decorations.from(f5)
+      }),
+      divsTheme
+    ];
+  }
+
   // ../../packages/editor/src/lists.ts
   var listOp = Annotation.define();
   var styled = Annotation.define();
@@ -32769,9 +33119,9 @@ ${next}` },
     if (!above || quotePrefix(doc2.lineAt(above.from).text) !== 0 || !above.getChild("ListMark")) return false;
     const col = infoOf(state, above).contentCol;
     const last2 = doc2.lineAt(Math.max(fence3.from, fence3.to - 1)).number;
-    const indentOf = (t5) => /^\s*/.exec(t5.replace(/\t/g, "    "))[0].length;
+    const indentOf2 = (t5) => /^\s*/.exec(t5.replace(/\t/g, "    "))[0].length;
     let least = Infinity;
-    for (let n3 = line2.number; n3 <= last2; n3++) if (doc2.line(n3).text.trim() !== "") least = Math.min(least, indentOf(doc2.line(n3).text));
+    for (let n3 = line2.number; n3 <= last2; n3++) if (doc2.line(n3).text.trim() !== "") least = Math.min(least, indentOf2(doc2.line(n3).text));
     const delta = col - least;
     const changes = [];
     for (let n3 = line2.number; n3 <= last2; n3++) {
@@ -32779,7 +33129,48 @@ ${next}` },
       if (ln.text.trim() === "") continue;
       const own5 = /^\s*/.exec(ln.text)[0];
       const isFence = n3 === line2.number || n3 === last2 && /^(`{3,}|~{3,})\s*$/.test(ln.text.trim());
-      const want = isFence ? col : Math.max(col, indentOf(ln.text) + delta);
+      const want = isFence ? col : Math.max(col, indentOf2(ln.text) + delta);
+      if (want !== own5.length || own5.includes("	")) changes.push({ from: ln.from, to: ln.from + own5.length, insert: " ".repeat(want) });
+    }
+    changes.push(...followingListInto(state, last2, above, col));
+    if (changes.length) view.dispatch({ changes, userEvent: "input.indent", scrollIntoView: true, annotations: listOp.of(true) });
+    return true;
+  };
+  var divFenceIntoItem = (view) => {
+    const { state } = view;
+    if (state.selection.ranges.length !== 1) return false;
+    const doc2 = state.doc;
+    const line2 = doc2.lineAt(state.selection.main.head);
+    const all2 = divLinesOf(doc2);
+    const at = all2.findIndex((d5) => d5.line === line2.number);
+    const open3 = all2[at];
+    if (!open3 || open3.kind !== "open" || open3.depth !== 1 || open3.item === null || open3.owned) return false;
+    let last2 = doc2.lines;
+    for (let k3 = at + 1; k3 < all2.length; k3++) {
+      const d5 = all2[k3];
+      if (d5.kind === "close" && d5.depth - (d5.closes ?? 1) < 1) {
+        last2 = d5.line;
+        break;
+      }
+    }
+    let above = null;
+    for (let n3 = line2.number - 1; n3 >= 1; n3--) {
+      if (doc2.line(n3).text.trim() === "") continue;
+      above = itemOnLine(state, parsed(state), n3);
+      break;
+    }
+    if (!above || quotePrefix(doc2.lineAt(above.from).text) !== 0 || !above.getChild("ListMark")) return false;
+    const col = infoOf(state, above).contentCol;
+    const indentOf2 = (t5) => /^\s*/.exec(t5.replace(/\t/g, "    "))[0].length;
+    let least = Infinity;
+    for (let n3 = line2.number + 1; n3 < last2; n3++) if (doc2.line(n3).text.trim() !== "") least = Math.min(least, indentOf2(doc2.line(n3).text));
+    const delta = least === Infinity ? 0 : Math.max(0, col - least);
+    const changes = [];
+    for (let n3 = line2.number; n3 <= last2; n3++) {
+      const ln = doc2.line(n3);
+      if (ln.text.trim() === "") continue;
+      const own5 = /^\s*/.exec(ln.text)[0];
+      const want = n3 === line2.number || n3 === last2 && /^:{3,}(?:[ \t]+:{3,})*\s*$/.test(ln.text.trim()) ? col : indentOf2(ln.text) + delta;
       if (want !== own5.length || own5.includes("	")) changes.push({ from: ln.from, to: ln.from + own5.length, insert: " ".repeat(want) });
     }
     changes.push(...followingListInto(state, last2, above, col));
@@ -32834,6 +33225,7 @@ ${next}` },
           { key: "Tab", run: codeBlockTab(1), shift: codeBlockTab(-1) },
           // on the opening fence of a block just under an item but not in it, Tab moves the block into the item
           { key: "Tab", run: fenceIntoItem },
+          { key: "Tab", run: divFenceIntoItem },
           { key: "Tab", run: indentListItems, shift: outdentListItems },
           { key: "ArrowUp", run: verticalFromItemStart(-1, false), shift: verticalFromItemStart(-1, true) },
           { key: "ArrowDown", run: verticalFromItemStart(1, false), shift: verticalFromItemStart(1, true) },
@@ -38361,7 +38753,7 @@ ${next}` },
       type: "keyword"
     })
   ]);
-  var cache = /* @__PURE__ */ new NodeWeakMap();
+  var cache2 = /* @__PURE__ */ new NodeWeakMap();
   var ScopeNodes = /* @__PURE__ */ new Set([
     "Script",
     "Block",
@@ -38397,7 +38789,7 @@ ${next}` },
     __proto__: null
   };
   function getScope(doc2, node2) {
-    let cached = cache.get(node2);
+    let cached = cache2.get(node2);
     if (cached)
       return cached;
     let completions = [], top2 = true;
@@ -38418,7 +38810,7 @@ ${next}` },
         return false;
       }
     });
-    cache.set(node2, completions);
+    cache2.set(node2, completions);
     return completions;
   }
   var Identifier = /^[\w$\xa1-\uffff][\w$\d\xa1-\uffff]*$/;
@@ -39855,6 +40247,26 @@ ${next}` },
         const { state } = view;
         const line2 = state.doc.lineAt(from);
         if (from !== line2.to) return false;
+        const grow = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+)?(`{3,})$/.exec(line2.text);
+        if (grow) {
+          for (let n3 = syntaxTree(state).resolveInner(from - 1, -1); n3; n3 = n3.parent) {
+            if (n3.name === "FencedCode") {
+              const close2 = n3.lastChild;
+              const opens2 = state.doc.lineAt(n3.from).number === line2.number;
+              if (opens2 && close2 && close2.name === "CodeMark" && close2.from > line2.to && state.doc.sliceString(close2.from, close2.to) === grow[1]) {
+                view.dispatch({
+                  changes: [{ from, insert: "`" }, { from: close2.to, insert: "`" }],
+                  selection: { anchor: from + 1 },
+                  scrollIntoView: true,
+                  userEvent: "input.type"
+                });
+                return true;
+              }
+              break;
+            }
+            if (!n3.parent) break;
+          }
+        }
         const m4 = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+)?)``$/.exec(line2.text);
         if (!m4) return false;
         const afterMarker = m4[1].trim() !== "";
@@ -40180,7 +40592,7 @@ ${entry}---
   // ../../packages/editor/src/embeds.ts
   var embedHost = Facet.define({ combine: (v4) => v4[0] ?? null });
   var CALL = /!\[\[([^\]\n|#]+?)(?:#([^\]\n|]*))?\]\]/g;
-  var CODE = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "CodeMark"]);
+  var CODE2 = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "CodeMark"]);
   var EmbedWidget = class extends WidgetType {
     constructor(spec, host2) {
       super();
@@ -40215,7 +40627,7 @@ ${entry}---
     }
   };
   function inCode(state, pos) {
-    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (CODE.has(n3.name)) return true;
+    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (CODE2.has(n3.name)) return true;
     return false;
   }
   function compute(state) {
@@ -40254,7 +40666,7 @@ ${entry}---
 
   // ../../packages/editor/src/queryLinks.ts
   var CALL2 = /\[\[\?([^\]\n|]+)(?:\|([^\]\n]*))?\]\]/g;
-  var CODE2 = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "CodeMark", "Frontmatter"]);
+  var CODE3 = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "CodeMark", "Frontmatter"]);
   function formatQueryLink(item, template) {
     const t5 = template && template.trim() ? template : "{title}";
     return t5.replace(/\{([^{}]+)\}/g, (_m, key2) => {
@@ -40349,7 +40761,7 @@ ${entry}---
     }
   };
   function inCode2(state, pos) {
-    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (CODE2.has(n3.name)) return true;
+    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (CODE3.has(n3.name)) return true;
     return false;
   }
   function compute2(state, tick) {
@@ -40398,7 +40810,7 @@ ${entry}---
     else el3.style.removeProperty("--cm-mark");
   }
   var CALL3 = /\[\[\$\{([^}\n]+)\}(?:\|([^\]\n]*))?\]\]|\$\{([^}\n]+)\}/g;
-  var CODE3 = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "CodeMark", "Frontmatter"]);
+  var CODE4 = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "CodeMark", "Frontmatter"]);
   function findExpressions(text8) {
     const out = [];
     CALL3.lastIndex = 0;
@@ -40497,7 +40909,7 @@ ${entry}---
     }
   };
   function inCode3(state, pos) {
-    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (CODE3.has(n3.name)) return true;
+    for (let n3 = syntaxTree(state).resolveInner(pos, 1); n3; n3 = n3.parent) if (CODE4.has(n3.name)) return true;
     return false;
   }
   function compute3(state, tick) {
@@ -42360,156 +42772,6 @@ ${this.text()}` }, userEvent: "input.table" });
         return makeHierarchical(view, have.has(format));
       }
     }
-  }
-
-  // ../../packages/editor/src/divs.ts
-  function slideBlockLines(doc2) {
-    const out = [];
-    const stack = [];
-    const pop = (close2) => {
-      const top2 = stack.pop();
-      if (top2?.slide && !stack.some((x4) => x4.slide)) out.push({ open: top2.line, close: close2 });
-    };
-    for (const d5 of divLinesOf(doc2)) {
-      if (d5.kind === "open") stack.push({ slide: !!d5.opens?.includes("slide"), line: d5.line });
-      else if (d5.kind === "close") for (let k3 = 0; k3 < (d5.closes ?? 1); k3++) pop(d5.line);
-    }
-    while (stack.length) pop(doc2.lines + 1);
-    return out.sort((x4, y5) => x4.open - y5.open);
-  }
-  var FENCE = /^([ \t]*)(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/;
-  var CODE4 = /^[ \t]*(`{3,}|~{3,})/;
-  var ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/;
-  var NAME = /^[A-Za-z][\w-]*$/;
-  function divClasses(spec) {
-    const t5 = spec.trim();
-    if (t5 === "") return [];
-    const out = [];
-    if (t5.startsWith("{")) {
-      for (const m4 of t5.matchAll(/\.([A-Za-z][\w-]*)|custom-style\s*=\s*"([^"]+)"/g)) {
-        const n3 = (m4[1] ?? m4[2] ?? "").trim().replace(/\s+/g, "-");
-        if (NAME.test(n3)) out.push(n3);
-      }
-    } else {
-      for (const w5 of t5.split(/\s+/)) if (NAME.test(w5)) out.push(w5);
-    }
-    return out;
-  }
-  var cache2 = /* @__PURE__ */ new WeakMap();
-  function divLines(state) {
-    return divLinesOf(state.doc);
-  }
-  function divLinesOf(doc2) {
-    let out = cache2.get(doc2);
-    if (!out) cache2.set(doc2, out = scan(doc2));
-    return out;
-  }
-  function scan(doc2) {
-    const out = [];
-    const stack = [];
-    let code4 = null;
-    let itemCol = null;
-    const body = (n3, cont = false) => {
-      out.push({ line: n3, kind: "body", classes: stack.flatMap((s4) => s4.classes), cont, depth: stack.length });
-    };
-    for (let n3 = 1; n3 <= doc2.lines; n3++) {
-      const text8 = doc2.line(n3).text;
-      const c4 = CODE4.exec(text8);
-      if (c4) {
-        code4 = code4 === null ? c4[1][0] : code4 === c4[1][0] ? null : code4;
-        if (stack.length) body(n3);
-        continue;
-      }
-      if (code4 !== null) {
-        if (stack.length) body(n3);
-        continue;
-      }
-      const lead = /^[ \t]*/.exec(text8)[0].replace(/\t/g, "    ").length;
-      const item = ITEM.exec(text8);
-      if (item) itemCol = item[1].replace(/\t/g, "    ").length + item[2].length + Math.min(item[3].length, 4);
-      else if (text8.trim() !== "" && lead === 0) itemCol = null;
-      const fenceOk = lead <= 3 || itemCol !== null && lead <= itemCol + 3;
-      const many = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(text8) : null;
-      if (many && stack.length) {
-        const k3 = Math.min(stack.length, many[1].split(/[ \t]+/).length);
-        out.push({ line: n3, kind: "close", classes: [], cont: false, depth: stack.length, closes: k3 });
-        stack.length -= k3;
-        continue;
-      }
-      const f5 = fenceOk ? FENCE.exec(text8) : null;
-      if (f5) {
-        const len = f5[2].length;
-        const spec = f5[3];
-        if (spec === "") {
-          const at = stack.map((s4) => s4.len).lastIndexOf(len);
-          if (at >= 0) {
-            out.push({ line: n3, kind: "close", classes: [], cont: false, depth: stack.length, closes: stack.length - at });
-            stack.length = at;
-            continue;
-          }
-        } else {
-          stack.push({ len, classes: divClasses(spec) });
-          out.push({ line: n3, kind: "open", classes: [], cont: false, depth: stack.length, opens: stack[stack.length - 1].classes });
-          continue;
-        }
-      }
-      if (stack.length) {
-        const prev = out[out.length - 1];
-        const above = n3 > 1 ? doc2.line(n3 - 1).text : "";
-        body(n3, text8.trim() !== "" && !!prev && prev.line === n3 - 1 && prev.kind === "body" && above.trim() !== "");
-      }
-    }
-    return out;
-  }
-  var STEP = 0.6;
-  var ROOM = 0.75;
-  var textEm = (n3) => `calc(${n3} * var(--cm-text-em, 1em))`;
-  function frame(d5) {
-    const depth2 = d5.depth;
-    const cls = ["cm-div-framed"];
-    for (let k3 = 1; k3 <= Math.min(depth2, 2); k3++) {
-      cls.push(`cm-div-f${k3}`);
-      if (d5.kind === "open" && k3 === depth2) cls.push(`cm-div-f${k3}-top`);
-      if (d5.kind === "close" && k3 > depth2 - (d5.closes ?? 1)) cls.push(`cm-div-f${k3}-bottom`);
-    }
-    const pad = textEm((depth2 - 1) * STEP + ROOM);
-    return { cls: cls.join(" "), style: `--div-pad:${pad}` };
-  }
-  function build2(state) {
-    const ranges = [];
-    for (const d5 of divLines(state)) {
-      const from = state.doc.line(d5.line).from;
-      const f5 = frame(d5);
-      const cls = d5.kind !== "body" ? "cm-div-fence" : `cm-div ${d5.cont ? "cm-div-cont " : ""}${d5.classes.map((c4) => `cm-div-${c4}`).join(" ")}`.trim();
-      ranges.push(Decoration.line({ class: `${cls} ${f5.cls}`, attributes: { style: f5.style } }).range(from));
-    }
-    return Decoration.set(ranges, true);
-  }
-  var LINE = "1px solid var(--div-frame, color-mix(in srgb, var(--view-fg, currentColor) 22%, transparent))";
-  var RADIUS = "6px";
-  var divsTheme = EditorView.baseTheme({
-    // the fences are dimmed by their colour, not their opacity, which would dim their part of the frame as well
-    ".cm-div-fence": { color: "color-mix(in srgb, var(--view-fg, currentColor) 45%, transparent)", fontSize: "0.85em" },
-    ".cm-line.cm-div-framed": { position: "relative", paddingLeft: "var(--div-pad)", paddingRight: "var(--div-pad)" },
-    ".cm-line.cm-div-f1::before, .cm-line.cm-div-f2::after": { content: '""', position: "absolute", top: "0", bottom: "0", pointerEvents: "none", borderLeft: LINE, borderRight: LINE, boxSizing: "border-box" },
-    ".cm-line.cm-div-f1::before": { left: "0", right: "0" },
-    ".cm-line.cm-div-f2::after": { left: textEm(STEP), right: textEm(STEP) },
-    ".cm-line.cm-div-f1-top::before, .cm-line.cm-div-f2-top::after": { borderTop: LINE, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, top: "0.15em" },
-    ".cm-line.cm-div-f1-bottom::before, .cm-line.cm-div-f2-bottom::after": { borderBottom: LINE, borderBottomLeftRadius: RADIUS, borderBottomRightRadius: RADIUS, bottom: "0.15em" },
-    ".cm-line.cm-div-hanging": { paddingLeft: "calc(var(--div-pad, 0px) + 2.5em) !important", textIndent: "-2.5em" },
-    ".cm-line.cm-div-hanging.cm-div-cont": { textIndent: "0" },
-    ".cm-line.cm-div-center": { textAlign: "center" },
-    ".cm-line.cm-div-right": { textAlign: "right" }
-  });
-  function divs() {
-    return [
-      StateField.define({
-        create: (s4) => build2(s4),
-        update: (v4, tr) => tr.docChanged ? build2(tr.state) : v4,
-        provide: (f5) => EditorView.decorations.from(f5)
-      }),
-      divsTheme
-    ];
   }
 
   // ../../packages/editor/src/footnotes.ts
@@ -47755,8 +48017,8 @@ ${parts.join(",\n")}
       return false;
     }
     function divLine(n3) {
-      if (!divSet) divSet = new Set(divLinesOf(doc2).map((d5) => d5.line));
-      return divSet.has(n3);
+      if (!divSet) divSet = new Map(divLinesOf(doc2).map((d5) => [d5.line, d5]));
+      return divSet.get(n3);
     }
     function decorateListItem(node2) {
       const markNode = node2.getChild("ListMark");
@@ -47781,7 +48043,8 @@ ${parts.join(",\n")}
         const ln = doc2.line(n3);
         const isFirst = n3 === first.number;
         const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;
-        if (!isFirst && (lead >= textStart || ln.text.trim() === "") && divLine(n3)) {
+        const dl = isFirst ? void 0 : divLine(n3);
+        if (dl) {
           add2(Decoration.line({ class: "cm-li cm-li-div", attributes: { style: `border-left:calc(${Math.round((base3 + w5) * 100) / 100} * var(--cm-text-em, 1em)) solid transparent` } }), ln.from);
           if (lead > 0) add2(mark2("cm-list-indent"), ln.from, ln.from + lead);
           continue;
@@ -47792,7 +48055,7 @@ ${parts.join(",\n")}
           if (listPart > 0) add2(mark2("cm-list-indent"), ln.from, ln.from + listPart);
           continue;
         }
-        const pad = divLine(n3) ? `calc(var(--div-pad, 0px) + ${em(base3 + w5)})` : em(base3 + w5);
+        const pad = dl ? `calc(var(--div-pad, 0px) + ${em(base3 + w5)})` : em(base3 + w5);
         const style = `padding-left:${pad};${isFirst ? `text-indent:-${em(w5)}` : ""}`;
         add2(Decoration.line({ class: isFirst ? "cm-li cm-li-first" : "cm-li", attributes: { style } }), ln.from);
         if (lead > 0) add2(mark2("cm-list-indent"), ln.from, ln.from + lead);
@@ -48151,11 +48414,76 @@ ${parts.join(",\n")}
       }
     ]
   };
+  var FENCE_LINE = /^:{3,}/;
+  var DASHES2 = /^---[ \t]*$/;
+  function divInfo(text8) {
+    const doc2 = Text.of(text8.split("\n"));
+    const info = { owned: /* @__PURE__ */ new Map(), plain: /* @__PURE__ */ new Set(), cut: /* @__PURE__ */ new Set() };
+    const presentation = /^---[ \t]*\n(?:[^\n]*\n)*?presentation:[ \t]*(?:true|yes)[ \t]*\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text8);
+    if (presentation) {
+      const after = doc2.lineAt(presentation[0].length - (presentation[0].endsWith("\n") ? 1 : 0)).number;
+      for (let n3 = after + 1; n3 <= doc2.lines; n3++) if (DASHES2.test(doc2.line(n3).text.trim())) info.cut.add(doc2.line(n3).from);
+    }
+    for (const d5 of divLinesOf(doc2)) {
+      const line2 = doc2.line(d5.line);
+      if (d5.item !== null && d5.owned) info.owned.set(line2.from, doc2.line(d5.itemLine).to);
+      else if (d5.item !== null && d5.kind === "body") info.plain.add(line2.from);
+      if (d5.kind === "body" && d5.classes.includes("slide") && DASHES2.test(line2.text.trim())) info.cut.add(line2.from);
+    }
+    return info;
+  }
+  var infoOf2 = (cx) => cx.input?.cnDivs;
+  var lineStartOf = (cx) => cx.absoluteLineStart;
+  var DivFence = {
+    defineNodes: [{ name: "DivFence", block: true }],
+    parseBlock: [
+      {
+        name: "DivFence",
+        before: "HorizontalRule",
+        parse(cx, ln) {
+          if (ln.indent - ln.baseIndent >= 4 || !FENCE_LINE.test(ln.text.slice(ln.pos))) return false;
+          const from = cx.lineStart + ln.pos;
+          const to = cx.lineStart + ln.text.length;
+          cx.nextLine();
+          cx.addElement(cx.elt("DivFence", from, to));
+          return true;
+        },
+        endLeaf(cx, line2) {
+          const t5 = line2.text.slice(line2.pos);
+          if (FENCE_LINE.test(t5)) return true;
+          return DASHES2.test(t5) && !!infoOf2(cx)?.cut.has(lineStartOf(cx));
+        }
+      }
+    ]
+  };
   function markdownSupport() {
-    const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, PageBreak], addKeymap: true });
+    const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, PageBreak, DivFence], addKeymap: true });
     const parser5 = support.language.parser;
     const create2 = parser5.createParse.bind(parser5);
-    parser5.createParse = ((input, ...rest) => create2(shadowInput(input), ...rest));
+    const p5 = support.language.parser;
+    parser5.createParse = ((input, ...rest) => {
+      const text8 = input.read(0, input.length);
+      const shadow2 = shadowInput(input);
+      if (/^[ \t]*:{3,}/m.test(text8) || /^presentation:/m.test(text8)) shadow2.cnDivs = divInfo(text8);
+      return create2(shadow2, ...rest);
+    });
+    const typeId = (name2) => p5.nodeSet.types.find((t5) => t5.name === name2).id;
+    for (const name2 of ["ListItem", "OrderedList", "BulletList"]) {
+      const id2 = typeId(name2);
+      const own5 = p5.skipContextMarkup[id2];
+      p5.skipContextMarkup = { ...p5.skipContextMarkup };
+      p5.skipContextMarkup[id2] = (bl, cx, line2) => {
+        const end = infoOf2(cx)?.owned.get(lineStartOf(cx));
+        if (end !== void 0 && bl.from <= end) {
+          if (name2 === "ListItem") line2.moveBaseColumn(Math.min(line2.indent, line2.baseIndent + bl.value));
+          return true;
+        }
+        return own5(bl, cx, line2);
+      };
+    }
+    const code4 = p5.blockNames.indexOf("IndentedCode");
+    const indented = p5.blockParsers[code4];
+    if (indented) p5.blockParsers[code4] = (cx, line2) => infoOf2(cx)?.plain.has(lineStartOf(cx)) ? false : indented(cx, line2);
     return support;
   }
 
@@ -48422,6 +48750,17 @@ ${parts.join(",\n")}
   var PAGE_DRAG = "application/x-cave-page";
   var FILE_DRAG = "application/x-cave-file";
   var plainMode = Facet.define({ combine: (v4) => v4.some(Boolean) });
+  var sourceMode = Facet.define({ combine: (v4) => v4.some(Boolean) });
+  var sourceHighlight = HighlightStyle.define([
+    { tag: tags.heading, fontWeight: "700", color: "var(--accent-color)" },
+    { tag: tags.strong, fontWeight: "700" },
+    { tag: tags.emphasis, fontStyle: "italic" },
+    { tag: tags.strikethrough, textDecoration: "line-through" },
+    { tag: [tags.link, tags.url], color: "var(--accent-color)" },
+    { tag: tags.quote, fontStyle: "italic" },
+    { tag: [tags.processingInstruction, tags.contentSeparator, tags.meta, tags.comment], color: "var(--dim-fg)" },
+    { tag: tags.monospace, color: "var(--dim-fg)" }
+  ]);
   var earlyMode = Facet.define({ combine: (v4) => v4.some(Boolean) });
   function withoutWorkspace(o4) {
     const {
@@ -48512,6 +48851,11 @@ ${parts.join(",\n")}
     /** the last report to `onSelection` was for a non-empty selection */
     hadSelection = false;
     plainExtensions;
+    /** made the first time a Markdown page is shown as its source */
+    sourceExtensions = null;
+    /** `cm-wrapcode` for a page shown as its source: its own setting (wrapped unless it is turned off) */
+    sourceWrapCompartment = new Compartment();
+    wrapSource = true;
     /** made the first time a page is shown before its workspace is open */
     earlyExtensions = null;
     outlineLists = false;
@@ -48812,19 +49156,20 @@ ${parts.join(",\n")}
         e4.preventDefault();
       });
     }
-    /** What a settings file gets instead of the Markdown editor: text with find and replace, undo and indenting, nothing else. */
-    buildPlainExtensions() {
+    /**
+     * What a settings file gets instead of the Markdown editor: text with find and replace, undo and indenting, nothing else.
+     * `source`: the same for a Markdown page shown as its source, coloured as Markdown, with its own wrapping.
+     */
+    buildPlainExtensions(source = false) {
       const o4 = this.opts;
       return [
-        plainMode.of(true),
-        yamlDocument(),
-        EditorView.contentAttributes.of({ class: "cm-plain" }),
+        source ? [sourceMode.of(true), markdownSupport(), syntaxHighlighting(sourceHighlight), EditorView.contentAttributes.of({ class: "cm-plain cm-source" })] : [plainMode.of(true), yamlDocument(), EditorView.contentAttributes.of({ class: "cm-plain" })],
         history(),
         drawSelection(),
         pairOnlyBesideSpace(),
         closeBrackets(),
         this.listCompartment.of(listConfig.of(this.listOptions)),
-        this.wrapCompartment.of(wrapAttributes(this.wrapCode)),
+        source ? this.sourceWrapCompartment.of(wrapAttributes(this.wrapSource)) : this.wrapCompartment.of(wrapAttributes(this.wrapCode)),
         EditorView.scrollMargins.of(() => ({ bottom: this.bottomInset })),
         // the phone keyboard's own Undo and Redo arrive as input events, which CodeMirror does not turn into its history
         EditorView.domEventHandlers({
@@ -48869,7 +49214,7 @@ ${parts.join(",\n")}
           if (u5.docChanged) {
             this.noteTitleEdit(u5);
             o4.onChange?.(u5.state.doc.toString());
-            o4.onOutline?.([]);
+            o4.onOutline?.(u5.state.facet(sourceMode) ? extractOutline(u5.state, { orderedLists: this.outlineLists }) : []);
           }
         }),
         EditorView.domEventHandlers({ blur: () => (o4.onBlur?.(), false) }),
@@ -48880,7 +49225,11 @@ ${parts.join(",\n")}
      * A fresh editor state (own undo history) for a document. Keep it to restore the page later. `plain`: show it as plain text.
      * `early`: a Markdown page shown before its workspace is open (see `earlyMode`).
      */
-    createState(doc2, plain2 = false, readOnly2 = false, canvas = false, viewFile = false, early = false) {
+    createState(doc2, plain2 = false, readOnly2 = false, canvas = false, viewFile = false, early = false, source = false) {
+      if (source && !plain2 && !canvas && !viewFile) {
+        this.sourceExtensions ??= this.buildPlainExtensions(true);
+        return EditorState.create({ doc: doc2, extensions: readOnly2 ? [this.sourceExtensions, EditorState.readOnly.of(true)] : this.sourceExtensions });
+      }
       if (early && !plain2 && !canvas && !viewFile) {
         this.earlyExtensions ??= this.buildExtensions(true);
         const ext = readOnly2 ? [this.earlyExtensions, EditorState.readOnly.of(true), EditorView.editable.of(false)] : this.earlyExtensions;
@@ -48965,8 +49314,8 @@ ${parts.join(",\n")}
      * whose workspace is not open yet, drawn without the parts the workspace draws (see `earlyMode`).
      */
     load(text8, opts = {}) {
-      this.setState(this.createState(text8, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true));
-      const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early ? [] : openingFixes(text8);
+      this.setState(this.createState(text8, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true, opts.source === true));
+      const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early || opts.source ? [] : openingFixes(text8);
       if (fixes.length > 0) this.applyChanges(fixes);
       this.titleTouched = false;
     }
@@ -48974,11 +49323,20 @@ ${parts.join(",\n")}
     get isPlain() {
       return this.view.state.facet(plainMode);
     }
+    /** Is the page on screen shown as its Markdown source? */
+    get isSource() {
+      return this.view.state.facet(sourceMode);
+    }
+    /** Wrap long lines of a page shown as its source (off: they scroll sideways). Separate from the wrapping of code. */
+    setWrapSource(on) {
+      this.wrapSource = on;
+      if (this.isSource) this.view.dispatch({ effects: this.sourceWrapCompartment.reconfigure(wrapAttributes(on)), annotations: Transaction.addToHistory.of(false) });
+    }
     /** Swap in a previously saved state (keeps its undo history and cursor). */
     setState(state) {
       this.titleTouched = false;
       this.view.setState(state);
-      this.view.dispatch({ effects: [this.listCompartment.reconfigure(listConfig.of(this.listOptions)), this.wrapCompartment.reconfigure(wrapAttributes(this.wrapCode)), this.capsCompartment.reconfigure(this.fixCaps ? fixDoubleCapitals() : [])], annotations: Transaction.addToHistory.of(false) });
+      this.view.dispatch({ effects: [this.listCompartment.reconfigure(listConfig.of(this.listOptions)), state.facet(sourceMode) ? this.sourceWrapCompartment.reconfigure(wrapAttributes(this.wrapSource)) : this.wrapCompartment.reconfigure(wrapAttributes(this.wrapCode)), this.capsCompartment.reconfigure(this.fixCaps ? fixDoubleCapitals() : [])], annotations: Transaction.addToHistory.of(false) });
       this.opts.onOutline?.(state.facet(plainMode) ? [] : extractOutline(state, { orderedLists: this.outlineLists }));
     }
     get state() {
@@ -59745,28 +60103,49 @@ ${parts.join(",\n")}
     const markers2 = /* @__PURE__ */ new Map();
     let fence3 = null;
     let itemCol = null;
-    const lines = text8.split("\n").map((line2, i5) => {
+    let markerCol = 0;
+    let divDepth = 0;
+    let move = null;
+    const lines = text8.split("\n").map((raw2, i5) => {
+      const line2 = move !== null && divDepth > 0 ? move(raw2) : raw2;
       const f5 = /^[ \t]*(`{3,}|~{3,})/.exec(line2);
       if (f5) fence3 = fence3 === null ? f5[1][0] : fence3 === f5[1][0] ? null : fence3;
       if (fence3 !== null) return line2;
       const lead = /^[ \t]*/.exec(line2)[0];
       const col = lead.replace(/\t/g, "    ").length;
       const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(line2);
-      if (item) itemCol = item[1].replace(/\t/g, "    ").length + item[2].length + Math.min(item[3].length, 4);
-      else if (line2.trim() !== "" && col === 0) itemCol = null;
+      if (item) {
+        markerCol = item[1].replace(/\t/g, "    ").length;
+        itemCol = markerCol + item[2].length + Math.min(item[3].length, 4);
+      } else if (line2.trim() !== "" && col === 0 && divDepth === 0 && !/^:{3,}/.test(line2)) itemCol = null;
       const fenceOk = col <= 3 || itemCol !== null && col <= itemCol + 3;
       const closers = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})*)[ \t]*$/.exec(line2) : null;
       if (closers) {
         const n3 = closers[1].split(/[ \t]+/).length;
+        divDepth = Math.max(0, divDepth - n3);
+        if (divDepth === 0) move = null;
         return `${lead}${n3 === 1 ? "<!--cn-end-->" : `<!--cn-end ${n3}-->`}`;
       }
-      if (/^ {0,3}\+\+\+[ \t]*$/.test(line2)) return "<!--cn-pagebreak-->";
+      if (fenceOk && /^[ \t]*\+\+\+[ \t]*$/.test(line2)) return `${lead}<!--cn-pagebreak-->`;
       const d5 = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line2) : null;
       if (d5) {
         if (d5[2] === "") return `${lead}<!--cn-end-->`;
+        let lead2 = lead;
+        if (divDepth === 0) {
+          const fenceCol = col;
+          const into = itemCol;
+          move = null;
+          if (into !== null && fenceCol > markerCol) {
+            lead2 = " ".repeat(Math.max(fenceCol, into));
+            move = fenceCol < into ? (l5) => l5.trim() === "" ? l5 : reindent(l5, indentOf(l5) >= fenceCol ? indentOf(l5) + into - fenceCol : into) : (l5) => l5.trim() === "" || indentOf(l5) >= into ? l5 : reindent(l5, into);
+          } else if (into !== null) {
+            move = (l5) => l5.trim() === "" ? l5 : stripCols(l5, Math.max(0, Math.min(into - fenceCol, indentOf(l5) - fenceCol)));
+          }
+        }
+        divDepth++;
         const { classes, attrs } = divSpec(d5[2]);
         const q4 = new URLSearchParams(attrs).toString();
-        return `${lead}<!--cn-div ${classes.join(" ")}${q4 ? ` ::${q4}` : ""}-->`;
+        return `${lead2}<!--cn-div ${classes.join(" ")}${q4 ? ` ::${q4}` : ""}-->`;
       }
       const m4 = /^((?:[ \t]*>)*[ \t]*)([A-Za-z]{1,8}[.)])(?=[ \t])/.exec(line2);
       if (!m4) return line2;
@@ -59777,6 +60156,17 @@ ${parts.join(",\n")}
       return m4[1] + String(mk.value === 1 ? 1 : 2).padEnd(len, "1") + m4[2].slice(-1) + line2.slice(m4[1].length + m4[2].length);
     });
     return { text: lines.join("\n"), markers: markers2 };
+  }
+  var indentOf = (line2) => /^[ \t]*/.exec(line2)[0].replace(/\t/g, "    ").length;
+  var reindent = (line2, col) => " ".repeat(col) + line2.replace(/^[ \t]*/, "");
+  function stripCols(line2, n3) {
+    let col = 0;
+    let k3 = 0;
+    while (k3 < line2.length && col < n3 && (line2[k3] === " " || line2[k3] === "	")) {
+      col += line2[k3] === "	" ? 4 - col % 4 : 1;
+      k3++;
+    }
+    return line2.slice(k3);
   }
   function divSpec(spec) {
     const t5 = spec.trim();
@@ -60078,11 +60468,26 @@ ${parts.join(",\n")}
     return out;
   }
   var plainText2 = (items) => items.map((i5) => i5.text).join("");
+  function dashesCut(text8) {
+    const lines = text8.split("\n");
+    let k3 = 0;
+    if (/^---[ \t]*$/.test(lines[0] ?? "")) {
+      const end = lines.findIndex((l5, i5) => i5 > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(l5));
+      if (end > 0) k3 = end + 1;
+    }
+    let fence3 = null;
+    for (; k3 < lines.length; k3++) {
+      const f5 = /^[ \t]*(`{3,}|~{3,})/.exec(lines[k3]);
+      if (f5) fence3 = fence3 === null ? f5[1][0] : fence3 === f5[1][0] ? null : fence3;
+      else if (fence3 === null && /^ {0,3}---[ \t]*$/.test(lines[k3])) lines[k3] = lines[k3].replace("---", "***");
+    }
+    return lines.join("\n");
+  }
   function slideBreaks(markdown2) {
     const clean = markdown2.replace(/\r\n?/g, "\n");
     const lead = /^---[ \t]*\n([^\n]*)/.exec(clean);
     const hasFence = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/.test(clean);
-    const { text: text8 } = shadow(lead && (lead[1].trim() === "" || !hasFence) ? clean.replace(/^---/, "***") : clean);
+    const { text: text8 } = shadow(dashesCut(lead && (lead[1].trim() === "" || !hasFence) ? clean.replace(/^---/, "***") : clean));
     const tree = unified().use(remarkParse).use(remarkFrontmatter, ["yaml"]).use(remarkGfm).parse(text8);
     const breaks = [];
     const cuts = [];
@@ -79455,6 +79860,8 @@ ${paper}${opts.paged ? pagedCss(style) : ""}</style></head><body>${opts.paged ? 
       }
     }
     let code4 = null;
+    let itemCol = null;
+    let markerCol = 0;
     const closeTo = (depth2, line2) => {
       while (stack.length > depth2) {
         const top2 = stack.pop();
@@ -79469,6 +79876,12 @@ ${paper}${opts.paged ? pagedCss(style) : ""}</style></head><body>${opts.paged ? 
         continue;
       }
       if (code4 !== null) continue;
+      const col = /^[ \t]*/.exec(text8)[0].replace(/\t/g, "    ").length;
+      const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(text8);
+      if (item) {
+        markerCol = item[1].replace(/\t/g, "    ").length;
+        itemCol = markerCol + item[2].length + Math.min(item[3].length, 4);
+      } else if (text8.trim() !== "" && col === 0 && !stack.length && !/^:{3,}/.test(text8)) itemCol = null;
       const many = /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(text8);
       if (many) {
         closeTo(Math.max(0, stack.length - many[1].split(/[ \t]+/).length), i5 + 1);
@@ -79482,13 +79895,16 @@ ${paper}${opts.paged ? pagedCss(style) : ""}</style></head><body>${opts.paged ? 
         if (at >= 0) closeTo(at, i5 + 1);
         continue;
       }
-      stack.push({ len, slide: divSpec(f5[3]).classes.includes("slide"), open: i5 + 1, indent: f5[1].replace(/\t/g, "    ").length });
+      const fence3 = f5[1].replace(/\t/g, "    ").length;
+      stack.push({ len, slide: divSpec(f5[3]).classes.includes("slide"), open: i5 + 1, indent: !stack.length && itemCol !== null && fence3 <= markerCol ? itemCol : fence3 });
     }
     closeTo(0, lines.length + 1);
     return out.sort((a4, b4) => a4.open - b4.open);
   }
   var hasSlideBlocks = (markdown2) => /^[ \t]*:{3,}[ \t]*(?:\{[^}\n]*\.slide\b|[^{\n]*\bslide\b)/m.test(markdown2) && slideBlocks(markdown2).length > 0;
-  var SLIDE_KINDS = ["title", "subtitle", "text", "text-left", "text-right", "landscape", "portrait", "caption"];
+  var SLIDE_KINDS = ["title", "subtitle", "text", "text-left", "text-right", "landscape", "portrait", "caption", "quote"];
+  var LAYOUT_ALIASES = { content: "title-content" };
+  var layoutName = (name2) => LAYOUT_ALIASES[name2] ?? name2;
   function footnoteDefinitions(text8) {
     const out = [];
     const lines = text8.split("\n");
@@ -79526,6 +79942,7 @@ ${paper}${opts.paged ? pagedCss(style) : ""}</style></head><body>${opts.paged ? 
         const from = Math.max(g4.from, b4.open + 1);
         const to = Math.min(g4.to, last2);
         if (from <= to) out.push({ from, to, text: only.slice(from - 1, to).join("\n") });
+        else if (g4.text.trim() === "") out.push({ from: Math.min(from, last2 + 1), to: Math.min(from, last2 + 1) - 1, text: "" });
       }
     }
     return out;
@@ -79544,24 +79961,29 @@ ${paper}${opts.paged ? pagedCss(style) : ""}</style></head><body>${opts.paged ? 
     const marks2 = [...breaks.map((line2) => ({ line: line2, rule: true })), ...cuts.map((line2) => ({ line: line2, rule: false }))].filter((m4) => m4.line >= bodyStart).sort((a4, b4) => a4.line - b4.line);
     const out = [];
     let start = bodyStart;
-    const close2 = (end) => {
+    let afterRule = false;
+    const close2 = (end, beforeRule) => {
       const text8 = lines.slice(start - 1, end).join("\n");
       if (withoutDefinitions(text8).trim() !== "") out.push({ from: start, to: end, text: text8 });
+      else if (text8.trim() === "" && (afterRule || beforeRule)) out.push({ from: start, to: Math.max(start - 1, end), text: "" });
     };
     for (const m4 of marks2) {
-      close2(m4.line - 1);
+      close2(m4.line - 1, m4.rule);
       start = m4.rule ? m4.line + 1 : m4.line;
+      afterRule = m4.rule;
     }
-    close2(lines.length);
+    close2(lines.length, false);
     return out;
   }
   var isCaptionPara = (b4) => b4.t === "para" && b4.inlines.length > 0 && b4.inlines.every((i5) => i5.italic || i5.text.trim() === "");
+  var isAttribution = (b4) => b4.t === "para" && /^\s*[\u2014\u2013-]\s*\S/.test(b4.inlines.map((i5) => i5.text).join(""));
   function classify(blocks3, opts, found) {
     const out = [];
     const levels = blocks3.filter((b4) => b4.t === "heading").map((b4) => b4.level);
     const top2 = levels.length ? Math.min(...levels) : 0;
     let haveTitle = false;
     let haveSub = false;
+    const attributions = /* @__PURE__ */ new Set();
     const walk = (list4, side, forceCaption = false) => {
       list4.forEach((b4, i5) => {
         const prev = list4[i5 - 1];
@@ -79597,11 +80019,23 @@ ${paper}${opts.paged ? pagedCss(style) : ""}</style></head><body>${opts.paged ? 
           out.push({ kind: "caption", blocks: [b4] });
           return;
         }
+        if (b4.t === "quote" && !side) {
+          out.push({ kind: "quote", blocks: [b4] });
+          return;
+        }
+        if (prev?.t === "quote" && !side && isAttribution(b4)) {
+          attributions.add(b4);
+          out.push({ kind: "caption", blocks: [b4] });
+          return;
+        }
         if (b4.t === "hr" || b4.t === "pagebreak") return;
         out.push({ kind: side === "left" ? "text-left" : side === "right" ? "text-right" : "text", ...side ? { side } : {}, blocks: [b4] });
       });
     };
     walk(blocks3);
+    if (out.some((b4) => b4.kind !== "quote" && b4.kind !== "title" && !b4.blocks.some((x4) => attributions.has(x4))) || out.filter((b4) => b4.kind === "quote").length > 1) {
+      for (const b4 of out) if (b4.kind === "quote" || b4.blocks.some((x4) => attributions.has(x4))) b4.kind = "text";
+    }
     const merged = [];
     for (const b4 of out) {
       const last2 = merged[merged.length - 1];
@@ -79632,7 +80066,7 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
       let manual = null;
       const only = blocks3.length === 1 ? blocks3[0] : null;
       if (only && only.t === "div" && only.attrs?.layout) {
-        manual = only.attrs.layout;
+        manual = layoutName(only.attrs.layout);
         blocks3 = only.blocks;
       }
       const found = { background: null };
@@ -79643,13 +80077,16 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
   var DEFAULT_RULES = [
     { when: ["title", "subtitle"], layout: "title" },
     { when: ["title"], layout: "section" },
-    { when: ["title?", "subtitle?", "text+"], sides: "none", layout: "content" },
+    { when: ["title?", "quote", "caption?"], layout: "quote" },
+    { when: ["text+"], sides: "none", layout: "content-only" },
+    { when: ["title", "subtitle?", "text+"], sides: "none", layout: "title-content" },
     { when: ["title?", "subtitle?", "text|text-left|text-right*", "image*", "caption*"], sides: "both", layout: "compare" },
     { when: ["title?", "subtitle?", "text|text-left|text-right+", "image", "caption?"], sides: "left", layout: "image-left" },
     { when: ["title?", "subtitle?", "text|text-left|text-right+", "image", "caption?"], layout: "image-right" },
     { when: ["title?", "image", "caption?"], layout: "picture" },
     { when: ["title?", "image+", "caption*"], layout: "gallery" },
-    { when: ["title?", "subtitle?", "text|text-left|text-right+"], layout: "content" }
+    { when: ["text|text-left|text-right+"], layout: "content-only" },
+    { when: ["title", "subtitle?", "text|text-left|text-right+"], layout: "title-content" }
   ];
   function parseWhen(when) {
     const out = [];
@@ -79694,9 +80131,9 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
     }
   }
   function chooseLayout(slide, rules = []) {
-    if (slide.manual) return slide.manual;
-    for (const r4 of [...rules, ...DEFAULT_RULES]) if (ruleMatches(r4, slide.blocks)) return r4.layout;
-    return "content";
+    if (slide.manual) return layoutName(slide.manual);
+    for (const r4 of [...rules, ...DEFAULT_RULES]) if (ruleMatches(r4, slide.blocks)) return layoutName(r4.layout);
+    return "title-content";
   }
   function cleanRules(raw2) {
     if (!Array.isArray(raw2)) return [];
@@ -79747,15 +80184,18 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
         return ["subtitle"];
       case "caption":
         return ["caption"];
+      case "quote":
+        return ["quote"];
       case "image":
         return ["landscape", "portrait"];
       case "images":
         return ["landscape", "portrait"];
       case "left":
       case "right":
-        return ["text", "text-left", "text-right", "landscape", "portrait", "caption"];
+        return ["text", "text-left", "text-right", "landscape", "portrait", "caption", "quote"];
+      // (a quote goes in the text when the theme has no `quote` layout)
       default:
-        return ["text", "text-left", "text-right"];
+        return ["text", "text-left", "text-right", "quote"];
     }
   }
   function region(at, extra = {}) {
@@ -79768,7 +80208,17 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
     return {
       title: { regions: { title: region([12, 26, 76, 26], { sizePt: 108, bold: true, color: p5.accent, font: p5.headingFont, valign: "bottom", fit: "shrink" }), subtitle: region([12, 54, 76, 18], { sizePt: 56, valign: "top", fit: "shrink" }) } },
       section: { regions: { title: region([12, 34, 76, 32], { sizePt: 96, bold: true, color: p5.accent, font: p5.headingFont, valign: "middle", fit: "shrink" }) } },
-      content: { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: "shrink" }), body: body([10, 34, 80, 50]) } },
+      "title-content": { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: "shrink" }), body: body([10, 34, 80, 50]) } },
+      // text and no title: the text has the whole slide
+      "content-only": { regions: { body: body([10, 10, 80, 74], { valign: "middle" }) } },
+      // a quotation, large, with its source under it
+      quote: {
+        regions: {
+          title: region([10, 8, 80, 12], { sizePt: 48, bold: true, color: p5.accent, font: p5.headingFont, valign: "middle", fit: "shrink" }),
+          quote: region([14, 22, 72, 50], { sizePt: 60, italic: true, align: "center", valign: "middle", font: p5.headingFont, fit: "shrink" }),
+          caption: region([14, 74, 72, 10], { sizePt: 36, align: "right", valign: "top", color: p5.accent })
+        }
+      },
       compare: {
         regions: {
           title: title(),
@@ -79829,8 +80279,9 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
     const layouts = {};
     for (const [k3, l5] of Object.entries(base3.layouts)) layouts[k3] = { ...l5, regions: { ...l5.regions } };
     if (r4.layouts && typeof r4.layouts === "object" && !Array.isArray(r4.layouts)) {
-      for (const [lname, lraw] of Object.entries(r4.layouts)) {
-        if (!NAME2.test(lname) || !lraw || typeof lraw !== "object") continue;
+      for (const [written, lraw] of Object.entries(r4.layouts)) {
+        if (!NAME2.test(written) || !lraw || typeof lraw !== "object") continue;
+        const lname = layoutName(written);
         const lo = lraw;
         const prev = layouts[lname];
         const regions = { ...prev?.regions ?? {} };
@@ -79924,8 +80375,8 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
   function placeSlide(slide, theme2, rules = []) {
     const wanted = chooseLayout(slide, rules);
     const found = theme2.layouts[wanted];
-    const layoutName = found ? wanted : theme2.layouts.content ? "content" : Object.keys(theme2.layouts)[0];
-    const layout = theme2.layouts[layoutName];
+    const layoutName2 = found ? wanted : theme2.layouts["title-content"] ? "title-content" : Object.keys(theme2.layouts)[0];
+    const layout = theme2.layouts[layoutName2];
     const regions = Object.entries(layout.regions).map(([name2, region2]) => ({ name: name2, region: region2, blocks: [] }));
     const holds = (r4) => r4.region.holds ?? defaultHolds(r4.name);
     const dropped = [];
@@ -79936,7 +80387,7 @@ ${defs}` : seg.text, { splitImages: true, ...opts.diagrams ? { diagrams: opts.di
       else dropped.push(b4);
     }
     const imageFit = anchorImage(regions, theme2);
-    return { slide, layoutName, missing: !found, layout, regions, dropped, ...imageFit ? { imageFit } : {} };
+    return { slide, layoutName: layoutName2, missing: !found, layout, regions, dropped, ...imageFit ? { imageFit } : {} };
   }
   var inlineLen = (l5) => l5.reduce((n3, i5) => n3 + i5.text.length, 0);
   function lineCount(blocks3, cpl) {
@@ -80098,6 +80549,8 @@ ${q4}.nref { display: inline-block; width: 0; position: relative; overflow: visi
 ${q4}.nref sup { position: absolute; left: 0.05em; top: -0.75em; font-size: 0.45em; font-weight: 700; color: #c64600; white-space: nowrap }
 ${q4}.r pre { margin: 0; font-size: 0.8em; white-space: pre-wrap }
 ${q4}.r blockquote { margin: 0 0 var(--para); padding-left: 0.8em; border-left: 0.2em solid ${theme2.accent}; font-style: italic }
+${q4}.r.r-quote blockquote { margin: 0; padding: 0; border: 0 }
+${q4}.r.r-quote blockquote > :last-child { margin-bottom: 0 }
 ${q4}.r table { border-collapse: collapse; font-size: 0.85em }
 ${q4}.r td, ${q4}.r th { border: 1px solid ${theme2.accent}55; padding: 0.15em 0.5em }
 ${q4}.r a { color: ${theme2.accent} }
@@ -84045,6 +84498,7 @@ var n=0;Object.defineProperty(window,'cave',{value:Object.freeze({page:function(
       bulletGlyphs: ["\u2022", "\u25E6", "\u25AA"],
       hierarchicalLists: true,
       wrapCode: false,
+      wrapSource: true,
       dropAction: "move",
       dropActionOtherDrive: "same",
       exportStyles: [],
@@ -84341,6 +84795,7 @@ var n=0;Object.defineProperty(window,'cave',{value:Object.freeze({page:function(
       this.editorRef = ed;
       ed?.setOutlineLists(this.settings.value.outlineOrderedLists);
       ed?.setWrapCode(this.settings.value.wrapCode);
+      ed?.setWrapSource(this.settings.value.wrapSource);
       this.applyListOptions();
     }
     /** Ctrl+F outside the editor (the tree, the outline, the page itself): find in the open page. False when there is none. */
@@ -84385,9 +84840,41 @@ var n=0;Object.defineProperty(window,'cave',{value:Object.freeze({page:function(
       if (failed.length === 0) this.toast(`${verb} ${ok3 === 1 ? `\u201C${files[0].name}\u201D` : `${ok3} files`} to \u201C${where}\u201D.`);
       else this.toast(`${ok3 > 0 ? `${verb} ${ok3}; ` : ""}Could not add ${failed.join("; ")}.`);
     }
-    /** Alt+Z: wrap or unwrap long lines in code blocks and plain-text files. */
+    /**
+     * Alt+Z: wrap or unwrap long lines in code blocks and plain-text files. On a page shown as its Markdown source it is that
+     * view's own wrapping that changes, not the one for code.
+     */
     toggleWrapCode() {
-      this.setPreferences({ wrapCode: !this.settings.value.wrapCode });
+      if (this.editorRef?.isSource) this.setPreferences({ wrapSource: !this.settings.value.wrapSource });
+      else this.setPreferences({ wrapCode: !this.settings.value.wrapCode });
+    }
+    /** Is the open page shown as its Markdown source (the code view) rather than as a page? */
+    sourceView = y3(false);
+    /** The pages shown as their source, until the app is closed. */
+    sourcePages = /* @__PURE__ */ new Set();
+    isSourcePage(path2) {
+      return this.sourcePages.has(path2) && this.isMarkdownPage(path2);
+    }
+    /** A Markdown page: not a settings file, canvas, view file or the documentation (what can be shown as its source). */
+    isMarkdownPage(path2) {
+      return /\.(md|markdown)$/i.test(path2) && !this.isPlainPage(path2) && !this.isCanvasPage(path2) && !this.isViewFilePage(path2) && !this.readOnlyPages;
+    }
+    /** Show the open page as its Markdown source, or as a page again (the button at the top left of the editor). */
+    toggleSourceView() {
+      const ed = this.editorRef;
+      const cur2 = this.current.value;
+      if (!ed || !cur2?.exists || !this.isMarkdownPage(cur2.path)) return;
+      if (this.sourcePages.has(cur2.path)) this.sourcePages.delete(cur2.path);
+      else this.sourcePages.add(cur2.path);
+      const text8 = ed.text();
+      const at = ed.state.selection.main.head;
+      const place2 = ed.scrollSnapshot();
+      ed.load(text8, { source: this.isSourcePage(cur2.path) });
+      ed.view.dispatch({ selection: { anchor: Math.min(at, ed.state.doc.length) } });
+      ed.restoreScroll(place2);
+      ed.view.focus();
+      this.sourceView.value = ed.isSource;
+      this.refreshPresentation();
     }
     /** Give the editor the list styles of the preferences. */
     applyListOptions() {
@@ -85297,6 +85784,7 @@ ${(look?.css ?? "").replace(/<\/style/gi, "")}`;
       this.patchSettings(next);
       if (next.indexAllWorkspaces !== void 0) this.applyBackgroundSetting();
       if (next.wrapCode !== void 0) this.editorRef?.setWrapCode(next.wrapCode);
+      if (next.wrapSource !== void 0) this.editorRef?.setWrapSource(next.wrapSource);
       if (next.fixCapitals !== void 0) this.editorRef?.setFixCapitals(next.fixCapitals);
       if (next.orderedListStyles || next.bulletGlyphs || next.hierarchicalLists !== void 0) this.applyListOptions();
       if (next.showNestedWorkspaces !== void 0 || next.hideBareFolders !== void 0) for (const sess of new Set(this.sessions.values())) void this.onTreeChanged("all", sess.root);
@@ -86494,7 +86982,7 @@ ${(look?.css ?? "").replace(/<\/style/gi, "")}`;
       }
       const cur2 = this.current.value;
       if (cur2?.exists) {
-        editor.load(this.baseText, { plain: this.isPlainPage(cur2.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur2.path), viewFile: this.isViewFilePage(cur2.path) });
+        editor.load(this.baseText, { plain: this.isPlainPage(cur2.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur2.path), viewFile: this.isViewFilePage(cur2.path), source: this.isSourcePage(cur2.path) });
         this.outline.value = editor.outline();
         this.annotations.value = editor.annotations();
         requestAnimationFrame(() => this.updateActiveHeading());
@@ -86606,7 +87094,7 @@ ${(look?.css ?? "").replace(/<\/style/gi, "")}`;
           ed.setState(cached.state);
           restore = () => ed.restoreScroll(cached.anchor);
         } else {
-          ed.load(data2.exists ? data2.text : "", { plain: this.isPlainPage(path2), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(path2), viewFile: this.isViewFilePage(path2) });
+          ed.load(data2.exists ? data2.text : "", { plain: this.isPlainPage(path2), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(path2), viewFile: this.isViewFilePage(path2), source: this.isSourcePage(path2) });
           const line2 = data2.exists ? this.scrollLines.get(this.stateKey(path2)) : void 0;
           if (line2 && line2 > 1) restore = () => ed.scrollToLine(line2);
         }
@@ -86660,7 +87148,7 @@ ${(look?.css ?? "").replace(/<\/style/gi, "")}`;
       this.conflict.value = null;
       this.saveState.value = "saved";
       this.current.value = { path: cur2.path, exists: data2.exists };
-      this.editor?.load(data2.exists ? data2.text : "", { plain: this.isPlainPage(cur2.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur2.path), viewFile: this.isViewFilePage(cur2.path) });
+      this.editor?.load(data2.exists ? data2.text : "", { plain: this.isPlainPage(cur2.path), readOnly: this.readOnlyPages, canvas: this.isCanvasPage(cur2.path), viewFile: this.isViewFilePage(cur2.path), source: this.isSourcePage(cur2.path) });
       if (this.editor) this.outline.value = this.editor.outline();
       if (this.editor) this.annotations.value = this.editor.annotations();
       void this.loadLinks();
@@ -89636,6 +90124,8 @@ Everything it hid is shown again.`, confirm: "Delete", destructive: true });
     }
     setOutline(items) {
       this.outline.value = items;
+      const source = this.editorRef?.isSource ?? false;
+      if (this.sourceView.value !== source) this.sourceView.value = source;
     }
     // ---------------------------------------------------------------- toasts & dialogs
     /**
@@ -94037,7 +94527,7 @@ Everything it hid is shown again.`, confirm: "Delete", destructive: true });
         { keys: "Ctrl+S", does: "Save now" },
         { keys: "Ctrl+Z", does: "Undo" },
         { keys: "Ctrl+Shift+Z / Ctrl+Y", does: "Redo" },
-        { keys: "Alt+Z", does: "Wrap or unwrap long lines in code blocks and plain-text files" },
+        { keys: "Alt+Z", does: "Wrap or unwrap long lines in code blocks and plain-text files; on a page shown as its Markdown source, the source's long lines (a setting of its own)" },
         { keys: "Ctrl+F", does: "Find in this page (wherever the keyboard is, not only in the editor)" },
         { keys: "Ctrl+H", does: "Find and replace" },
         { keys: "F3 / Ctrl+G", does: "Next match (Shift for the previous one)" },
@@ -94767,7 +95257,8 @@ Everything it hid is shown again.`, confirm: "Delete", destructive: true });
           ] }),
           /* @__PURE__ */ u4("section", { children: [
             /* @__PURE__ */ u4("h3", { children: "Code and plain text" }),
-            /* @__PURE__ */ u4(Switch, { label: "Wrap long lines", hint: "In code blocks and plain-text files. Off, long lines scroll sideways. Alt+Z switches it.", checked: s4.wrapCode, onChange: (v4) => ctl.setPreferences({ wrapCode: v4 }) })
+            /* @__PURE__ */ u4(Switch, { label: "Wrap long lines", hint: "In code blocks and plain-text files. Off, long lines scroll sideways. Alt+Z switches it.", checked: s4.wrapCode, onChange: (v4) => ctl.setPreferences({ wrapCode: v4 }) }),
+            /* @__PURE__ */ u4(Switch, { label: "Wrap long lines of Markdown source", hint: "When a page is shown as its Markdown source (the button at the top left of the page). Alt+Z switches it while the source is shown.", checked: s4.wrapSource, onChange: (v4) => ctl.setPreferences({ wrapSource: v4 }) })
           ] })
         ] })
       },
@@ -96861,7 +97352,7 @@ Last, a second note.[^2]
     ] });
   }
   function AboutBody({ ctl }) {
-    const version = true ? "0.27.2" : "";
+    const version = true ? "0.28.0" : "";
     return /* @__PURE__ */ u4("div", { class: "about", children: [
       /* @__PURE__ */ u4("img", { class: "about-icon", src: "../icons/128.png", alt: "", width: "72", height: "72" }),
       /* @__PURE__ */ u4("p", { class: "about-name", children: "About Cave Notes" }),
@@ -100603,6 +101094,17 @@ Last, a second note.[^2]
     };
     return /* @__PURE__ */ u4("div", { class: `editor-pane ${showEditor && cur2?.exists ? "has-attributes" : ""} ${showEditor && ctl.automationHits.value.hits.length > 0 && ctl.automationHits.value.path === cur2?.path ? "has-automation" : ""} ${showEditor && ctl.children.value.length > 0 ? "has-children" : ""} ${ctl.settings.value.childrenDocked ? "bar-docked" : ""} ${ctl.typingMode() ? "typing" : ""} ${cur2 && !cur2.exists ? "no-page" : ""}`, children: [
       !narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft && /* @__PURE__ */ u4("button", { class: "icon-button editor-menu-button", title: "Show the page sidebar (F9)", "aria-label": "Show the page sidebar", onClick: () => ctl.toggleLeft(), children: /* @__PURE__ */ u4(Icon, { name: "menu" }) }),
+      showEditor && !!cur2?.exists && !ctl.quick.value && ctl.isMarkdownPage(cur2.path) && /* @__PURE__ */ u4(
+        "button",
+        {
+          class: `icon-button source-view-button ${ctl.sourceView.value ? "active" : ""} ${!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft ? "beside-menu" : ""}`,
+          title: ctl.sourceView.value ? "Show the page (Alt+Z wraps the source\u2019s long lines)" : "Show the page\u2019s Markdown source",
+          "aria-label": ctl.sourceView.value ? "Show the page" : "Show the Markdown source",
+          "aria-pressed": ctl.sourceView.value,
+          onClick: () => ctl.toggleSourceView(),
+          children: /* @__PURE__ */ u4(Icon, { name: ctl.sourceView.value ? "page" : "code" })
+        }
+      ),
       ctl.pagesLoading.value > 0 && /* @__PURE__ */ u4("div", { class: "page-spinner", role: "status", "aria-label": "Opening the page", children: /* @__PURE__ */ u4("svg", { class: "busy-ring indeterminate", width: "36", height: "36", viewBox: "0 0 56 56", "aria-hidden": "true", children: [
         /* @__PURE__ */ u4("circle", { class: "busy-track", cx: "28", cy: "28", r: "22", fill: "none", "stroke-width": "5" }),
         /* @__PURE__ */ u4("circle", { class: "busy-arc", cx: "28", cy: "28", r: "22", fill: "none", "stroke-width": "5", "stroke-linecap": "round", "stroke-dasharray": "38.7 138.2", transform: "rotate(-90 28 28)" })
@@ -101464,7 +101966,7 @@ ${STATUS[status] ?? status}` : where;
       return /* @__PURE__ */ u4("ol", { class: "outline slide-outline", role: "list", children: slides.map((sl, i5) => /* @__PURE__ */ u4("li", { children: /* @__PURE__ */ u4("button", { class: `outline-item slide-item ${i5 === at ? "active" : ""}`, onClick: () => ctl.goToSlide(sl.line), title: sl.title || sl.body, children: [
         /* @__PURE__ */ u4("span", { class: "slide-num", children: i5 + 1 }),
         /* @__PURE__ */ u4("span", { class: "slide-card", children: [
-          /* @__PURE__ */ u4("span", { class: "slide-card-title", children: sl.title || "(no heading)" }),
+          /* @__PURE__ */ u4("span", { class: "slide-card-title", children: sl.title || (sl.body ? "(no heading)" : "(blank slide)") }),
           sl.body && /* @__PURE__ */ u4("span", { class: "slide-card-body", children: sl.body })
         ] })
       ] }) }, `${sl.line}-${i5}`)) });

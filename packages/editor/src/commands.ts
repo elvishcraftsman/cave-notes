@@ -121,7 +121,8 @@ function inListItem(state: EditorState, pos: number): boolean {
 
 /**
  * Typing the third backtick of an opening code fence (alone on its line) adds the closing fence on the next line, at the same
- * indent, and leaves the cursor after the opening one, ready for a language name. In a list item the fence may be indented as
+ * indent, and leaves the cursor after the opening one, ready for a language name. Each backtick more on the opening fence adds
+ * one to its closing fence too. In a list item the fence may be indented as
  * deep as the item's text (it is part of the item), and the line after may be the next item.
  */
 export function fenceAutoClose(): Extension {
@@ -131,6 +132,27 @@ export function fenceAutoClose(): Extension {
       const { state } = view;
       const line = state.doc.lineAt(from);
       if (from !== line.to) return false;
+      // another backtick on an opening fence that has its closing one (```` for code that holds ```): the closing fence grows too
+      const grow = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+)?(`{3,})$/.exec(line.text);
+      if (grow) {
+        for (let n = syntaxTree(state).resolveInner(from - 1, -1); n; n = n.parent as typeof n) {
+          if (n.name === 'FencedCode') {
+            const close = n.lastChild;
+            const opens = state.doc.lineAt(n.from).number === line.number;
+            if (opens && close && close.name === 'CodeMark' && close.from > line.to && state.doc.sliceString(close.from, close.to) === grow[1]) {
+              view.dispatch({
+                changes: [{ from, insert: '`' }, { from: close.to, insert: '`' }],
+                selection: { anchor: from + 1 },
+                scrollIntoView: true,
+                userEvent: 'input.type',
+              });
+              return true;
+            }
+            break;
+          }
+          if (!n.parent) break;
+        }
+      }
       // alone on its line, or right after a list item's marker ("3. ```"), where the block is the item's first
       const m = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)]|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]{1,8}[.)])[ \t]+)?)``$/.exec(line.text);
       if (!m) return false;

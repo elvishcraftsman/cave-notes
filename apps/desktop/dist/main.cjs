@@ -47491,28 +47491,49 @@ function shadow(text7) {
   const markers2 = /* @__PURE__ */ new Map();
   let fence3 = null;
   let itemCol = null;
-  const lines = text7.split("\n").map((line, i) => {
+  let markerCol = 0;
+  let divDepth = 0;
+  let move = null;
+  const lines = text7.split("\n").map((raw, i) => {
+    const line = move !== null && divDepth > 0 ? move(raw) : raw;
     const f = /^[ \t]*(`{3,}|~{3,})/.exec(line);
     if (f) fence3 = fence3 === null ? f[1][0] : fence3 === f[1][0] ? null : fence3;
     if (fence3 !== null) return line;
     const lead = /^[ \t]*/.exec(line)[0];
     const col = lead.replace(/\t/g, "    ").length;
     const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(line);
-    if (item) itemCol = item[1].replace(/\t/g, "    ").length + item[2].length + Math.min(item[3].length, 4);
-    else if (line.trim() !== "" && col === 0) itemCol = null;
+    if (item) {
+      markerCol = item[1].replace(/\t/g, "    ").length;
+      itemCol = markerCol + item[2].length + Math.min(item[3].length, 4);
+    } else if (line.trim() !== "" && col === 0 && divDepth === 0 && !/^:{3,}/.test(line)) itemCol = null;
     const fenceOk = col <= 3 || itemCol !== null && col <= itemCol + 3;
     const closers = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})*)[ \t]*$/.exec(line) : null;
     if (closers) {
       const n = closers[1].split(/[ \t]+/).length;
+      divDepth = Math.max(0, divDepth - n);
+      if (divDepth === 0) move = null;
       return `${lead}${n === 1 ? "<!--cn-end-->" : `<!--cn-end ${n}-->`}`;
     }
-    if (/^ {0,3}\+\+\+[ \t]*$/.test(line)) return "<!--cn-pagebreak-->";
+    if (fenceOk && /^[ \t]*\+\+\+[ \t]*$/.test(line)) return `${lead}<!--cn-pagebreak-->`;
     const d = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
     if (d) {
       if (d[2] === "") return `${lead}<!--cn-end-->`;
+      let lead2 = lead;
+      if (divDepth === 0) {
+        const fenceCol = col;
+        const into = itemCol;
+        move = null;
+        if (into !== null && fenceCol > markerCol) {
+          lead2 = " ".repeat(Math.max(fenceCol, into));
+          move = fenceCol < into ? (l) => l.trim() === "" ? l : reindent(l, indentOf(l) >= fenceCol ? indentOf(l) + into - fenceCol : into) : (l) => l.trim() === "" || indentOf(l) >= into ? l : reindent(l, into);
+        } else if (into !== null) {
+          move = (l) => l.trim() === "" ? l : stripCols(l, Math.max(0, Math.min(into - fenceCol, indentOf(l) - fenceCol)));
+        }
+      }
+      divDepth++;
       const { classes, attrs } = divSpec(d[2]);
       const q2 = new URLSearchParams(attrs).toString();
-      return `${lead}<!--cn-div ${classes.join(" ")}${q2 ? ` ::${q2}` : ""}-->`;
+      return `${lead2}<!--cn-div ${classes.join(" ")}${q2 ? ` ::${q2}` : ""}-->`;
     }
     const m = /^((?:[ \t]*>)*[ \t]*)([A-Za-z]{1,8}[.)])(?=[ \t])/.exec(line);
     if (!m) return line;
@@ -47523,6 +47544,17 @@ function shadow(text7) {
     return m[1] + String(mk.value === 1 ? 1 : 2).padEnd(len, "1") + m[2].slice(-1) + line.slice(m[1].length + m[2].length);
   });
   return { text: lines.join("\n"), markers: markers2 };
+}
+var indentOf = (line) => /^[ \t]*/.exec(line)[0].replace(/\t/g, "    ").length;
+var reindent = (line, col) => " ".repeat(col) + line.replace(/^[ \t]*/, "");
+function stripCols(line, n) {
+  let col = 0;
+  let k = 0;
+  while (k < line.length && col < n && (line[k] === " " || line[k] === "	")) {
+    col += line[k] === "	" ? 4 - col % 4 : 1;
+    k++;
+  }
+  return line.slice(k);
 }
 function divSpec(spec) {
   const t = spec.trim();
@@ -72033,7 +72065,17 @@ function standardLayouts(p) {
   return {
     title: { regions: { title: region([12, 26, 76, 26], { sizePt: 108, bold: true, color: p.accent, font: p.headingFont, valign: "bottom", fit: "shrink" }), subtitle: region([12, 54, 76, 18], { sizePt: 56, valign: "top", fit: "shrink" }) } },
     section: { regions: { title: region([12, 34, 76, 32], { sizePt: 96, bold: true, color: p.accent, font: p.headingFont, valign: "middle", fit: "shrink" }) } },
-    content: { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: "shrink" }), body: body([10, 34, 80, 50]) } },
+    "title-content": { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: "shrink" }), body: body([10, 34, 80, 50]) } },
+    // text and no title: the text has the whole slide
+    "content-only": { regions: { body: body([10, 10, 80, 74], { valign: "middle" }) } },
+    // a quotation, large, with its source under it
+    quote: {
+      regions: {
+        title: region([10, 8, 80, 12], { sizePt: 48, bold: true, color: p.accent, font: p.headingFont, valign: "middle", fit: "shrink" }),
+        quote: region([14, 22, 72, 50], { sizePt: 60, italic: true, align: "center", valign: "middle", font: p.headingFont, fit: "shrink" }),
+        caption: region([14, 74, 72, 10], { sizePt: 36, align: "right", valign: "top", color: p.accent })
+      }
+    },
     compare: {
       regions: {
         title: title(),
@@ -72127,6 +72169,7 @@ var DEFAULT_SETTINGS = {
   bulletGlyphs: ["\u2022", "\u25E6", "\u25AA"],
   hierarchicalLists: true,
   wrapCode: false,
+  wrapSource: true,
   dropAction: "move",
   dropActionOtherDrive: "same",
   exportStyles: [],
@@ -72233,6 +72276,7 @@ function portableSettings(raw) {
   }
   if (typeof r.hierarchicalLists === "boolean") out.hierarchicalLists = r.hierarchicalLists;
   if (typeof r.wrapCode === "boolean") out.wrapCode = r.wrapCode;
+  if (typeof r.wrapSource === "boolean") out.wrapSource = r.wrapSource;
   if (r.dropAction === "move" || r.dropAction === "copy") out.dropAction = r.dropAction;
   if (r.dropActionOtherDrive === "same" || r.dropActionOtherDrive === "move" || r.dropActionOtherDrive === "copy") out.dropActionOtherDrive = r.dropActionOtherDrive;
   if (Array.isArray(r.exportStyles)) out.exportStyles = cleanExportStyles(r.exportStyles);
@@ -72296,6 +72340,7 @@ function normalizeSettings(raw) {
   v.bulletGlyphs = cleanBulletGlyphs(raw.bulletGlyphs) ?? DEFAULT_SETTINGS.bulletGlyphs;
   v.hierarchicalLists = typeof raw.hierarchicalLists === "boolean" ? raw.hierarchicalLists : DEFAULT_SETTINGS.hierarchicalLists;
   v.wrapCode = raw.wrapCode === true;
+  v.wrapSource = raw.wrapSource !== false;
   if (v.dropAction !== "move" && v.dropAction !== "copy") v.dropAction = "move";
   if (!["same", "move", "copy"].includes(v.dropActionOtherDrive)) v.dropActionOtherDrive = "same";
   v.exportStyles = cleanExportStyles(raw.exportStyles);
@@ -74463,7 +74508,7 @@ defAction("copy_tasks", {
     let text7 = dst.text;
     const eol = text7.includes("\r\n") ? "\r\n" : "\n";
     const OPEN = /^\s*[-*+]\s+\[ \]\s/;
-    const indentOf = (l) => /^\s*/.exec(l)[0].length;
+    const indentOf2 = (l) => /^\s*/.exec(l)[0].length;
     let merged = 0;
     for (const t of tasks) {
       if (!text7.includes(t.lines[0].trim())) continue;
@@ -74471,7 +74516,7 @@ defAction("copy_tasks", {
       for (let j = 1; j < t.lines.length; j++) {
         if (!OPEN.test(t.lines[j])) continue;
         let k = j + 1;
-        while (k < t.lines.length && indentOf(t.lines[k]) > indentOf(t.lines[j])) k++;
+        while (k < t.lines.length && indentOf2(t.lines[k]) > indentOf2(t.lines[j])) k++;
         if (!text7.includes(t.lines[j].trim())) missing.push(...t.lines.slice(j, k));
         j = k - 1;
       }
@@ -74481,7 +74526,7 @@ defAction("copy_tasks", {
       const at = ls.findIndex((l, i) => !code3.has(i) && l.trim() === t.lines[0].trim());
       if (at < 0) continue;
       let end = at + 1;
-      while (end < ls.length && ls[end].trim() !== "" && indentOf(ls[end]) > indentOf(ls[at])) end++;
+      while (end < ls.length && ls[end].trim() !== "" && indentOf2(ls[end]) > indentOf2(ls[at])) end++;
       ls.splice(end, 0, ...missing);
       text7 = ls.join(eol);
       merged += missing.filter((l) => OPEN.test(l)).length;

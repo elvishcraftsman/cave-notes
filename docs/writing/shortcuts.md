@@ -54,7 +54,7 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 | `Ctrl+S` | Save now |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z / Ctrl+Y` | Redo |
-| `Alt+Z` | Wrap or unwrap long lines in code blocks and plain-text files |
+| `Alt+Z` | Wrap or unwrap long lines in code blocks and plain-text files; on a page shown as its Markdown source, the source's long lines (a setting of its own) |
 | `Ctrl+F` | Find in this page (wherever the keyboard is, not only in the editor) |
 | `Ctrl+H` | Find and replace |
 | `F3 / Ctrl+G` | Next match (Shift for the previous one) |
@@ -86,6 +86,8 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 |---|---|
 | `Ctrl+Shift+E` | Export the page |
 | `Ctrl+Shift+L` | Light or dark theme |
+
+**Markdown source.** The button at the top left of a Markdown page (`</>`) shows the page as its source: the Markdown as plain text, coloured but with nothing hidden or drawn, as in a code editor. The button (now a page) goes back. Each page stays in the view you left it in until the app is closed. Long lines wrap by default; this is a setting of its own (**Preferences → Wrap long lines of Markdown source**), separate from the wrapping of code blocks, and while the source is shown `Alt+Z` changes only it.
 
 **Find bar.** It shows how many matches there are and which one is selected ("3 of 12"); typing jumps to the first match at or after the cursor, and Enter / Shift+Enter step through them. The × or Esc closes it.
 

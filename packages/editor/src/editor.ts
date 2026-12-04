@@ -2,6 +2,8 @@ import { autocompletion, type Completion, type CompletionContext, type Completio
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { Compartment, type Extension, EditorState, Facet, Prec, type StateEffect, Transaction } from '@codemirror/state';
 import { drawSelection, EditorView, keymap } from '@codemirror/view';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { createSearchPanel } from './searchPanel';
 import { type SchemaHint, refreshHints, yamlDocument, yamlHints } from './yamlHints';
@@ -161,6 +163,20 @@ export interface EditorOptions {
 
 /** True in the state of a document shown as plain text (a YAML settings file): no Markdown preview, outline or title. */
 export const plainMode = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
+/** Set in a Markdown page shown as its source: the Markdown as text, coloured, with no live preview. */
+export const sourceMode = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
+
+/** The colours of Markdown shown as its source. */
+const sourceHighlight = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: '700', color: 'var(--accent-color)' },
+  { tag: tags.strong, fontWeight: '700' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+  { tag: [tags.link, tags.url], color: 'var(--accent-color)' },
+  { tag: tags.quote, fontStyle: 'italic' },
+  { tag: [tags.processingInstruction, tags.contentSeparator, tags.meta, tags.comment], color: 'var(--dim-fg)' },
+  { tag: tags.monospace, color: 'var(--dim-fg)' },
+]);
 
 /**
  * True in the state of a page shown before its workspace is open (see `load`'s `early`): the Markdown is drawn, but nothing
@@ -256,6 +272,11 @@ export class NoteEditor {
   /** the last report to `onSelection` was for a non-empty selection */
   private hadSelection = false;
   private readonly plainExtensions: Extension;
+  /** made the first time a Markdown page is shown as its source */
+  private sourceExtensions: Extension | null = null;
+  /** `cm-wrapcode` for a page shown as its source: its own setting (wrapped unless it is turned off) */
+  private readonly sourceWrapCompartment = new Compartment();
+  private wrapSource = true;
   /** made the first time a page is shown before its workspace is open */
   private earlyExtensions: Extension | null = null;
   private outlineLists = false;
@@ -570,19 +591,20 @@ export class NoteEditor {
     });
   }
 
-  /** What a settings file gets instead of the Markdown editor: text with find and replace, undo and indenting, nothing else. */
-  private buildPlainExtensions(): Extension {
+  /**
+   * What a settings file gets instead of the Markdown editor: text with find and replace, undo and indenting, nothing else.
+   * `source`: the same for a Markdown page shown as its source, coloured as Markdown, with its own wrapping.
+   */
+  private buildPlainExtensions(source = false): Extension {
     const o = this.opts;
     return [
-      plainMode.of(true),
-      yamlDocument(),
-      EditorView.contentAttributes.of({ class: 'cm-plain' }),
+      source ? [sourceMode.of(true), markdownSupport(), syntaxHighlighting(sourceHighlight), EditorView.contentAttributes.of({ class: 'cm-plain cm-source' })] : [plainMode.of(true), yamlDocument(), EditorView.contentAttributes.of({ class: 'cm-plain' })],
       history(),
       drawSelection(),
       pairOnlyBesideSpace(),
       closeBrackets(),
       this.listCompartment.of(listConfig.of(this.listOptions)),
-      this.wrapCompartment.of(wrapAttributes(this.wrapCode)),
+      source ? this.sourceWrapCompartment.of(wrapAttributes(this.wrapSource)) : this.wrapCompartment.of(wrapAttributes(this.wrapCode)),
       EditorView.scrollMargins.of(() => ({ bottom: this.bottomInset })),
       // the phone keyboard's own Undo and Redo arrive as input events, which CodeMirror does not turn into its history
       EditorView.domEventHandlers({
@@ -627,7 +649,7 @@ export class NoteEditor {
         if (u.docChanged) {
           this.noteTitleEdit(u);
           o.onChange?.(u.state.doc.toString());
-          o.onOutline?.([]);
+          o.onOutline?.(u.state.facet(sourceMode) ? extractOutline(u.state, { orderedLists: this.outlineLists }) : []);
         }
       }),
       EditorView.domEventHandlers({ blur: () => (o.onBlur?.(), false) }),
@@ -639,7 +661,11 @@ export class NoteEditor {
    * A fresh editor state (own undo history) for a document. Keep it to restore the page later. `plain`: show it as plain text.
    * `early`: a Markdown page shown before its workspace is open (see `earlyMode`).
    */
-  createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false, early = false): EditorState {
+  createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false, early = false, source = false): EditorState {
+    if (source && !plain && !canvas && !viewFile) {
+      this.sourceExtensions ??= this.buildPlainExtensions(true);
+      return EditorState.create({ doc, extensions: readOnly ? [this.sourceExtensions, EditorState.readOnly.of(true)] : this.sourceExtensions });
+    }
     if (early && !plain && !canvas && !viewFile) {
       this.earlyExtensions ??= this.buildExtensions(true);
       // read-only here is only the moment the workspace takes over: no typing, but it looks the same (no full render, no link clicks)
@@ -732,10 +758,10 @@ export class NoteEditor {
    * Show a document in a fresh state; `plain` shows it as plain text, as a settings file is shown. `early`: a Markdown page
    * whose workspace is not open yet, drawn without the parts the workspace draws (see `earlyMode`).
    */
-  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean; early?: boolean } = {}): void {
-    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true));
+  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean; early?: boolean; source?: boolean } = {}): void {
+    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true, opts.source === true));
     // footnotes that are out of order are put in order when a page is opened (not before the workspace is open: that would be a change to save)
-    const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early ? [] : openingFixes(text);
+    const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early || opts.source ? [] : openingFixes(text);
     if (fixes.length > 0) this.applyChanges(fixes);
     this.titleTouched = false;
   }
@@ -745,11 +771,22 @@ export class NoteEditor {
     return this.view.state.facet(plainMode);
   }
 
+  /** Is the page on screen shown as its Markdown source? */
+  get isSource(): boolean {
+    return this.view.state.facet(sourceMode);
+  }
+
+  /** Wrap long lines of a page shown as its source (off: they scroll sideways). Separate from the wrapping of code. */
+  setWrapSource(on: boolean): void {
+    this.wrapSource = on;
+    if (this.isSource) this.view.dispatch({ effects: this.sourceWrapCompartment.reconfigure(wrapAttributes(on)), annotations: Transaction.addToHistory.of(false) });
+  }
+
   /** Swap in a previously saved state (keeps its undo history and cursor). */
   setState(state: EditorState): void {
     this.titleTouched = false;
     this.view.setState(state);
-    this.view.dispatch({ effects: [this.listCompartment.reconfigure(listConfig.of(this.listOptions)), this.wrapCompartment.reconfigure(wrapAttributes(this.wrapCode)), this.capsCompartment.reconfigure(this.fixCaps ? fixDoubleCapitals() : [])], annotations: Transaction.addToHistory.of(false) });
+    this.view.dispatch({ effects: [this.listCompartment.reconfigure(listConfig.of(this.listOptions)), state.facet(sourceMode) ? this.sourceWrapCompartment.reconfigure(wrapAttributes(this.wrapSource)) : this.wrapCompartment.reconfigure(wrapAttributes(this.wrapCode)), this.capsCompartment.reconfigure(this.fixCaps ? fixDoubleCapitals() : [])], annotations: Transaction.addToHistory.of(false) });
     this.opts.onOutline?.(state.facet(plainMode) ? [] : extractOutline(state, { orderedLists: this.outlineLists }));
   }
 

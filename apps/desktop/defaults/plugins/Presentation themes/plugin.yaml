@@ -1,7 +1,7 @@
 plugin:
   id: presentation-themes
   name: Presentation themes
-  version: 1.0.0
+  version: 1.1.0
   description: "The slide themes that come with Cave Notes (Clean, Midnight, Paper, Bold), for presentation pages. Change them here, or copy one under another name to make your own."
   author: Cave Notes
   scopes: [app]

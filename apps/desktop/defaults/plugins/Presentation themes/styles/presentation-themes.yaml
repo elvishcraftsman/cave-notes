@@ -34,7 +34,7 @@ presentation-themes:
             valign: middle
             fit: shrink
             size: 96
-      content:
+      title-content:
         regions:
           title:
             at: [ 10, 10, 80, 14 ]
@@ -53,6 +53,37 @@ presentation-themes:
             valign: top
             fit: shrink
             size: 52
+      content-only:
+        regions:
+          body:
+            at: [ 10, 10, 80, 74 ]
+            valign: middle
+            fit: shrink
+            size: 52
+      quote:
+        regions:
+          title:
+            at: [ 10, 8, 80, 12 ]
+            bold: true
+            color: "#1c5fa8"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 48
+          quote:
+            at: [ 14, 22, 72, 50 ]
+            italic: true
+            align: center
+            valign: middle
+            font: Open Sans
+            fit: shrink
+            size: 60
+          caption:
+            at: [ 14, 74, 72, 10 ]
+            align: right
+            valign: top
+            color: "#1c5fa8"
+            size: 36
       compare:
         regions:
           title:
@@ -198,7 +229,7 @@ presentation-themes:
             valign: middle
             fit: shrink
             size: 96
-      content:
+      title-content:
         regions:
           title:
             at: [ 10, 10, 80, 14 ]
@@ -217,6 +248,37 @@ presentation-themes:
             valign: top
             fit: shrink
             size: 52
+      content-only:
+        regions:
+          body:
+            at: [ 10, 10, 80, 74 ]
+            valign: middle
+            fit: shrink
+            size: 52
+      quote:
+        regions:
+          title:
+            at: [ 10, 8, 80, 12 ]
+            bold: true
+            color: "#7fb4ff"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 48
+          quote:
+            at: [ 14, 22, 72, 50 ]
+            italic: true
+            align: center
+            valign: middle
+            font: Open Sans
+            fit: shrink
+            size: 60
+          caption:
+            at: [ 14, 74, 72, 10 ]
+            align: right
+            valign: top
+            color: "#7fb4ff"
+            size: 36
       compare:
         regions:
           title:
@@ -362,7 +424,7 @@ presentation-themes:
             valign: middle
             fit: shrink
             size: 96
-      content:
+      title-content:
         regions:
           title:
             at: [ 10, 10, 80, 14 ]
@@ -381,6 +443,37 @@ presentation-themes:
             valign: top
             fit: shrink
             size: 52
+      content-only:
+        regions:
+          body:
+            at: [ 10, 10, 80, 74 ]
+            valign: middle
+            fit: shrink
+            size: 52
+      quote:
+        regions:
+          title:
+            at: [ 10, 8, 80, 12 ]
+            bold: true
+            color: "#8a3b12"
+            font: Crimson Pro
+            valign: middle
+            fit: shrink
+            size: 48
+          quote:
+            at: [ 14, 22, 72, 50 ]
+            italic: true
+            align: center
+            valign: middle
+            font: Crimson Pro
+            fit: shrink
+            size: 60
+          caption:
+            at: [ 14, 74, 72, 10 ]
+            align: right
+            valign: top
+            color: "#8a3b12"
+            size: 36
       compare:
         regions:
           title:
@@ -527,7 +620,7 @@ presentation-themes:
             valign: middle
             fit: shrink
             size: 96
-      content:
+      title-content:
         regions:
           title:
             at: [ 10, 10, 80, 14 ]
@@ -546,6 +639,37 @@ presentation-themes:
             valign: top
             fit: shrink
             size: 52
+      content-only:
+        regions:
+          body:
+            at: [ 10, 10, 80, 74 ]
+            valign: middle
+            fit: shrink
+            size: 52
+      quote:
+        regions:
+          title:
+            at: [ 10, 8, 80, 12 ]
+            bold: true
+            color: "#d9480f"
+            font: Open Sans
+            valign: middle
+            fit: shrink
+            size: 48
+          quote:
+            at: [ 14, 22, 72, 50 ]
+            italic: true
+            align: center
+            valign: middle
+            font: Open Sans
+            fit: shrink
+            size: 60
+          caption:
+            at: [ 14, 74, 72, 10 ]
+            align: right
+            valign: top
+            color: "#d9480f"
+            size: 36
       compare:
         regions:
           title:

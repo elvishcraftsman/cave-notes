@@ -126,15 +126,24 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
   // the column the text of the last list item starts at (null: not in a list): a `::: name` fence indented that far is the
   // item's, as a code fence would be
   let itemCol: number | null = null;
-  const lines = text.split('\n').map((line, i) => {
+  let markerCol = 0;
+  // A block after a list item whose fence is indented past the item's marker is the item's, whatever the indent of its lines:
+  // they are moved in to the item's text, so the parser puts them in the item. One whose fence is not breaks the list, and its
+  // lines lose the indent they have up to the item's text (the block looking as if it were in the item), so they are not code.
+  let divDepth = 0;
+  let move: ((line: string) => string) | null = null;
+  const lines = text.split('\n').map((raw, i) => {
+    const line = move !== null && divDepth > 0 ? move(raw) : raw;
     const f = /^[ \t]*(`{3,}|~{3,})/.exec(line);
     if (f) fence = fence === null ? f[1]![0]! : fence === f[1]![0] ? null : fence;
     if (fence !== null) return line;
     const lead = /^[ \t]*/.exec(line)![0];
     const col = lead.replace(/\t/g, '    ').length;
     const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(line);
-    if (item) itemCol = item[1]!.replace(/\t/g, '    ').length + item[2]!.length + Math.min(item[3]!.length, 4);
-    else if (line.trim() !== '' && col === 0) itemCol = null;
+    if (item) {
+      markerCol = item[1]!.replace(/\t/g, '    ').length;
+      itemCol = markerCol + item[2]!.length + Math.min(item[3]!.length, 4);
+    } else if (line.trim() !== '' && col === 0 && divDepth === 0 && !/^:{3,}/.test(line)) itemCol = null;
     // a fence in a list item keeps its indent, so the parser puts the block in the item
     const fenceOk = col <= 3 || (itemCol !== null && col <= itemCol + 3);
     // `::: name` opens a styled block and `:::` closes it; both are shown to the parser as comments (read back in `blocks`)
@@ -143,16 +152,33 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
     const closers = fenceOk ? /^[ \t]*(:{3,}(?:[ \t]+:{3,})*)[ \t]*$/.exec(line) : null;
     if (closers) {
       const n = closers[1]!.split(/[ \t]+/).length;
+      divDepth = Math.max(0, divDepth - n);
+      if (divDepth === 0) move = null;
       return `${lead}${n === 1 ? '<!--cn-end-->' : `<!--cn-end ${n}-->`}`;
     }
-    // `+++` on a line of its own is a page break (shown to the parser as a comment, read back in `blocks`)
-    if (/^ {0,3}\+\+\+[ \t]*$/.test(line)) return '<!--cn-pagebreak-->';
+    // `+++` on a line of its own is a page break (shown to the parser as a comment, read back in `blocks`), in a list item too
+    if (fenceOk && /^[ \t]*\+\+\+[ \t]*$/.test(line)) return `${lead}<!--cn-pagebreak-->`;
     const d = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
     if (d) {
       if (d[2] === '') return `${lead}<!--cn-end-->`;
+      let lead2 = lead;
+      if (divDepth === 0) {
+        const fenceCol = col;
+        const into = itemCol;
+        move = null;
+        if (into !== null && fenceCol > markerCol) {
+          lead2 = ' '.repeat(Math.max(fenceCol, into));
+          move = fenceCol < into
+            ? (l) => (l.trim() === '' ? l : reindent(l, indentOf(l) >= fenceCol ? indentOf(l) + into - fenceCol : into))
+            : (l) => (l.trim() === '' || indentOf(l) >= into ? l : reindent(l, into));
+        } else if (into !== null) {
+          move = (l) => (l.trim() === '' ? l : stripCols(l, Math.max(0, Math.min(into - fenceCol, indentOf(l) - fenceCol))));
+        }
+      }
+      divDepth++;
       const { classes, attrs } = divSpec(d[2]!);
       const q = new URLSearchParams(attrs).toString();
-      return `${lead}<!--cn-div ${classes.join(' ')}${q ? ` ::${q}` : ''}-->`;
+      return `${lead2}<!--cn-div ${classes.join(' ')}${q ? ` ::${q}` : ''}-->`;
     }
     const m = /^((?:[ \t]*>)*[ \t]*)([A-Za-z]{1,8}[.)])(?=[ \t])/.exec(line);
     if (!m) return line;
@@ -163,6 +189,20 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
     return m[1]! + String(mk.value === 1 ? 1 : 2).padEnd(len, '1') + m[2]!.slice(-1) + line.slice(m[1]!.length + m[2]!.length);
   });
   return { text: lines.join('\n'), markers };
+}
+
+const indentOf = (line: string): number => /^[ \t]*/.exec(line)![0].replace(/\t/g, '    ').length;
+const reindent = (line: string, col: number): string => ' '.repeat(col) + line.replace(/^[ \t]*/, '');
+
+/** A line with up to `n` columns of its indent taken off. */
+function stripCols(line: string, n: number): string {
+  let col = 0;
+  let k = 0;
+  while (k < line.length && col < n && (line[k] === ' ' || line[k] === '\t')) {
+    col += line[k] === '\t' ? 4 - (col % 4) : 1;
+    k++;
+  }
+  return line.slice(k);
 }
 
 /** The classes and `key=value` pairs on the opening line of a `::: …` block: `::: a b`, `::: {.a .b layout=compare}` or `::: {custom-style="A b"}`. */
@@ -494,6 +534,26 @@ export const plainText = (items: Inline[]): string => items.map((i) => i.text).j
 
 
 /**
+ * A `---` line right under a line of text ends a slide, as it does anywhere else: it is not read as the underline of a heading
+ * (shown to the parser as `***`, which cannot be one). Not in code or the front matter.
+ */
+function dashesCut(text: string): string {
+  const lines = text.split('\n');
+  let k = 0;
+  if (/^---[ \t]*$/.test(lines[0] ?? '')) {
+    const end = lines.findIndex((l, i) => i > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(l));
+    if (end > 0) k = end + 1;
+  }
+  let fence: string | null = null;
+  for (; k < lines.length; k++) {
+    const f = /^[ \t]*(`{3,}|~{3,})/.exec(lines[k]!);
+    if (f) fence = fence === null ? f[1]![0]! : fence === f[1]![0] ? null : fence;
+    else if (fence === null && /^ {0,3}---[ \t]*$/.test(lines[k]!)) lines[k] = lines[k]!.replace('---', '***');
+  }
+  return lines.join('\n');
+}
+
+/**
  * Where a page's slides begin and end: the lines of the horizontal rules that stand on their own at the top level of the
  * page (a `---` inside a code block, a table or the front matter is not a break). Lines are 1-based.
  */
@@ -501,7 +561,7 @@ export function slideBreaks(markdown: string): { lines: string[]; breaks: number
   const clean = markdown.replace(/\r\n?/g, '\n');
   const lead = /^---[ \t]*\n([^\n]*)/.exec(clean);
   const hasFence = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/.test(clean);
-  const { text } = shadow(lead && (lead[1]!.trim() === '' || !hasFence) ? clean.replace(/^---/, '***') : clean);
+  const { text } = shadow(dashesCut(lead && (lead[1]!.trim() === '' || !hasFence) ? clean.replace(/^---/, '***') : clean));
   const tree = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']).use(remarkGfm).parse(text) as unknown as Node;
   const breaks: number[] = [];
   const cuts: number[] = [];

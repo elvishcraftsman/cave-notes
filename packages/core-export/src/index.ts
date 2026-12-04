@@ -19,7 +19,7 @@ export async function exportPage(markdown: string, format: 'docx' | 'odt' | 'htm
   return format === 'docx' ? renderDocx(blocks, style, { title }) : renderOdt(blocks, style, { title });
 }
 export { editorCss, namedDecls, namedList } from './named';
-export { SLIDE_KINDS, DEFAULT_RULES, buildSlides, chooseLayout, cleanRules, ruleMatches, hasSlideBlocks, setSlideLayout, slideBlocks, splitSlides, type LayoutRule, type Slide, type SlideBlockRange, type SlideMode, type SlideBackground, type SlideBlock, type SlideKind } from './slides';
+export { SLIDE_KINDS, DEFAULT_RULES, buildSlides, chooseLayout, cleanRules, layoutName, ruleMatches, hasSlideBlocks, setSlideLayout, slideBlocks, splitSlides, type LayoutRule, type Slide, type SlideBlockRange, type SlideMode, type SlideBackground, type SlideBlock, type SlideKind } from './slides';
 export * from './slideImages';
 export { BUILTIN_THEMES, SLIDE_PT, cleanTheme, themeToYaml, themeWarnings, themesFromConfig, type Layout, type Region, type SlideTheme } from './slideThemes';
 export { gridCells, fitSize, placeSlide, renderSlidesHtml, slideCss, type PlacedSlide, type RenderOptions } from './slidesHtml';

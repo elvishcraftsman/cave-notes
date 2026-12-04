@@ -723,6 +723,8 @@ export interface Settings {
   hierarchicalLists: boolean;
   /** wrap long lines in code blocks and plain-text files (off: they scroll sideways) */
   wrapCode: boolean;
+  /** wrap long lines of a Markdown page shown as its source (its own setting: on unless turned off) */
+  wrapSource: boolean;
   /** files dragged in from outside the app: moved or copied; `dropActionOtherDrive` 'same' follows `dropAction` */
   dropAction: 'move' | 'copy';
   dropActionOtherDrive: 'same' | 'move' | 'copy';

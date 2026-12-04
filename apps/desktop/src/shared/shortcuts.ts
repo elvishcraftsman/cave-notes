@@ -52,7 +52,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: 'Ctrl+S', does: 'Save now' },
       { keys: 'Ctrl+Z', does: 'Undo' },
       { keys: 'Ctrl+Shift+Z / Ctrl+Y', does: 'Redo' },
-      { keys: 'Alt+Z', does: 'Wrap or unwrap long lines in code blocks and plain-text files' },
+      { keys: 'Alt+Z', does: 'Wrap or unwrap long lines in code blocks and plain-text files; on a page shown as its Markdown source, the source\'s long lines (a setting of its own)' },
       { keys: 'Ctrl+F', does: 'Find in this page (wherever the keyboard is, not only in the editor)' },
       { keys: 'Ctrl+H', does: 'Find and replace' },
       { keys: 'F3 / Ctrl+G', does: 'Next match (Shift for the previous one)' },

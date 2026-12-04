@@ -55,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'],
   hierarchicalLists: true,
   wrapCode: false,
+  wrapSource: true,
   dropAction: 'move',
   dropActionOtherDrive: 'same',
   exportStyles: [],
@@ -185,6 +186,7 @@ export function portableSettings(raw: unknown): Partial<Settings> {
   }
   if (typeof r.hierarchicalLists === 'boolean') out.hierarchicalLists = r.hierarchicalLists;
   if (typeof r.wrapCode === 'boolean') out.wrapCode = r.wrapCode;
+  if (typeof r.wrapSource === 'boolean') out.wrapSource = r.wrapSource;
   if (r.dropAction === 'move' || r.dropAction === 'copy') out.dropAction = r.dropAction;
   if (r.dropActionOtherDrive === 'same' || r.dropActionOtherDrive === 'move' || r.dropActionOtherDrive === 'copy') out.dropActionOtherDrive = r.dropActionOtherDrive;
   if (Array.isArray(r.exportStyles)) out.exportStyles = cleanExportStyles(r.exportStyles);
@@ -253,6 +255,7 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   v.bulletGlyphs = cleanBulletGlyphs(raw.bulletGlyphs) ?? DEFAULT_SETTINGS.bulletGlyphs;
   v.hierarchicalLists = typeof raw.hierarchicalLists === 'boolean' ? raw.hierarchicalLists : DEFAULT_SETTINGS.hierarchicalLists;
   v.wrapCode = raw.wrapCode === true;
+  v.wrapSource = raw.wrapSource !== false;
   if (v.dropAction !== 'move' && v.dropAction !== 'copy') v.dropAction = 'move';
   if (!['same', 'move', 'copy'].includes(v.dropActionOtherDrive)) v.dropActionOtherDrive = 'same';
   v.exportStyles = cleanExportStyles(raw.exportStyles);

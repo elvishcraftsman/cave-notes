@@ -298,6 +298,17 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
           <Icon name="menu" />
         </button>
       )}
+      {showEditor && !!cur?.exists && !ctl.quick.value && ctl.isMarkdownPage(cur.path) && (
+        <button
+          class={`icon-button source-view-button ${ctl.sourceView.value ? 'active' : ''} ${!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft ? 'beside-menu' : ''}`}
+          title={ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source'}
+          aria-label={ctl.sourceView.value ? 'Show the page' : 'Show the Markdown source'}
+          aria-pressed={ctl.sourceView.value}
+          onClick={() => ctl.toggleSourceView()}
+        >
+          <Icon name={ctl.sourceView.value ? 'page' : 'code'} />
+        </button>
+      )}
       {ctl.pagesLoading.value > 0 && (
         <div class="page-spinner" role="status" aria-label="Opening the page">
           <svg class="busy-ring indeterminate" width="36" height="36" viewBox="0 0 56 56" aria-hidden="true">

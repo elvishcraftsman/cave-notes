@@ -93,3 +93,71 @@ describe('styled blocks in list items', () => {
     expect(hidden).toEqual([2, 3, 4]);
   });
 });
+
+describe('a `:::` block after a list item', () => {
+  const classes = async (doc: string): Promise<Map<number, string>> => {
+    const { computeDecorations, markdownSupport } = await import('../src/index');
+    const state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdownSupport()] });
+    const cls = new Map<number, string>();
+    computeDecorations(state, [{ from: 0, to: doc.length }]).between(0, doc.length, (from, _to, v) => {
+      const n = state.doc.lineAt(from).number;
+      if (v.constructor.name === 'LineDecoration') cls.set(n, `${cls.get(n) ?? ''} ${(v.spec as { class?: string }).class ?? ''}`.trim());
+    });
+    return cls;
+  };
+  it('whose fence is not indented past the marker breaks the list: drawn outside it, its indented text not code', async () => {
+    const doc = '5. Where we stand\n::: slide\n    # Title\n    Text\n:::\n6. Next\n';
+    const cls = await classes(doc);
+    for (const n of [2, 3, 4, 5]) expect(cls.get(n) ?? '', `line ${n}`).not.toMatch(/(^| )cm-li( |$)|cm-li-div|cm-code/);
+    expect(lines(doc)[0]).toMatchObject({ kind: 'open', fence: 0, item: 3, marker: 0, owned: false });
+  });
+  it('whose fence is indented past the marker is the item’s, whatever the indent of its text, past a `+++` too', async () => {
+    const doc = '5. Where we stand\n ::: slide\n Quoted\n +++\n More\n :::\n6. Next\n';
+    const cls = await classes(doc);
+    for (const n of [2, 3, 4, 5, 6]) expect(cls.get(n), `line ${n}`).toMatch(/cm-li-div/);
+    expect(lines(doc)[0]).toMatchObject({ owned: true });
+  });
+});
+
+describe('a Markdown page shown as its source', () => {
+  it('is text with no live preview, keeps its outline, and wraps by its own setting', async () => {
+    const { NoteEditor } = await import('../src/index');
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    let outline: unknown[] = [];
+    const ed = new NoteEditor({ parent: el, onOutline: (o) => (outline = o) });
+    ed.setWrapCode(false);
+    ed.load('# Title\n\n- **bold** item\n', { source: true });
+    expect(ed.isSource).toBe(true);
+    expect(ed.isPlain).toBe(false);
+    expect(el.querySelector('.cm-list-indent, .cm-li')).toBeNull();
+    expect(outline.length).toBe(1);
+    expect(el.querySelector('.cm-editor')!.classList.contains('cm-wrapcode')).toBe(true);
+    ed.setWrapSource(false);
+    expect(el.querySelector('.cm-editor')!.classList.contains('cm-wrapcode')).toBe(false);
+    ed.setWrapCode(true);
+    expect(el.querySelector('.cm-editor')!.classList.contains('cm-wrapcode')).toBe(false);
+    ed.load('# Title\n', {});
+    expect(ed.isSource).toBe(false);
+  });
+});
+
+describe('`---` right under a line of text', () => {
+  const names = async (doc: string): Promise<string[]> => {
+    const { markdownSupport } = await import('../src/index');
+    const { ensureSyntaxTree } = await import('@codemirror/language');
+    const state = EditorState.create({ doc, extensions: [markdownSupport()] });
+    const out: string[] = [];
+    ensureSyntaxTree(state, doc.length, 5000)!.iterate({ enter: (n) => { if (/Setext|HorizontalRule/.test(n.name)) out.push(n.name); } });
+    return out;
+  };
+  it('ends a slide in a `::: slide` block and in a presentation', async () => {
+    expect(await names('::: slide\nQuote\n—Cyprian\n---\nNext\n:::\n')).toEqual(['HorizontalRule']);
+    expect(await names('1. Item\n   ::: slide\n   —Cyprian\n   ---\n   :::\n')).toEqual(['HorizontalRule']);
+    expect(await names('---\npresentation: true\n---\n# A\nText\n---\n# B\n')).toEqual(['HorizontalRule']);
+  });
+  it('is a heading’s underline anywhere else', async () => {
+    expect(await names('Title\n---\n')).toEqual(['SetextHeading2']);
+    expect(await names('::: note\nTitle\n---\n:::\n')).toEqual(['SetextHeading2']);
+  });
+});

@@ -150,7 +150,7 @@ Aquinas, Thomas. *Summa Theologiae*. Notre Dame: Ave Maria Press, 1981.
 :::
 ```
 
-Every paragraph in the block takes the style. `::: {.hanging}` and Pandoc's `::: {custom-style="Name"}` mean the same; several names (`::: hanging wide`) combine, later ones winning. The closing line is `:::` alone. Blocks work at the top level of a page and in list items (indent the colon lines to the item's text, as you would a code block), and a `:::` line inside a code block is only text. In the editor a block has a thin frame around it, the colon lines dimmed at its top and bottom, and its lines are shown with the style; a block inside a block gets a frame of its own.
+Every paragraph in the block takes the style. `::: {.hanging}` and Pandoc's `::: {custom-style="Name"}` mean the same; several names (`::: hanging wide`) combine, later ones winning. The closing line is `:::` alone. Blocks work at the top level of a page and in list items (indent the colon lines to the item's text, as you would a code block), and a `:::` line inside a code block is only text. In the editor a block has a thin frame around it, the colon lines dimmed at its top and bottom, and its lines are shown with the style; a block inside a block gets a frame of its own. In a block in a list item, Enter starts a new line of the block (at the block's indent), not a new item, so the block stays whole. A block is part of the list item above it when its opening colon line is indented past the item's number or bullet, even if it does not reach the item's text; all of its lines are then the item's, whatever their indent, a `+++` or `---` among them included, so the item moves with Alt+Up and Alt+Down and indents with Tab as a whole, and the list goes on after it. A block whose colon line is not indented past the number or bullet is not part of the item and breaks the list (the next item starts a new list), even when its text is indented: the editor shows it outside the list, and exports and slides read its text as the block's text, not as code. Tab with the cursor on its opening colon line moves the whole block into the item.
 
 ### Blocks inside blocks, and leaving a block out of the word count
 
@@ -220,7 +220,7 @@ The `blockquote` entry styles text that starts with `>` (older files that say `q
 
 ### Page breaks
 
-A line with only `+++` starts a new page: the text after it begins on the next page in Word, OpenDocument and PDF files, and in the page preview. In the editor the line is drawn as a dashed rule (the plain `+++` shows while the cursor is on it). It also ends whatever it follows: a paragraph, a list item or a table. The text after it is a paragraph of its own, not a continuation of the list item above it. Inside a code block it is just text. Slides ignore it, because every slide is a page already.
+A line with only `+++` starts a new page: the text after it begins on the next page in Word, OpenDocument and PDF files, and in the page preview. In the editor the line is drawn as a dashed rule (the plain `+++` shows while the cursor is on it). It also ends whatever it follows: a paragraph, a list item or a table; indented in a list item (or in a block that is part of one), it ends the paragraph but stays in the item. The text after it is a paragraph of its own, not a continuation of the list item above it. Inside a code block it is just text. Slides ignore it, because every slide is a page already.
 
 ## Headers, footers and page numbers
 

@@ -3,6 +3,7 @@ import { Annotation, ChangeSet, EditorSelection, EditorState, Facet, Prec, Trans
 import { EditorView, keymap, type Command } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { formatMarker, parseMarker, type Marker } from './listMarkers';
+import { divLinesOf } from './divs';
 
 /**
  * Lists that look after themselves.
@@ -1023,6 +1024,54 @@ export const fenceIntoItem: Command = (view) => {
   return true;
 };
 
+/**
+ * Tab with the cursor on the opening fence of a `::: name` block that comes right after a list item but whose fence is not
+ * indented past the item's marker, so that it breaks the list (even when its text is indented): the block moves into the item,
+ * its fences at the item's text and its lines at least that far in, keeping their places relative to each other.
+ */
+export const divFenceIntoItem: Command = (view) => {
+  const { state } = view;
+  if (state.selection.ranges.length !== 1) return false;
+  const doc = state.doc;
+  const line = doc.lineAt(state.selection.main.head);
+  const all = divLinesOf(doc);
+  const at = all.findIndex((d) => d.line === line.number);
+  const open = all[at];
+  if (!open || open.kind !== 'open' || open.depth !== 1 || open.item === null || open.owned) return false;
+  // its closing fence: where the block's depth ends
+  let last = doc.lines;
+  for (let k = at + 1; k < all.length; k++) {
+    const d = all[k]!;
+    if (d.kind === 'close' && d.depth - (d.closes ?? 1) < 1) {
+      last = d.line;
+      break;
+    }
+  }
+  let above: SyntaxNode | null = null;
+  for (let n = line.number - 1; n >= 1; n--) {
+    if (doc.line(n).text.trim() === '') continue;
+    above = itemOnLine(state, parsed(state), n);
+    break;
+  }
+  if (!above || quotePrefix(doc.lineAt(above.from).text) !== 0 || !above.getChild('ListMark')) return false;
+  const col = infoOf(state, above).contentCol;
+  const indentOf = (t: string): number => /^\s*/.exec(t.replace(/\t/g, '    '))![0].length;
+  let least = Infinity;
+  for (let n = line.number + 1; n < last; n++) if (doc.line(n).text.trim() !== '') least = Math.min(least, indentOf(doc.line(n).text));
+  const delta = least === Infinity ? 0 : Math.max(0, col - least);
+  const changes: ChangeSpec[] = [];
+  for (let n = line.number; n <= last; n++) {
+    const ln = doc.line(n);
+    if (ln.text.trim() === '') continue;
+    const own = /^\s*/.exec(ln.text)![0];
+    const want = n === line.number || (n === last && /^:{3,}(?:[ \t]+:{3,})*\s*$/.test(ln.text.trim())) ? col : indentOf(ln.text) + delta;
+    if (want !== own.length || own.includes('\t')) changes.push({ from: ln.from, to: ln.from + own.length, insert: ' '.repeat(want) });
+  }
+  changes.push(...followingListInto(state, last, above, col));
+  if (changes.length) view.dispatch({ changes, userEvent: 'input.indent', scrollIntoView: true, annotations: listOp.of(true) });
+  return true;
+};
+
 /** What kind of marker an item has: the bullet, or the kind of numbering (`1.`, `a)`, `IV.` are each their own). */
 function markerStyle(text: string): string {
   if (/^[-*+]$/.test(text)) return text;
@@ -1083,6 +1132,7 @@ export function listSupport(): Extension {
         { key: 'Tab', run: codeBlockTab(1), shift: codeBlockTab(-1) },
         // on the opening fence of a block just under an item but not in it, Tab moves the block into the item
         { key: 'Tab', run: fenceIntoItem },
+        { key: 'Tab', run: divFenceIntoItem },
         { key: 'Tab', run: indentListItems, shift: outdentListItems },
         { key: 'ArrowUp', run: verticalFromItemStart(-1, false), shift: verticalFromItemStart(-1, true) },
         { key: 'ArrowDown', run: verticalFromItemStart(1, false), shift: verticalFromItemStart(1, true) },

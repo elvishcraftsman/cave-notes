@@ -1,5 +1,5 @@
 import YAML from 'yaml';
-import { SLIDE_KINDS, type SlideKind } from './slides';
+import { SLIDE_KINDS, layoutName, type SlideKind } from './slides';
 
 /**
  * A slide theme: colours and fonts, and a set of layouts. A layout is a list of named boxes (regions) placed on the slide
@@ -73,11 +73,13 @@ export function defaultHolds(name: string): SlideKind[] {
     case 'title': return ['title'];
     case 'subtitle': return ['subtitle'];
     case 'caption': return ['caption'];
+    case 'quote': return ['quote'];
     case 'image': return ['landscape', 'portrait'];
     case 'images': return ['landscape', 'portrait'];
     case 'left':
-    case 'right': return ['text', 'text-left', 'text-right', 'landscape', 'portrait', 'caption'];
-    default: return ['text', 'text-left', 'text-right'];
+    case 'right': return ['text', 'text-left', 'text-right', 'landscape', 'portrait', 'caption', 'quote'];
+    // (a quote goes in the text when the theme has no `quote` layout)
+    default: return ['text', 'text-left', 'text-right', 'quote'];
   }
 }
 
@@ -109,7 +111,17 @@ function standardLayouts(p: Palette): Record<string, Layout> {
   return {
     title: { regions: { title: region([12, 26, 76, 26], { sizePt: 108, bold: true, color: p.accent, font: p.headingFont, valign: 'bottom', fit: 'shrink' }), subtitle: region([12, 54, 76, 18], { sizePt: 56, valign: 'top', fit: 'shrink' }) } },
     section: { regions: { title: region([12, 34, 76, 32], { sizePt: 96, bold: true, color: p.accent, font: p.headingFont, valign: 'middle', fit: 'shrink' }) } },
-    content: { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: 'shrink' }), body: body([10, 34, 80, 50]) } },
+    'title-content': { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: 'shrink' }), body: body([10, 34, 80, 50]) } },
+    // text and no title: the text has the whole slide
+    'content-only': { regions: { body: body([10, 10, 80, 74], { valign: 'middle' }) } },
+    // a quotation, large, with its source under it
+    quote: {
+      regions: {
+        title: region([10, 8, 80, 12], { sizePt: 48, bold: true, color: p.accent, font: p.headingFont, valign: 'middle', fit: 'shrink' }),
+        quote: region([14, 22, 72, 50], { sizePt: 60, italic: true, align: 'center', valign: 'middle', font: p.headingFont, fit: 'shrink' }),
+        caption: region([14, 74, 72, 10], { sizePt: 36, align: 'right', valign: 'top', color: p.accent }),
+      },
+    },
     compare: {
       regions: {
         title: title(),
@@ -178,8 +190,9 @@ export function cleanTheme(name: string, raw: unknown, base: SlideTheme = BUILTI
   const layouts: Record<string, Layout> = {};
   for (const [k, l] of Object.entries(base.layouts)) layouts[k] = { ...l, regions: { ...l.regions } };
   if (r.layouts && typeof r.layouts === 'object' && !Array.isArray(r.layouts)) {
-    for (const [lname, lraw] of Object.entries(r.layouts as Record<string, unknown>)) {
-      if (!NAME.test(lname) || !lraw || typeof lraw !== 'object') continue;
+    for (const [written, lraw] of Object.entries(r.layouts as Record<string, unknown>)) {
+      if (!NAME.test(written) || !lraw || typeof lraw !== 'object') continue;
+      const lname = layoutName(written); // `content` is `title-content` now
       const lo = lraw as Record<string, unknown>;
       const prev = layouts[lname];
       const regions: Record<string, Region> = { ...(prev?.regions ?? {}) };

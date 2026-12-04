@@ -35954,7 +35954,17 @@ function standardLayouts(p) {
   return {
     title: { regions: { title: region([12, 26, 76, 26], { sizePt: 108, bold: true, color: p.accent, font: p.headingFont, valign: "bottom", fit: "shrink" }), subtitle: region([12, 54, 76, 18], { sizePt: 56, valign: "top", fit: "shrink" }) } },
     section: { regions: { title: region([12, 34, 76, 32], { sizePt: 96, bold: true, color: p.accent, font: p.headingFont, valign: "middle", fit: "shrink" }) } },
-    content: { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: "shrink" }), body: body([10, 34, 80, 50]) } },
+    "title-content": { regions: { title: title(), subtitle: region([10, 24, 80, 8], { sizePt: 44, fit: "shrink" }), body: body([10, 34, 80, 50]) } },
+    // text and no title: the text has the whole slide
+    "content-only": { regions: { body: body([10, 10, 80, 74], { valign: "middle" }) } },
+    // a quotation, large, with its source under it
+    quote: {
+      regions: {
+        title: region([10, 8, 80, 12], { sizePt: 48, bold: true, color: p.accent, font: p.headingFont, valign: "middle", fit: "shrink" }),
+        quote: region([14, 22, 72, 50], { sizePt: 60, italic: true, align: "center", valign: "middle", font: p.headingFont, fit: "shrink" }),
+        caption: region([14, 74, 72, 10], { sizePt: 36, align: "right", valign: "top", color: p.accent })
+      }
+    },
     compare: {
       regions: {
         title: title(),

@@ -182,3 +182,86 @@ describe('the lettered list moved in with a block', () => {
     expect(ed.state.doc.toString()).toBe(`8. The actual situation\n${FIXED}\n   a. One\n   b. Two\n      i. deeper\n9. Nine\n10. Ten`);
   });
 });
+
+describe('styled `:::` blocks in list items', () => {
+  const key = (ed: NoteEditor, k: string): void => {
+    runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: k }), 'editor');
+  };
+  it('Enter makes a new line of the block, not a new item', () => {
+    const ed = make('5. Where we stand\n   ::: slide\n   # Title\n   Some text|\n   :::\n6. Next');
+    key(ed, 'Enter');
+    expect(shown(ed)).toBe('5. Where we stand\n   ::: slide\n   # Title\n   Some text\n   |\n   :::\n6. Next');
+    // on the blank line it made, at the block's indent, again
+    key(ed, 'Enter');
+    expect(shown(ed)).toBe('5. Where we stand\n   ::: slide\n   # Title\n   Some text\n\n   |\n   :::\n6. Next');
+  });
+  it('Enter on the opening fence starts the block’s first line', () => {
+    const ed = make('- Item\n  ::: note|\n  Text\n  :::');
+    key(ed, 'Enter');
+    expect(shown(ed)).toBe('- Item\n  ::: note\n  |\n  Text\n  :::');
+  });
+  it('Enter in a list inside the block goes on with that list', () => {
+    const ed = make('1. Item\n   ::: note\n   - a|\n   :::');
+    key(ed, 'Enter');
+    expect(ed.state.doc.toString()).toContain('   - a\n   - ');
+  });
+  it('Tab on the fence of a block that only looks as if it were in the item moves it in', () => {
+    const ed = make('10. Where\n::: sl|ide\n    # Title\n    Text\n:::\n11. Next');
+    key(ed, 'Tab');
+    expect(ed.state.doc.toString()).toBe('10. Where\n    ::: slide\n    # Title\n    Text\n    :::\n11. Next');
+  });
+});
+
+describe('a `:::` block whose fence is indented past the item’s marker is the item’s', () => {
+  const key = (ed: NoteEditor, k: string, alt = false): void => {
+    runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: k, altKey: alt }), 'editor');
+  };
+  const B = ['    B. Here’s what Cyprian said.', '     ::: slide', '    Does he think that he has Christ', '    —Cyprian', '    +++', '    _', '     :::'];
+  const doc = (...parts: string[][]): string => ['IV. Discuss Cyprian’s view.', ...parts.flat()].join('\n');
+  const A = ['    A. Background.'];
+  const C = ['    C. Cyprian says.'];
+  it('Alt+Down moves the item with all of its block, past the separator too', () => {
+    const ed = make(doc(A, B, C).replace('B. Here', 'B. |Here'));
+    key(ed, 'ArrowDown', true);
+    const text = ed.state.doc.toString();
+    expect(text.split('\n').slice(1, 3)).toEqual(['    A. Background.', '    B. Cyprian says.']);
+    expect(text).toContain(['    C. Here’s what Cyprian said.', ...B.slice(1)].join('\n'));
+  });
+  it('Alt+Up does too', () => {
+    const ed = make(doc(A, B, C).replace('B. Here', 'B. |Here'));
+    key(ed, 'ArrowUp', true);
+    expect(ed.state.doc.toString().split('\n').slice(1, 8)).toEqual(['    A. Here’s what Cyprian said.', ...B.slice(1)]);
+    expect(ed.state.doc.toString().split('\n').slice(8)).toEqual(['    B. Background.', '    C. Cyprian says.']);
+  });
+  it('Tab takes the whole block in with the item', () => {
+    const ed = make(doc(A, B, C).replace('B. Here', 'B. |Here'));
+    key(ed, 'Tab');
+    const lines = ed.state.doc.toString().split('\n');
+    // every line of the block, after the `+++` too, moved in as far as the item did
+    const moved = lines.slice(2, 9).map((l) => /^ */.exec(l)![0].length - /^ */.exec(B[lines.slice(2, 9).indexOf(l)]!)![0].length);
+    expect(new Set(moved).size).toBe(1);
+    expect(moved[0]).toBeGreaterThan(0);
+  });
+  it('a block whose fence is under the marker breaks the list', () => {
+    const ed = make(doc(A, ['    B. Said.', '    ::: slide', '    Text', '    :::'], ['    A. Next|']));
+    const tree = ed.state.doc.toString();
+    expect(tree).toContain('A. Next');
+    // the item after it starts a list of its own: Enter on it makes a `B.`
+    key(ed, 'Enter');
+    expect(ed.state.doc.toString()).toMatch(/A\. Next\n {4}B\. $/);
+  });
+});
+
+describe('more backticks on an opening fence', () => {
+  it('make the closing fence as long', () => {
+    expect(typed('|', '````')).toBe('````|\n````');
+    expect(typed('|', '`````')).toBe('`````|\n`````');
+    expect(typed('1. |', '````')).toBe('1. ````|\n   ````');
+    // around code that is already there, too
+    expect(typed('```|\nx = 1\n```', '`')).toBe('````|\nx = 1\n````');
+  });
+  it('but not a closing fence that is longer already, nor one being typed', () => {
+    expect(typed('```|\nx\n`````', '`')).toBe('````|\nx\n`````');
+    expect(typed('```\nx\n```|', '`')).toBe('```\nx\n````|');
+  });
+});

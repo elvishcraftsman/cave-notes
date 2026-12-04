@@ -93,7 +93,7 @@ function anchorImage(placed: PlacedRegion[], theme: SlideTheme): PlacedSlide['im
 export function placeSlide(slide: Slide, theme: SlideTheme, rules: LayoutRule[] = []): PlacedSlide {
   const wanted = chooseLayout(slide, rules);
   const found = theme.layouts[wanted];
-  const layoutName = found ? wanted : theme.layouts.content ? 'content' : Object.keys(theme.layouts)[0]!;
+  const layoutName = found ? wanted : theme.layouts['title-content'] ? 'title-content' : Object.keys(theme.layouts)[0]!;
   const layout = theme.layouts[layoutName]!;
   const regions: PlacedRegion[] = Object.entries(layout.regions).map(([name, region]) => ({ name, region, blocks: [] }));
   const holds = (r: PlacedRegion): string[] => r.region.holds ?? defaultHolds(r.name);
@@ -280,6 +280,8 @@ ${q}.nref { display: inline-block; width: 0; position: relative; overflow: visib
 ${q}.nref sup { position: absolute; left: 0.05em; top: -0.75em; font-size: 0.45em; font-weight: 700; color: #c64600; white-space: nowrap }
 ${q}.r pre { margin: 0; font-size: 0.8em; white-space: pre-wrap }
 ${q}.r blockquote { margin: 0 0 var(--para); padding-left: 0.8em; border-left: 0.2em solid ${theme.accent}; font-style: italic }
+${q}.r.r-quote blockquote { margin: 0; padding: 0; border: 0 }
+${q}.r.r-quote blockquote > :last-child { margin-bottom: 0 }
 ${q}.r table { border-collapse: collapse; font-size: 0.85em }
 ${q}.r td, ${q}.r th { border: 1px solid ${theme.accent}55; padding: 0.15em 0.5em }
 ${q}.r a { color: ${theme.accent} }

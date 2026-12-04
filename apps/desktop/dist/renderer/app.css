@@ -6752,6 +6752,26 @@ body {
 .editor-menu-button:focus-visible {
   opacity: 1;
 }
+.source-view-button {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 5;
+  opacity: .45;
+  background: color-mix(in srgb, var(--view-bg) 80%, transparent);
+  border-radius: 8px;
+}
+.source-view-button.beside-menu {
+  left: 42px;
+}
+.source-view-button:hover,
+.source-view-button:focus-visible {
+  opacity: 1;
+}
+.source-view-button.active {
+  opacity: .9;
+  color: var(--accent-color);
+}
 .vb-file > .view-block {
   height: 100%;
   display: flex;

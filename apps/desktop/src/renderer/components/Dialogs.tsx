@@ -767,6 +767,7 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
         <section>
           <h3>Code and plain text</h3>
           <Switch label="Wrap long lines" hint="In code blocks and plain-text files. Off, long lines scroll sideways. Alt+Z switches it." checked={s.wrapCode} onChange={(v) => ctl.setPreferences({ wrapCode: v })} />
+          <Switch label="Wrap long lines of Markdown source" hint="When a page is shown as its Markdown source (the button at the top left of the page). Alt+Z switches it while the source is shown." checked={s.wrapSource} onChange={(v) => ctl.setPreferences({ wrapSource: v })} />
         </section>
         </>
       ),

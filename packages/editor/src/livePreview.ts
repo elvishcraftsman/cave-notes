@@ -5,7 +5,7 @@ import { type EditorState, type Extension, Facet, StateEffect, type Range } from
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { blockWidgets } from './blocks';
-import { divLinesOf } from './divs';
+import { type DivLine, divLinesOf } from './divs';
 import { tableCopy } from './tables';
 import { isHierarchical, listConfig, listDepth, rootListOf } from './lists';
 
@@ -175,7 +175,7 @@ export function computeDecorations(
 ): DecorationSet {
   const out: Array<Range<Decoration>> = [];
   const doc = state.doc;
-  let divSet: Set<number> | null = null; // the lines of `::: name` blocks, found when first asked for (see divLine)
+  let divSet: Map<number, DivLine> | null = null; // the lines of `::: name` blocks, found when first asked for (see divLine)
   const sel = state.selection.ranges;
   const full = state.facet(fullRender);
   if (full) reveal = false;
@@ -418,10 +418,10 @@ export function computeDecorations(
     return false;
   }
 
-  /** Whether line `n` is a line of a `::: name` block (a fence, or a line inside one). */
-  function divLine(n: number): boolean {
-    if (!divSet) divSet = new Set(divLinesOf(doc).map((d) => d.line));
-    return divSet.has(n);
+  /** Line `n` of a `::: name` block (a fence, or a line inside one), or undefined. */
+  function divLine(n: number): DivLine | undefined {
+    if (!divSet) divSet = new Map(divLinesOf(doc).map((d) => [d.line, d]));
+    return divSet.get(n);
   }
 
   function decorateListItem(node: SyntaxNode): void {
@@ -449,8 +449,10 @@ export function computeDecorations(
       const ln = doc.line(n);
       const isFirst = n === first.number;
       const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;
-      if (!isFirst && (lead >= textStart || ln.text.trim() === '') && divLine(n)) {
-        // a line of a `::: name` block in the item: its frame starts at the item's text (a transparent border, so that the
+      const dl = isFirst ? undefined : divLine(n);
+      if (dl) {
+        // a line of a `::: name` block in the item (whose fence is indented past the item's marker: one that is not breaks the
+        // list): its frame starts at the item's text, whatever the indent of its lines (a transparent border, so that the
         // frame, drawn in the line's padding box, starts after it), and the block's own padding puts the text inside the frame
         add(Decoration.line({ class: 'cm-li cm-li-div', attributes: { style: `border-left:calc(${Math.round((base + w) * 100) / 100} * var(--cm-text-em, 1em)) solid transparent` } }), ln.from);
         if (lead > 0) add(mark('cm-list-indent'), ln.from, ln.from + lead);
@@ -466,7 +468,7 @@ export function computeDecorations(
         continue;
       }
       // (in a `::: name` block, the list starts inside the block's frame)
-      const pad = divLine(n) ? `calc(var(--div-pad, 0px) + ${em(base + w)})` : em(base + w);
+      const pad = dl ? `calc(var(--div-pad, 0px) + ${em(base + w)})` : em(base + w);
       const style = `padding-left:${pad};${isFirst ? `text-indent:-${em(w)}` : ''}`;
       add(Decoration.line({ class: isFirst ? 'cm-li cm-li-first' : 'cm-li', attributes: { style } }), ln.from);
       if (lead > 0) add(mark('cm-list-indent'), ln.from, ln.from + lead);

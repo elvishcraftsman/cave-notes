@@ -1,4 +1,4 @@
-export { NoteEditor, PAGE_DRAG, FILE_DRAG, findFirstH1, plainMode, earlyMode, type EditorOptions, type WikilinkSuggestion } from './editor';
+export { NoteEditor, PAGE_DRAG, FILE_DRAG, findFirstH1, plainMode, sourceMode, earlyMode, type EditorOptions, type WikilinkSuggestion } from './editor';
 export { computeDecorations, fullRender, livePreview, refreshPreview, type LinkStatus, type LivePreviewOptions } from './livePreview';
 export { extractOutline, findHeading, slugify, type OutlineItem } from './outline';
 export { linkAt, parseWikiInner, type FollowableLink } from './links';

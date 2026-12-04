@@ -12,7 +12,7 @@ echo "Hello from $CAVE_TITLE"
 ```
 ````
 
-Typing the third backtick of the opening line adds the closing one under it, with the cursor left after the backticks for the language's name.
+Typing the third backtick of the opening line adds the closing one under it, with the cursor left after the backticks for the language's name. Each backtick more that you type on the opening line (four, to write about code that has three) is added to the closing line too.
 
 ## In a list
 
