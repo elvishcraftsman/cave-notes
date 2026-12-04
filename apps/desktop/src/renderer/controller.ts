@@ -5,7 +5,7 @@ import { cleanStem, safeStem } from '@cave-notes/core-tree/paths';
 import type { EditorState } from '@codemirror/state';
 import { CONFLICT_OPEN, mergeDocuments, pickBase, textChanges } from '@cave-notes/core-sync/pure';
 import { BackgroundIndexer } from './background';
-import { type FollowableLink, type FootnoteOrphan, NoteEditor, type OutlineItem, type SpellHost, type ThesaurusHost, findFirstH1 } from '@cave-notes/editor';
+import { type FollowableLink, type FootnoteOrphan, NoteEditor, type OutlineItem, type SpellHost, type ThesaurusHost, findFirstH1, frontmatterPairs } from '@cave-notes/editor';
 import { SearchSession, setSort, toggleToken, type SessionState } from '@cave-notes/ui-search';
 import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-notes/ui-tree';
 import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
@@ -14,7 +14,8 @@ import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, images
 import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
 import type { PermissionPrompt, PermissionStatus } from '../shared/api';
-import { shellBlocks } from './scripts';
+import { htmlBlocks, shellBlocks } from './scripts';
+import { type FrameHost, hasScripts } from './views/htmlFrame';
 import { type Deps, capabilitiesOf, explain } from './bridge';
 import { accentRoles, headerColorFor } from './color';
 import { drawerPane, narrow } from './layout';
@@ -1579,12 +1580,45 @@ export class Controller {
 
   /** Open a workspace's worker and tree, once, however many tabs use it. */
   /** The script blocks of a page the person just saved are theirs: Run will not ask about them (see permission-center.ts). */
-  private noteScripts(text: string): void {
+  private noteScripts(text: string, before: string): void {
     const root = this.active?.root;
-    if (!root || !/^\s*(?:```|~~~)\s*(?:sh|bash|zsh|shell)\b/im.test(text)) return;
-    const codes = shellBlocks(text);
-    if (codes.length > 0) void this.main.noteScripts(root, codes).catch(() => undefined);
+    if (!root || !/^\s*(?:```|~~~)\s*(?:sh|bash|zsh|shell|html)\b/im.test(text)) return;
+    // only the blocks that were not in the page as it was loaded or last saved: a block that came from elsewhere (sync, a
+    // rule, another program) stays someone else's when the person saves the page for some other change
+    const norm = (c: string): string => c.replace(/\r\n/g, '\n').trimEnd();
+    const typed = (all: string[], old: string[]): string[] => {
+      const had = new Set(old.map(norm));
+      return all.filter((c) => !had.has(norm(c)));
+    };
+    const codes = typed(shellBlocks(text), shellBlocks(before));
+    const html = typed(htmlBlocks(text), htmlBlocks(before)).filter(hasScripts);
+    if (codes.length > 0 || html.length > 0) void this.main.noteScripts(root, codes, html).catch(() => undefined);
   }
+
+  /** What the frames of ```html blocks need from the app (see views/htmlFrame.ts). */
+  readonly frameHost: FrameHost = {
+    root: () => this.active?.root ?? null,
+    frameUrl: (req) => this.main.frameUrl(req),
+    scriptsKnown: async (code) => {
+      const root = this.active?.root;
+      if (!root) return false;
+      // being written in this window now (not yet saved, not in the page as it was loaded): the person's own
+      const norm = (c: string): string => c.replace(/\r\n/g, '\n').trimEnd();
+      const editing = this.editor?.text();
+      if (editing !== undefined && htmlBlocks(editing).some((c) => norm(c) === norm(code)) && !htmlBlocks(this.baseText).some((c) => norm(c) === norm(code))) return true;
+      return this.main.htmlScriptsKnown(root, code);
+    },
+    allowScripts: async (code) => {
+      const root = this.active?.root;
+      if (root) await this.main.allowHtmlScripts(root, code);
+    },
+    assetUrl: (href) => this.assetUrl(href),
+    page: () => {
+      const text = this.editor?.text() ?? '';
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      return { title: this.editor?.firstH1()?.text ?? null, path: this.current.value?.path ?? null, properties: Object.fromEntries(fm ? frontmatterPairs(fm[1]!) : []) };
+    },
+  };
 
   private ensureSession(rootArg: string): Promise<Session> {
     const known = this.sessions.get(rootArg);
@@ -3382,7 +3416,7 @@ export class Controller {
         return;
       }
       this.mergeTries = 0;
-      this.noteScripts(text);
+      this.noteScripts(text, this.baseText);
       this.baseHash = res.hash;
       this.baseText = text;
       this.conflict.value = null;

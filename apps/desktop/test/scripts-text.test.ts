@@ -25,3 +25,10 @@ describe('the script blocks of a page, as Run sees them', () => {
     expect(shellBlocks(doc)).toEqual(editorScripts(doc));
   });
 });
+
+describe('html blocks of a page', () => {
+  it('are found like shell blocks', async () => {
+    const { htmlBlocks } = await import('../src/renderer/scripts');
+    expect(htmlBlocks('# T\n\n```html\n<p>a</p>\n```\n\n```sh\nls\n```\n\n~~~HTML\n<b>b</b>\n~~~\n')).toEqual(['<p>a</p>', '<b>b</b>']);
+  });
+});

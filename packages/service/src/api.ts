@@ -951,7 +951,13 @@ export interface MainApi {
   /** The person installed or updated a plugin, having seen what it can do: its commands are approved as it is now. */
   approvePlugin(root: string, scope: 'workspace' | 'app' | 'shared', folder: string): Promise<void>;
   /** Script blocks the person wrote (they are in a page the person just saved): running them asks nothing. */
-  noteScripts(root: string, codes: string[]): Promise<void>;
+  noteScripts(root: string, codes: string[], html?: string[]): Promise<void>;
+  /** The address of a sealed frame for an ```html block (desktop; see apps/desktop/src/main/frames.ts). */
+  frameUrl(req: { html: string; scripts: boolean; nonce: string }): Promise<string>;
+  /** Whether the scripts of this ```html block may run: the person wrote it here, or allowed it. */
+  htmlScriptsKnown(root: string, code: string): Promise<boolean>;
+  /** The person allowed the scripts of this ```html block. */
+  allowHtmlScripts(root: string, code: string): Promise<void>;
   /** Show a file or folder of an open workspace in the system file manager. Returns an error message, or '' when done. */
   revealPath(absPath: string): Promise<string>;
   /** The icon the system shows for a file inside an open workspace, as a data address (null if there is none). */
@@ -1131,7 +1137,7 @@ export interface RawBridge {
 
 export const MAIN_METHODS = [
   'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'checkForLaterUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
-  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
+  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'frameUrl', 'htmlScriptsKnown', 'allowHtmlScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
 export const WORKER_METHODS = [

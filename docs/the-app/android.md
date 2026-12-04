@@ -73,6 +73,10 @@ If the phone seems to freeze or Android offers to close the app, this is the fir
 
 The search index is also saved less often on a big workspace, and always when you leave the app. It is also saved a few seconds after the first full indexing finishes, so a phone that stops the app right afterwards does not have to do it all again.
 
+## HTML, scripts and programs
+
+HTML in a page is drawn as on the desktop. An ```` ```html ```` block is drawn with its HTML and CSS, in a sealed frame, but **its scripts never run on the phone**: the frame says so. Script blocks and rules that run programs do not run on the phone either. See [HTML in a page](../writing/html.md).
+
 ## Building the app, and signing it
 
 An APK can only be installed over (as an update of) another one if both are signed with **the same key**. The debug key Android's tools make is different on every computer, so an APK built on a second computer would not update the first one's. Use one key of your own instead, and keep it with you:

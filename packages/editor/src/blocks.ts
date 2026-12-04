@@ -7,6 +7,62 @@ import { type EditorState, type Extension, type Range, Facet, StateEffect, State
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { TableWidget, tableAttrRefresh, tableEnd } from './tables';
 import { RESERVED_VALUES, frontmatterBody, reservedFrontmatter, yamlProblem } from './yamlHints';
+import { type SafeHtmlOptions, safeHtml } from './htmlSafe';
+
+/** Pictures and links in HTML written in a page (see HtmlBlockWidget). */
+export const htmlDrawHost = Facet.define<SafeHtmlOptions, SafeHtmlOptions>({ combine: (v) => v[0] ?? {} });
+
+/**
+ * A block of HTML written in a page (`<details>…</details>`, `<div align="center">…`), drawn in the page with only what
+ * htmlSafe.ts allows, inside a box it cannot draw outside of. Its text shows again while the cursor is in it.
+ */
+class HtmlBlockWidget extends WidgetType {
+  constructor(
+    readonly html: string,
+    readonly host: SafeHtmlOptions,
+  ) {
+    super();
+  }
+  override eq(o: HtmlBlockWidget): boolean {
+    return o.html === this.html && o.host === this.host;
+  }
+  override get estimatedHeight(): number {
+    return knownHeight(`html:${this.html}`, -1);
+  }
+  override toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-raw-html';
+    rememberHeight(wrap, `html:${this.html}`);
+    const { fragment, dropped } = safeHtml(this.html, this.host);
+    const body = document.createElement('div');
+    body.className = 'cm-raw-html-body';
+    body.append(fragment);
+    wrap.append(body);
+    if (dropped.length > 0) {
+      const note = document.createElement('div');
+      note.className = 'cm-raw-html-note';
+      note.textContent = `Not shown here: ${dropped.slice(0, 4).join(', ')}${dropped.length > 4 ? '…' : ''}. HTML with its own styles or scripts goes in an \`\`\`html block.`;
+      wrap.append(note);
+    }
+    // a click on the drawing (not on a link or a summary) shows the HTML to edit
+    wrap.addEventListener('mousedown', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('a, summary')) return;
+      e.preventDefault();
+      enterBlock(view, wrap);
+    });
+    const ro = typeof ResizeObserver === 'undefined' ? null : frameObserver(() => view.requestMeasure());
+    ro?.observe(wrap);
+    (wrap as BlockEl).__cleanup = () => ro?.disconnect();
+    return wrap;
+  }
+  override destroy(dom: HTMLElement): void {
+    (dom as BlockEl).__cleanup?.();
+  }
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
 
 /**
  * Block widgets: tables render as real tables and the frontmatter collapses into a compact
@@ -335,6 +391,12 @@ function compute(state: EditorState): DecorationSet {
         const line = state.doc.lineAt(ref.from);
         const start = state.doc.sliceString(line.from, ref.from).trim() === '' ? line.from : ref.from;
         out.push(Decoration.replace({ widget: new ViewBlockWidget(source, host, lang, listTextIndent(ref.node)), block: true }).range(start, ref.to));
+        return false;
+      }
+      if (ref.name === 'HTMLBlock') {
+        if (inside(ref.from, ref.to) || !/<[a-z]/i.test(state.doc.sliceString(ref.from, ref.to))) return false;
+        const end = state.doc.sliceString(ref.to - 1, ref.to) === '\n' ? ref.to - 1 : ref.to;
+        out.push(Decoration.replace({ widget: new HtmlBlockWidget(state.doc.sliceString(ref.from, end), state.facet(htmlDrawHost)), block: true }).range(ref.from, end));
         return false;
       }
       if (ref.name !== 'Table' && ref.name !== 'Frontmatter') return;

@@ -13,6 +13,7 @@ import { isHierarchical, listConfig, listDepth, rootListOf } from './lists';
  * hashes, quote bars, list bullets) are revealed for the line being edited; inline syntax
  * (emphasis, code, links, wikilinks) is revealed while the selection touches that construct.
  */
+import { EMPTY_TAGS, INLINE_TAGS, inlineAttributes, parseTag } from './htmlSafe';
 
 export type LinkStatus = 'ok' | 'broken' | 'ambiguous' | 'unknown';
 
@@ -136,6 +137,23 @@ class ImageWidget extends WidgetType {
   }
 }
 
+/** `<br>` in a line of text: the text goes on under it. */
+class HtmlBreakWidget extends WidgetType {
+  override eq(): boolean {
+    return true;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'cm-html-br';
+    return el;
+  }
+}
+
+/** The element an inline tag's text is drawn in: the tag itself where the browser gives it a meaning, else a span. */
+const HTML_MARK_TAG: Record<string, string> = Object.fromEntries(
+  ['b', 'strong', 'i', 'em', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup', 'kbd', 'abbr', 'q', 'cite', 'code', 'var', 'samp', 'dfn', 'time', 'bdi'].map((t) => [t, t]),
+);
+
 const HIDE = Decoration.replace({});
 /** Hides the marks of emphasis and code (`*`, `**`, `~~`, backticks) as text drawn at no size, not as a replaced range: a replaced range has a
  *  zero-width image after it, and the browser may break the line there, leaving a `(` or `)` alone on the other line. */
@@ -196,6 +214,9 @@ export function computeDecorations(
       add(line(cls), doc.line(n).from);
     }
   };
+
+  // closing HTML tags already drawn as part of their pair
+  const htmlDone = new Set<number>();
 
   const tree = syntaxTree(state);
   for (const range of ranges) {
@@ -339,8 +360,10 @@ export function computeDecorations(
             if (doc.sliceString(from, from + 2) === '[^') return false; // a footnote definition: drawn by footnotes()
             add(mark('cm-link-definition'), from, to);
             return false;
-          case 'HTMLBlock':
           case 'HTMLTag':
+            decorateHtmlTag(node);
+            return false;
+          case 'HTMLBlock':
           case 'CommentBlock':
             add(mark('cm-html'), from, to);
             return false;
@@ -491,6 +514,52 @@ export function computeDecorations(
     } else {
       hide(open.from, open.to);
       hide(close.from, node.to);
+    }
+  }
+
+  /**
+   * An inline HTML tag (`<kbd>`, `<sup>`, `<span style="…">`): a pair of allowed tags around some text draws that text as the
+   * tag says, with the tags hidden until the cursor comes to them; `<br>` and `<img>` are drawn as such. Anything else stays
+   * as written (see htmlSafe.ts for what is allowed).
+   */
+  function decorateHtmlTag(node: SyntaxNode): void {
+    const { from, to } = node;
+    if (htmlDone.has(from)) return; // the closing tag of a pair drawn from its opening tag
+    const t = parseTag(doc.sliceString(from, to));
+    if (!t || t.closing) return void add(mark('cm-html'), from, to);
+    if (EMPTY_TAGS.has(t.name)) {
+      const editing = touches(from, to);
+      const src = t.name === 'img' && !editing && t.attrs.src && options.resolveAsset && !/^\s*(?:javascript|vbscript|data:text)/i.test(t.attrs.src) ? options.resolveAsset(t.attrs.src) : null;
+      if (t.name === 'br' && !editing) add(Decoration.replace({ widget: new HtmlBreakWidget() }), from, to);
+      else if (t.name === 'wbr' && !editing) hide(from, to);
+      else if (src) add(Decoration.replace({ widget: new ImageWidget(src, t.attrs.alt ?? '') }), from, to);
+      else add(mark('cm-html'), from, to);
+      return;
+    }
+    if (!INLINE_TAGS.has(t.name) || t.selfClosing) return void add(mark('cm-html'), from, to);
+    // its closing tag: the next one of the same name at the same level, in the same paragraph
+    let depth = 0;
+    let close: SyntaxNode | null = null;
+    for (let n = node.nextSibling; n; n = n.nextSibling) {
+      if (n.name !== 'HTMLTag') continue;
+      const u = parseTag(doc.sliceString(n.from, n.to));
+      if (!u || u.name !== t.name) continue;
+      if (!u.closing) depth++;
+      else if (depth-- === 0) {
+        close = n;
+        break;
+      }
+    }
+    if (!close || close.from === to) return void add(mark('cm-html'), from, to);
+    htmlDone.add(close.from);
+    const tagName = HTML_MARK_TAG[t.name] ?? 'span';
+    add(Decoration.mark({ tagName, class: `cm-html-${t.name}`, attributes: inlineAttributes(t.name, t.attrs) }), to, close.from);
+    if (touches(from, close.to)) {
+      add(mark('cm-html'), from, to);
+      add(mark('cm-html'), close.from, close.to);
+    } else {
+      hideInline(from, to);
+      hideInline(close.from, close.to);
     }
   }
 

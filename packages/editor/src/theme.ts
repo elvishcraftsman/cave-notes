@@ -179,6 +179,21 @@ export const noteTheme = EditorView.theme({
 
   '.cm-image': { maxWidth: '100%', maxHeight: '28rem', borderRadius: '8px', display: 'block', padding: '0.4em 0', boxSizing: 'content-box' },
   '.cm-image-wrap': { display: 'block' },
+  // HTML written in a page (see htmlSafe.ts): kept inside its own box, never drawn over anything else
+  '.cm-html-kbd': { fontFamily: 'var(--mono-font, monospace)', fontSize: '0.85em', padding: '0.05em 0.4em', border: '1px solid var(--border, rgba(127,127,127,.4))', borderBottomWidth: '2px', borderRadius: '4px' },
+  '.cm-html-mark': { background: 'var(--highlight-bg, rgba(255, 215, 0, 0.35))', color: 'inherit', borderRadius: '2px' },
+  '.cm-html-sup, .cm-html-sub': { fontSize: '0.75em', lineHeight: '0' },
+  '.cm-html-u': { textDecoration: 'underline' },
+  '.cm-html-ins': { textDecoration: 'underline' },
+  '.cm-html-abbr': { textDecoration: 'underline dotted' },
+  '.cm-html-br': { display: 'block', height: '0' },
+  '.cm-raw-html': { position: 'relative', overflow: 'hidden', contain: 'paint', isolation: 'isolate', padding: '0.2em 0', cursor: 'text' },
+  '.cm-raw-html-body': { overflowWrap: 'anywhere' },
+  '.cm-raw-html-body img': { maxWidth: '100%' },
+  '.cm-raw-html-body table': { borderCollapse: 'collapse' },
+  '.cm-raw-html-body th, .cm-raw-html-body td': { border: '1px solid var(--border, rgba(127,127,127,.4))', padding: '0.25em 0.5em' },
+  '.cm-raw-html-body summary': { cursor: 'pointer' },
+  '.cm-raw-html-note': { color: 'var(--dim-fg)', fontSize: '0.8em', fontStyle: 'italic', marginTop: '0.2em' },
   '.cm-image-alt, .cm-image-missing': { color: 'var(--dim-fg)', fontStyle: 'italic' },
 
   '.cm-frontmatter-more': { marginLeft: '10px', padding: '0 8px', borderRadius: '10px', border: '1px solid var(--border)', fontFamily: 'var(--ui-font, inherit)', fontSize: '11px', color: 'var(--dim-fg)', cursor: 'pointer', whiteSpace: 'nowrap' },

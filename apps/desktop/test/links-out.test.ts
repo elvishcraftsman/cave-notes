@@ -50,4 +50,14 @@ describe('pages that lead elsewhere through a link', () => {
     expect((await svc.readPage('Real.md')).text).toBe('# Real\n');
     expect((await svc.writePage('New.md', '# New\n', null)).ok).toBe(true);
   });
+
+  it('duplicating, moving or importing through a link makes nothing outside (found by the window hardening run)', async () => {
+    const before = (await fs.readdir(path.join(dir, 'outside'))).sort();
+    await expect(svc.duplicatePage('Out/secret.md')).rejects.toMatchObject({ code: 'OUTSIDE' });
+    await expect(svc.duplicatePage('Secret.md')).rejects.toMatchObject({ code: 'OUTSIDE' });
+    await fs.writeFile(path.join(root, 'pic.png'), 'x');
+    await expect(svc.moveFile('pic.png', 'Out.md')).rejects.toMatchObject({ code: 'OUTSIDE' });
+    await expect(svc.importFile('Out.md', path.join(root, 'pic.png'))).rejects.toMatchObject({ code: 'OUTSIDE' });
+    expect((await fs.readdir(path.join(dir, 'outside'))).sort()).toEqual(before);
+  });
 });

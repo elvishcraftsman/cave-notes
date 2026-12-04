@@ -15,6 +15,7 @@ What stops a rule from doing harm, and how rules with a clock keep running.
 - **Bad rules are skipped, not fatal.** A rule with a mistake is reported (with its id and what is wrong) and the others keep working.
 - **Programs and scripts are guarded.** Programs are off until you turn them on (with your password, on Linux), each new command asks you once, and commands run in a sandbox that can change the workspace's pages and nothing else of yours; full access takes your password. JavaScript runs in its own sandbox and works on one page's text and properties. A rule is known by the file it is written in: two plugins giving a rule the same id both stop, and an approval given to one plugin's rule never carries over to another's. See [Shell commands](shell.md) and [JavaScript in rules](javascript.md).
 - **Nothing pops up out of nowhere.** A rule that runs on its own and needs your OK shows a red message (kept in History) and waits; *Review* asks the question. New rules that can run programs or add automations, arriving by sync or written by another program, are pointed out the same way.
+- **The rest of the app.** What pages, HTML and links can do, which files the app will open and which folders can be a workspace: see [What protects your computer, and the limits](../the-app/security.md).
 - **Where things are.** Rules and device files: in the workspace's `.cave-notes` folder (synced). This computer's state, approvals and log: the app's data folder (not synced).
 
 ## Running in the background

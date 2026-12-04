@@ -23,8 +23,10 @@ import { clearPending, readPending, readPreviousIndex, readSkipVersion, restoreP
 import { readConfigSync } from '@cave-notes/core-index/config';
 import { Approvals, cleanEnv, confineCwd, runCommand, type ShellRequest } from './automation-shell';
 import { ScriptTrust, runScript as runScriptBlock } from './script-runner';
+import { workspaceRefusal } from './workspace-guard';
+import { FRAME_SCHEME, type FrameRequest, FrameStore, subframeNavigationAllowed } from './frames';
 import { PermissionCenter, pluginFolderOf, type Answer } from './permission-center';
-import type { Prompt } from './permissions';
+import { htmlScriptKey, type Prompt } from './permissions';
 import { currentPolicy, findPkexec, readPolicy, writePolicy } from './policy';
 import { sandboxEnv, sandboxProgram, sandboxed } from './sandbox';
 import { BUILTIN_STYLES, stringifyStyleSets, unwrapStyleYaml } from '@cave-notes/core-export';
@@ -66,7 +68,11 @@ const HEADER_HEIGHT = 47;
 const OVERLAY_HEIGHT = HEADER_HEIGHT - 1;
 
 app.setName('Cave Notes');
-protocol.registerSchemesAsPrivileged([{ scheme: 'cave-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'cave-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  // the sealed frames of ```html blocks (see frames.ts): an address of their own, never trusted with anything
+  { scheme: FRAME_SCHEME, privileges: { standard: true, secure: true } },
+]);
 
 /** One open window: its tabs, and whether it may close without asking its page to save first. */
 interface WinInfo {
@@ -561,6 +567,40 @@ function workerFor(rootArg: string): WorkerClient {
 const BACKGROUND = -2;
 
 let approvals: Approvals | null = null;
+/**
+ * What the window may ask the system to open (openPath): a file or folder in an open workspace, one of the app's own
+ * folders, or a file the person just saved through a dialog (an export). Never a program or a launcher, wherever it is: a
+ * page or a plugin could leave one in a workspace, and opening it would run it outside every rule of the app.
+ */
+const openable = new Set<string>();
+function opened(file: string): string {
+  openable.add(path.resolve(file));
+  if (openable.size > 200) openable.delete(openable.values().next().value!);
+  return file;
+}
+function openRefusal(abs: string): string | null {
+  let real = abs;
+  try {
+    real = fs.realpathSync(abs);
+  } catch {
+    /* not there (yet): judged by its name */
+  }
+  const within = (dir: string, p: string): boolean => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+  const folders = [app.getPath('userData'), appConfigDir(), LOG_DIR, docsRoot(), ...[...attached.values()].map((a) => a.scope ?? a.root)];
+  const allowed = [abs, real].every((p) => openable.has(p) || folders.some((d) => within(path.resolve(d), p) || (fs.existsSync(d) && within(fs.realpathSync(d), p))));
+  if (!allowed) return 'That is not in an open workspace.';
+  try {
+    const st = fs.statSync(real);
+    if (st.isFile() && (st.mode & 0o111) !== 0) return 'Cave Notes does not open programs. Open it from your file manager if you trust it.';
+  } catch {
+    /* not there: the system says so */
+  }
+  if (/\.(desktop|appimage|flatpakref|flatpakrepo|run|bin|sh|bash|zsh|exe|msi|bat|cmd|com|scr|jar|deb|rpm|command|app|pkg|dmg)$/i.test(real)) return 'Cave Notes does not open programs. Open it from your file manager if you trust it.';
+  return null;
+}
+
+/** The documents of the sealed frames ```html blocks are drawn in (see frames.ts). */
+const frames = new FrameStore();
 const approvalsNow = (): Approvals => (approvals ??= new Approvals(path.join(app.getPath('userData'), 'automation-approvals.json')));
 
 let scriptTrust: ScriptTrust | null = null;
@@ -1166,6 +1206,8 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       return v;
     },
     async attachWorkspace(rootArg) {
+      const refused = typeof rootArg === 'string' && path.isAbsolute(rootArg) ? workspaceRefusal(isMarkdownFile(path.resolve(rootArg)) ? path.dirname(path.resolve(rootArg)) : rootArg, { allowed: [appConfigDir(), docsRoot(), shippedDefaultsDir()] }) : 'Not a folder on this computer.';
+      if (refused) throw Object.assign(new Error(refused), { code: 'REFUSED' });
       const a = attach(rootArg, w?.id ?? -1);
       if (!a.file && !a.config && !a.docs) settings.remember(a.root);
       return { id: a.id };
@@ -1236,13 +1278,29 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       const root = path.resolve(rootArg);
       permissionsNow().approvePlugin(root, `${scope === 'app' ? 'app' : 'workspace'}:plugins/${folder}/automations/`);
     },
-    async noteScripts(rootArg: string, codes: string[]) {
+    async noteScripts(rootArg: string, codes: string[], html?: string[]) {
       if (!Array.isArray(codes)) return;
-      permissionsNow().noteScripts(path.resolve(rootArg), codes.filter((c) => typeof c === 'string').slice(0, 200));
+      const root = path.resolve(rootArg);
+      permissionsNow().noteScripts(root, codes.filter((c) => typeof c === 'string').slice(0, 200));
+      if (Array.isArray(html)) for (const c of html.filter((x) => typeof x === 'string').slice(0, 200)) approvalsNow().remember(htmlScriptKey(root, c));
     },
-    async openPath(abs) {
-      if (!path.isAbsolute(abs)) return 'Not an absolute path';
-      return shell.openPath(abs);
+    async frameUrl(req: FrameRequest) {
+      return frames.add(req);
+    },
+    async htmlScriptsKnown(rootArg: string, code: string) {
+      return typeof code === 'string' && approvalsNow().isKnown(htmlScriptKey(path.resolve(rootArg), code));
+    },
+    async allowHtmlScripts(rootArg: string, code: string) {
+      if (typeof code === 'string') approvalsNow().remember(htmlScriptKey(path.resolve(rootArg), code));
+    },
+    async openPath(absArg) {
+      if (typeof absArg !== 'string' || !path.isAbsolute(absArg)) return 'Not an absolute path';
+      const why = openRefusal(path.resolve(absArg));
+      if (why) {
+        log.warn(`refused to open ${absArg}: ${why}`);
+        return why;
+      }
+      return shell.openPath(path.resolve(absArg));
     },
     async appConfigFolder() {
       const dir = appConfigDir();
@@ -1387,7 +1445,9 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       await ignoreFilesChanged();
     },
     async addIgnoreFolder(folder) {
-      let dir = folder;
+      // a folder named by the window is taken only if it is already one of the list; any other is chosen by the person, in
+      // the dialog (the window could otherwise put a file in any folder of the computer)
+      let dir = typeof folder === 'string' && settings.get().ignoreFolders.includes(path.resolve(folder)) ? folder : null;
       if (!dir) {
         const opts: Electron.OpenDialogOptions = { title: 'Choose the folder to keep a .caveignore in', properties: ['openDirectory', 'createDirectory'] };
         const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts);
@@ -1453,7 +1513,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       if (r.canceled || !r.filePath) return null;
       const file = r.filePath.toLowerCase().endsWith('.zip') ? r.filePath : `${r.filePath}.zip`;
       await fs.promises.writeFile(file, zipFolder(docsRoot(), 'Cave Notes Documentation'));
-      return file;
+      return opened(file);
     },
     async logSources() {
       return { dir: LOG_DIR, sources: await listLogSources(logFile(), automationLogRefs()) };
@@ -1528,7 +1588,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       if (r.canceled || !r.filePath) return null;
       const bytes = typeof req.data === 'string' ? req.data : Buffer.from(req.data as Uint8Array);
       await fs.promises.writeFile(r.filePath, bytes);
-      return r.filePath;
+      return opened(r.filePath);
     },
     async exportDocument(req) {
       const style = cleanStyleSet(req.style);
@@ -1556,7 +1616,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
         const bytes = (await exportPage(req.markdown, ext, style, req.title, req.diagrams)) as Uint8Array;
         await fs.promises.writeFile(r.filePath, bytes);
       }
-      return r.filePath;
+      return opened(r.filePath);
     },
     async getDisplays() {
       const here = w ? screen.getDisplayMatching(w.getBounds()).id : -1;
@@ -1573,7 +1633,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       const html = inlineAssets(req.html);
       if (req.format === 'html') {
         await fs.promises.writeFile(r.filePath, html);
-        return r.filePath;
+        return opened(r.filePath);
       }
       // one slide to a page: the page's own size comes from its @page rule
       const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
@@ -1587,7 +1647,7 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
         win.destroy();
         await fs.promises.rm(tmp, { force: true });
       }
-      return r.filePath;
+      return opened(r.filePath);
     },
     async exportSettings() {
       const opts = { title: 'Export Settings', defaultPath: 'cave-notes-settings.json', filters: [{ name: 'Settings', extensions: ['json'] }] };
@@ -1663,6 +1723,15 @@ async function loggedMoveCall(worker: WorkerClient, method: string, args: unknow
   }
 }
 
+/**
+ * A call that comes from a window's own page: not from a frame inside it (a ```html block, a preview) and not from a page
+ * the window was made to go to. The bridge is only given to the window's own page, so this is a second lock on that door.
+ */
+function fromWindow(e: Electron.IpcMainInvokeEvent): boolean {
+  const f = e.senderFrame;
+  return !!f && f === e.sender.mainFrame && f.url.startsWith('file://');
+}
+
 function registerIpc(): void {
   const fail = (e: unknown, what = ''): Envelope<unknown> => {
     const w = wireError(e);
@@ -1674,6 +1743,7 @@ function registerIpc(): void {
 
   ipcMain.handle('cave:main', async (e, method: string, args: unknown[]): Promise<Envelope<unknown>> => {
     try {
+      if (!fromWindow(e)) throw Object.assign(new Error('Only the window itself may ask'), { code: 'BAD_SENDER' });
       if (!(MAIN_METHODS as readonly string[]).includes(method)) throw bad(method);
       const api = mainApiFor(BrowserWindow.fromWebContents(e.sender)) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
       const fn = api[method];
@@ -1691,6 +1761,7 @@ function registerIpc(): void {
   // Workspace calls go to the worker of the workspace named by the last argument of invoke.
   ipcMain.handle('cave:ws', async (e, method: string, args: unknown[], root?: string): Promise<Envelope<unknown>> => {
     try {
+      if (!fromWindow(e)) throw Object.assign(new Error('Only the window itself may ask'), { code: 'BAD_SENDER' });
       if (!(WORKER_METHODS as readonly string[]).includes(method)) throw bad(method);
       if (typeof root !== 'string') throw Object.assign(new Error('No workspace given'), { code: 'NO_WORKSPACE' });
       const a = attached.get(path.resolve(root));
@@ -1928,6 +1999,12 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
       e.preventDefault();
       void mainApiFor(w).openExternal(url);
     }
+  });
+  // a frame in the window (a ```html block) never goes anywhere but its own address: not even a link the person clicks
+  w.webContents.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame || subframeNavigationAllowed(e.url)) return;
+    e.preventDefault();
+    log.warn(`a frame in the window tried to go to ${e.url.slice(0, 200)}: refused`);
   });
 
   // Remember the size and whether the window was maximized. The size kept is the un-maximized one, so un-maximizing
@@ -2213,6 +2290,7 @@ app.whenReady().then(() => {
     const abs = assetFileOf(req.url);
     return abs ? net.fetch(pathToFileURL(abs).toString()) : new Response('Not found', { status: 404 });
   });
+  protocol.handle(FRAME_SCHEME, (req) => frames.respond(req.url));
 
   registerIpc();
   buildMenu();

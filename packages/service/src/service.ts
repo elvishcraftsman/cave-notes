@@ -1886,6 +1886,7 @@ export class WorkspaceService implements WorkerApi {
     }
     try {
       await fs.access(src.abs);
+      await this.confine(path.relative(this.open.root, src.abs).split(path.sep).join('/'));
     } catch {
       return { ok: false, error: 'That file is no longer there.' };
     }
@@ -1948,6 +1949,8 @@ export class WorkspaceService implements WorkerApi {
     while (await taken(`${base}.${n}`)) n++;
     const name = `${base}.${n}`;
     const created = rel(`${name}${ext}`);
+    // through a link the copy would be made, or read, outside the workspace
+    for (const r of [page, pageFolder(page), created, rel(name)]) await this.confine(r);
     const hasFile = await fs.stat(this.absDir(page)).then((s) => s.isFile(), () => false);
     if (hasFile) await fs.copyFile(this.absDir(page), this.absDir(created), fs.constants.COPYFILE_EXCL);
     const folder = pageFolder(page);
@@ -1998,6 +2001,7 @@ export class WorkspaceService implements WorkerApi {
     let name = src.name;
     for (let n = 1; await taken(name); n++) name = `${src.name}.${n}`;
     const created = rel(`${name}${ext}`);
+    await this.confine(dir);
     await fs.mkdir(this.absDir(dir), { recursive: true });
     const copies: string[] = [];
     if (src.file) {
@@ -2029,6 +2033,7 @@ export class WorkspaceService implements WorkerApi {
     if (parent !== null && (await o.tree.status(normalizePagePath(parent))) === null) throw Object.assign(new Error(`Destination not found: ${parent}`), { code: 'NOT_FOUND' });
     const st = await fs.stat(srcAbs);
     const dir = parent === null ? '' : pageFolder(normalizePagePath(parent));
+    await this.confine(dir);
     const destDir = this.absDir(dir);
     await fs.mkdir(destDir, { recursive: true });
     const srcDir = path.dirname(srcAbs);
@@ -2648,6 +2653,8 @@ export class WorkspaceService implements WorkerApi {
     const toDir = newParent === null ? '' : pageFolder(normalizePagePath(newParent));
     const to = toDir ? `${toDir}/${name}` : name;
     if (to === from) return { path: from, attributes: 'none' };
+    await this.confine(from);
+    await this.confine(to);
     if (await fs.stat(this.absDir(to)).then(() => true, () => false)) throw Object.assign(new Error(`There is already a file called “${name}” there.`), { code: 'EXISTS' });
     if (isNoteFile(name)) throw Object.assign(new Error('This is a note: move it as a page.'), { code: 'IS_NOTE' });
 
@@ -3021,6 +3028,7 @@ export class WorkspaceService implements WorkerApi {
     const st = await fs.stat(srcAbs).catch(() => null);
     if (!st || !st.isFile()) throw Object.assign(new Error(`${base} is not a file`), { code: 'NOT_FOUND' });
     const folder = pageFolder(p);
+    await this.confine(folder);
     const there = await this.fileInPage(p, srcAbs);
     if (there) return { path: `${folder}/${base}`, rel: there };
     await fs.mkdir(this.absDir(folder), { recursive: true });

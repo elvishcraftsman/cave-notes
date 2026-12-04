@@ -1,0 +1,261 @@
+diff --git a/apps/desktop/src/renderer/controller.ts b/apps/desktop/src/renderer/controller.ts
+index 843bc09..98cc3e4 100644
+--- a/apps/desktop/src/renderer/controller.ts
++++ b/apps/desktop/src/renderer/controller.ts
+@@ -166,11 +166,14 @@ export class Controller {
+   readonly tabs = signal<Tab[]>([]);
+   readonly activeTabId = signal<string | null>(null);
+   /**
+-   * The page that was open, shown as plain text while its workspace is still opening (a phone takes seconds for that). It is
+-   * edited as plain Markdown, with no links, embedded content or views drawn, and what is typed is saved straight to its
+-   * file. Nothing else works until the workspace is open, and the person is told so where the spinner is.
++   * The page that was open, shown while its workspace is still opening (a phone takes seconds for that). Its Markdown is drawn
++   * (a .txt page stays plain text), but not what needs the workspace: views, diagrams, embeds, images, link colours and link
++   * clicks. What is typed is saved straight to its file. Nothing else works until the workspace is open, and the person is
++   * told so where the spinner is.
+    */
+   readonly quick = signal<{ tabId: string; abs: string } | null>(null);
++  /** how the early page (see `quick`) is shown: drawn Markdown, or plain text for a .txt page */
++  private quickLook: { early: true } | { plain: true } = { early: true };
+   private quickText = '';
+   private quickTimer: ReturnType<typeof setTimeout> | null = null;
+   private quickWriting: Promise<void> = Promise.resolve();
+@@ -1760,11 +1763,12 @@ export class Controller {
+     const text = await this.main.quickReadFile(abs).catch(() => null);
+     if (text === null) return false;
+     this.quickText = text;
++    this.quickLook = /\.txt$/i.test(tab.path) ? { plain: true } : { early: true };
+     // at the start nothing is shown yet, so this tab is the active one; when another tab is shown, activateTab does the switch
+     if (!this.workspace.value) this.activeTabId.value = tab.id;
+     this.quickDirty = false;
+     this.quick.value = { tabId: tab.id, abs };
+-    this.editor?.load(text, { plain: true }); // when the editor is not made yet, attachEditor does it
++    this.editor?.load(text, this.quickLook); // when the editor is not made yet, attachEditor does it
+     return true;
+   }
+ 
+@@ -1772,7 +1776,7 @@ export class Controller {
+   private async endQuick(): Promise<void> {
+     const q = this.quick.value;
+     if (!q) return;
+-    this.editor?.load(this.editor.view.state.doc.toString(), { plain: true, readOnly: true }); // nothing more is typed from here
++    this.editor?.load(this.editor.view.state.doc.toString(), { ...this.quickLook, readOnly: true }); // nothing more is typed from here
+     await this.quickSave();
+     this.quick.value = null;
+   }
+@@ -2086,7 +2090,7 @@ export class Controller {
+     await this.flush();
+     // another tab was clicked while a page was shown early: that page is saved and let go (its workspace goes on opening)
+     if (this.quick.value && this.quick.value.tabId !== id) {
+-      this.editor?.load(this.editor.view.state.doc.toString(), { plain: true, readOnly: true });
++      this.editor?.load(this.editor.view.state.doc.toString(), { ...this.quickLook, readOnly: true });
+       await this.quickSave();
+       this.quick.value = null;
+     }
+@@ -2766,7 +2770,7 @@ export class Controller {
+     // The editor is created once a workspace is on screen, which can be after the first page was already read
+     // (opening a workspace, or restoring tabs at start): without this the page is "open" but the editor stays blank.
+     if (this.quick.value) {
+-      editor.load(this.quickText, { plain: true });
++      editor.load(this.quickText, this.quickLook);
+       return;
+     }
+     const cur = this.current.value;
+@@ -4462,7 +4466,8 @@ export class Controller {
+   private async checkTitleRename(blur: boolean): Promise<void> {
+     const ed = this.editor;
+     const cur = this.current.value;
+-    if (!ed || !cur?.exists || this.activeSingle.value || this.asking.rename || this.dialog.value) return;
++    // a page shown before its workspace is open (see `quick`) is not `current`: its title is not checked
++    if (!ed || this.quick.value || !cur?.exists || this.activeSingle.value || this.asking.rename || this.dialog.value) return;
+     const h = ed.firstH1();
+     if (!h) return;
+     if (!blur && ed.hasFocus() && ed.cursorLine() === h.line) return; // still typing in it
+diff --git a/packages/editor/src/editor.ts b/packages/editor/src/editor.ts
+index e4db66e..4ec8006 100644
+--- a/packages/editor/src/editor.ts
++++ b/packages/editor/src/editor.ts
+@@ -162,6 +162,24 @@ export interface EditorOptions {
+ /** True in the state of a document shown as plain text (a YAML settings file): no Markdown preview, outline or title. */
+ export const plainMode = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
+ 
++/**
++ * True in the state of a page shown before its workspace is open (see `load`'s `early`): the Markdown is drawn, but nothing
++ * the workspace draws or answers (```view and diagram blocks, embeds, images, link colours, `[[` suggestions, drops).
++ */
++export const earlyMode = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
++
++/** The options with every part that needs the workspace taken away (see `earlyMode`). */
++function withoutWorkspace(o: EditorOptions): EditorOptions {
++  const {
++    viewBlock: _viewBlock, embed: _embed, codeRun: _codeRun, onExportTable: _onExportTable, linkStatus: _linkStatus, resolveAsset: _resolveAsset,
++    wikilinkCompletions: _wikilinkCompletions, createLinkedPage: _createLinkedPage, schemaAttributes: _schemaAttributes, savedQueryNames: _savedQueryNames,
++    viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onDropPage: _onDropPage, onDropFile: _onDropFile,
++    onRunAutomation: _onRunAutomation, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
++    ...rest
++  } = o;
++  return rest;
++}
++
+ const plainTheme = EditorView.theme({
+   '.cm-content': { fontFamily: 'var(--mono-font, monospace)', fontSize: 'var(--mono-font-size, 0.9em)' },
+ });
+@@ -238,6 +256,8 @@ export class NoteEditor {
+   /** the last report to `onSelection` was for a non-empty selection */
+   private hadSelection = false;
+   private readonly plainExtensions: Extension;
++  /** made the first time a page is shown before its workspace is open */
++  private earlyExtensions: Extension | null = null;
+   private outlineLists = false;
+   private readonly listCompartment = new Compartment();
+   /** `cm-wrapcode` on the editor's element. Set through CodeMirror (not with classList): it rewrites that element's class on every focus change, which used to switch wrapping off again. */
+@@ -262,7 +282,7 @@ export class NoteEditor {
+     this.tuneAndroidInput(this.view);
+     // a drag over the empty part of the pane (below a short page, beside the text) is a drop target too: the handlers on the
+     // text itself only see what is over the text
+-    const outside = (e: Event): boolean => !this.view.contentDOM.contains(e.target as Node | null);
++    const outside = (e: Event): boolean => !this.view.contentDOM.contains(e.target as Node | null) && !this.view.state.facet(earlyMode);
+     this.hostDrag = (e: DragEvent): void => {
+       if (outside(e)) this.dragOver(e, this.view);
+     };
+@@ -337,12 +357,13 @@ export class NoteEditor {
+     return true;
+   }
+ 
+-  private buildExtensions(): Extension {
+-    const o = this.opts;
++  private buildExtensions(early = false): Extension {
++    const o = early ? withoutWorkspace(this.opts) : this.opts;
+     const ctrlClass = (on: boolean, view: EditorView): void => {
+       view.dom.classList.toggle('cm-ctrl-held', on);
+     };
+     return [
++      early ? earlyMode.of(true) : [],
+       history(),
+       drawSelection(),
+       replaceWrappingMark(o.smartQuotes !== false), // a lone quote or bracket that is selected is replaced, not wrapped
+@@ -369,8 +390,8 @@ export class NoteEditor {
+             e.preventDefault();
+             return true;
+           },
+-          dragover: (e, view) => this.dragOver(e, view),
+-          drop: (e, view) => this.dropped(e, view),
++          dragover: (e, view) => !early && this.dragOver(e, view),
++          drop: (e, view) => !early && this.dropped(e, view),
+         }),
+       ),
+       o.formatMenu === false ? [] : formatMenu({ onSelection: o.selectionMenu !== false, ...(o.spell ? { spell: o.spell } : {}), ...(o.thesaurus ? { thesaurus: o.thesaurus } : {}), ...(o.savedViews ? { savedViews: o.savedViews } : {}) }),
+@@ -610,8 +631,17 @@ export class NoteEditor {
+     ];
+   }
+ 
+-  /** A fresh editor state (own undo history) for a document. Keep it to restore the page later. `plain`: show it as plain text. */
+-  createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false): EditorState {
++  /**
++   * A fresh editor state (own undo history) for a document. Keep it to restore the page later. `plain`: show it as plain text.
++   * `early`: a Markdown page shown before its workspace is open (see `earlyMode`).
++   */
++  createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false, early = false): EditorState {
++    if (early && !plain && !canvas && !viewFile) {
++      this.earlyExtensions ??= this.buildExtensions(true);
++      // read-only here is only the moment the workspace takes over: no typing, but it looks the same (no full render, no link clicks)
++      const ext = readOnly ? [this.earlyExtensions, EditorState.readOnly.of(true), EditorView.editable.of(false)] : this.earlyExtensions;
++      return EditorState.create({ doc, extensions: ext });
++    }
+     // a file that is not a canvas (not JSON, say) stays text: drawing on it would overwrite what someone wrote
+     const asCanvas = canvas && !!this.opts.canvas && parseCanvas(doc).ok;
+     const asViewFile = viewFile && !!this.opts.viewFile;
+@@ -694,11 +724,14 @@ export class NoteEditor {
+     });
+   }
+ 
+-  /** Show a document in a fresh state; `plain` shows it as plain text, as a settings file is shown. */
+-  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean } = {}): void {
+-    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true));
+-    // footnotes that are out of order are put in order when a page is opened
+-    const fixes = opts.plain || opts.readOnly || opts.viewFile ? [] : openingFixes(text);
++  /**
++   * Show a document in a fresh state; `plain` shows it as plain text, as a settings file is shown. `early`: a Markdown page
++   * whose workspace is not open yet, drawn without the parts the workspace draws (see `earlyMode`).
++   */
++  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean; early?: boolean } = {}): void {
++    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true));
++    // footnotes that are out of order are put in order when a page is opened (not before the workspace is open: that would be a change to save)
++    const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early ? [] : openingFixes(text);
+     if (fixes.length > 0) this.applyChanges(fixes);
+     this.titleTouched = false;
+   }
+diff --git a/packages/editor/src/index.ts b/packages/editor/src/index.ts
+index d1a2e56..9d85eca 100644
+--- a/packages/editor/src/index.ts
++++ b/packages/editor/src/index.ts
+@@ -1,4 +1,4 @@
+-export { NoteEditor, PAGE_DRAG, FILE_DRAG, findFirstH1, plainMode, type EditorOptions, type WikilinkSuggestion } from './editor';
++export { NoteEditor, PAGE_DRAG, FILE_DRAG, findFirstH1, plainMode, earlyMode, type EditorOptions, type WikilinkSuggestion } from './editor';
+ export { computeDecorations, fullRender, livePreview, refreshPreview, type LinkStatus, type LivePreviewOptions } from './livePreview';
+ export { extractOutline, findHeading, slugify, type OutlineItem } from './outline';
+ export { linkAt, parseWikiInner, type FollowableLink } from './links';
+diff --git a/packages/editor/test/early.test.ts b/packages/editor/test/early.test.ts
+new file mode 100644
+index 0000000..c3fc66c
+--- /dev/null
++++ b/packages/editor/test/early.test.ts
+@@ -0,0 +1,58 @@
++import { describe, expect, it } from 'vitest';
++import { NoteEditor, earlyMode, plainMode } from '../src/index';
++
++const DOC = '# Title\n\nSome **bold** text and a [[Link]].\n\n```view\nquery: x\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n![[Other page]]\n\nend';
++
++function make(onMount: (lang: string) => void, opts: { onChange?: () => void } = {}): NoteEditor {
++  const parent = document.createElement('div');
++  document.body.append(parent);
++  return new NoteEditor({
++    parent,
++    ...(opts.onChange ? { onChange: opts.onChange } : {}),
++    viewBlock: { languages: ['view', 'mermaid'], mount: (_el, _s, api) => (onMount(api.lang ?? 'view'), { destroy: () => {} }) as never },
++    embed: { mount: () => (onMount('embed'), { destroy: () => {} }) } as never,
++    linkStatus: () => (onMount('linkStatus'), 'missing') as never,
++  });
++}
++
++describe('a page shown before its workspace is open (early)', () => {
++  it('draws the Markdown, not plain text', () => {
++    const ed = make(() => {});
++    ed.load(DOC, { early: true });
++    expect(ed.state.facet(plainMode)).toBe(false);
++    expect(ed.state.facet(earlyMode)).toBe(true);
++    expect(ed.view.dom.querySelector('.cm-plain')).toBeNull();
++    expect(ed.outline().map((o) => o.text)).toContain('Title');
++  });
++
++  it('draws no view, diagram or embed, and asks nothing of the workspace', () => {
++    const asked: string[] = [];
++    const ed = make((what) => asked.push(what));
++    ed.load(DOC, { early: true });
++    expect(asked).toEqual([]);
++    expect(ed.view.dom.querySelector('.view-block')).toBeNull();
++  });
++
++  it('draws them once the page is loaded normally', () => {
++    const asked: string[] = [];
++    const ed = make((what) => asked.push(what));
++    ed.load(DOC, { early: true });
++    ed.load(DOC);
++    expect(ed.state.facet(earlyMode)).toBe(false);
++    expect(asked.length).toBeGreaterThan(0);
++  });
++
++  it('makes no change of its own on opening (footnotes are not reordered)', () => {
++    let changes = 0;
++    const ed = make(() => {}, { onChange: () => void changes++ });
++    ed.load('Text[^2] and[^1].\n\n[^1]: one\n[^2]: two\n', { early: true });
++    expect(changes).toBe(0);
++  });
++
++  it('read-only early is still drawn the same, and refuses typing', () => {
++    const ed = make(() => {});
++    ed.load(DOC, { early: true, readOnly: true });
++    expect(ed.state.facet(earlyMode)).toBe(true);
++    expect(ed.state.readOnly).toBe(true);
++  });
++});

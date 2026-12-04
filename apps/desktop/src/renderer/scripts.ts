@@ -6,6 +6,16 @@
 const SHELL = new Set(['sh', 'bash', 'zsh', 'shell']);
 
 export function shellBlocks(text: string): string[] {
+  return fencedBlocks(text, SHELL);
+}
+
+/** The ```html blocks of a page's text, as the editor hands them to the frame that draws them. */
+export function htmlBlocks(text: string): string[] {
+  return fencedBlocks(text, HTML);
+}
+const HTML = new Set(['html']);
+
+function fencedBlocks(text: string, langs: ReadonlySet<string>): string[] {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -16,7 +26,7 @@ export function shellBlocks(text: string): string[] {
     let j = i + 1;
     while (j < lines.length && !new RegExp(`^\\s*${fence[0] === '`' ? '`' : '~'}{${fence.length},}\\s*$`).test(lines[j]!)) j++;
     if (j >= lines.length) break; // not closed: the rest is the block, and it is not finished being written
-    if (SHELL.has(lang)) out.push(lines.slice(i + 1, j).join('\n'));
+    if (langs.has(lang)) out.push(lines.slice(i + 1, j).join('\n'));
     i = j;
   }
   return out;

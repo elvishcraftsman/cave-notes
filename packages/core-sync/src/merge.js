@@ -26,17 +26,24 @@ function mergeText(base, a, b, onConflict) {
   const chunks = merge3(splitLines(base), splitLines(a), splitLines(b));
   let out = '';
   let conflicts = 0;
+  // A line without its newline is the last line of the side it came from; when the merge puts something after it, it
+  // gets one, or two lines would run together into one (both sides adding a line at the end of such a page).
+  const add = (piece) => {
+    if (piece === '') return;
+    if (out !== '' && !out.endsWith('\n')) out += '\n';
+    out += piece;
+  };
   for (const c of chunks) {
     if (c.ok) {
-      out += c.ok.join('');
+      for (const l of c.ok) add(l);
       continue;
     }
     const [cb, ca, cn] = [c.conflict.base.join(''), c.conflict.a.join(''), c.conflict.b.join('')];
     const fine = merge3(tokenize(cb), tokenize(ca), tokenize(cn));
-    if (fine.every((x) => x.ok)) out += fine.map((x) => x.ok.join('')).join('');
+    if (fine.every((x) => x.ok)) add(fine.map((x) => x.ok.join('')).join(''));
     else {
       conflicts++;
-      out += onConflict(cb, ca, cn);
+      add(onConflict(cb, ca, cn));
     }
   }
   return { text: out, conflicts };

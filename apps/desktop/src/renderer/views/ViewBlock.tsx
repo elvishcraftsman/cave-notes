@@ -12,6 +12,7 @@ import { MermaidBlock } from '../diagrams/MermaidBlock';
 import { ViewError } from './ViewError';
 import { FilterBuilder } from './FilterBuilder';
 import { ColorRules, NewRow, Pager, PropsPanel, SelectionBar, SortEditor } from './ViewExtras';
+import { mountHtmlFrame } from './htmlFrame';
 
 /** How long after a page is made with New a view drawn anew gives its New button the focus (see `ctl.newFocus`). */
 const NEW_FOCUS_MS = 5000;
@@ -555,8 +556,9 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
 /** Lets the editor draw ```view blocks (and ```mermaid diagrams) with Preact. */
 export function createViewHost(ctl: Controller): ViewBlockHost {
   return {
-    languages: ['view', 'mermaid'],
+    languages: ['view', 'mermaid', 'html'],
     mount(el, source, api) {
+      if (api.lang === 'html') return mountHtmlFrame(el, source, api, ctl.frameHost);
       const draw = (src: string) => (api.lang === 'mermaid' ? <MermaidBlock ctl={ctl} source={src} api={api} /> : <ViewBlock ctl={ctl} source={src} api={api} />);
       render(draw(source), el);
       return {

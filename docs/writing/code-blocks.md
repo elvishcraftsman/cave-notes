@@ -50,7 +50,7 @@ Every code block has a **Copy** button at its top right corner. It copies the co
 
 ## Run
 
-A block whose first word after the backticks is `bash`, `sh`, `zsh` or `shell` also has a **Run** button. Other languages (`python`, `yaml`, ...) only have Copy: to run one of those, write a shell block that calls it, for example `python3 script.py`.
+A block whose first word after the backticks is `bash`, `sh`, `zsh` or `shell` also has a **Run** button. A block marked `html` is drawn instead of shown as code: see [HTML in a page](html.md). Other languages (`python`, `yaml`, ...) only have Copy: to run one of those, write a shell block that calls it, for example `python3 script.py`.
 
 | Marked as | Run with |
 |---|---|
@@ -58,7 +58,7 @@ A block whose first word after the backticks is `bash`, `sh`, `zsh` or `shell` a
 | `zsh` | `zsh` |
 | `sh`, `shell` | `sh` |
 
-**The first time you press Run in a workspace**, Cave Notes asks "Run scripts from this workspace?". The answer is kept in the app's data folder, never in the workspace, so a workspace cannot answer for itself. After that, Run asks nothing for scripts you wrote or ran yourself. It asks again only about a block that **changed since you last ran it, by something other than you** (sync, another program, an automation): "This script changed since you last ran it." **Preferences → Sync and automation → Forget all approvals and refusals** makes it ask again from the start.
+**The first time you press Run in a workspace**, Cave Notes asks "Run scripts from this workspace?". The answer is kept in the app's data folder, never in the workspace, so a workspace cannot answer for itself. After that, Run asks nothing for scripts you wrote or ran yourself. A script counts as **written by you** when you typed or pasted it in the editor and the page was saved; a block that came from elsewhere does not become yours because you saved the page for some other change (editing the block itself does make it yours, so read it first). Run asks again only about a block that **changed since you last ran it, by something other than you** (sync, another program, an automation): "This script changed since you last ran it." **Preferences → Sync and automation → Forget all approvals and refusals** makes it ask again from the start, also about the scripts you wrote.
 
 **Scripts run in a sandbox.** A script can change the pages of its workspace, and nothing else of yours: the rest of the computer is read-only to it, the workspace's `.cave-notes` folder is read-only, and the app's settings, your keyrings, SSH and GPG keys and browser profiles are hidden. It has the network. A script that uses `sudo` (or `su`, `pkexec`, `doas`) runs with **full access** instead, since `sudo` cannot work in a sandbox: it is shown in red the first time, and asks for your password itself. Without `bwrap` (bubblewrap) on the computer there is no sandbox, and Run asks before giving a new script full access.
 

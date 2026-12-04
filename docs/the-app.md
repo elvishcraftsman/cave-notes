@@ -10,4 +10,5 @@ Updating, building and fixing the app itself.
 - [Packaging as an AppImage](the-app/packaging.md) — building the AppImage
 - [Troubleshooting and logs](the-app/troubleshooting.md) — when something goes wrong
 - [Developer mode and themes](the-app/developer-mode.md) — inspecting the app's HTML and CSS, and changing how it looks with your own CSS
+- [What protects your computer, and the limits](the-app/security.md) — what a page, a plugin or a script can and cannot do, and what is not covered
 - [The Android app](the-app/android.md) — what is different on a phone: the progress dialog, the page list, the toolbar, and big folders

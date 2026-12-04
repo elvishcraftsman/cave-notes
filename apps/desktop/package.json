@@ -10,7 +10,7 @@
     "rebuild": "electron-rebuild -f -w better-sqlite3",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "harden": "vitest run --config vitest.harden.config.ts",
+    "harden": "vitest run --config vitest.harden.config.ts && node build.mjs && node harden/window/run.mjs",
     "e2e": "node e2e/run.mjs",
     "package:dir": "node build.mjs --minify && electron-builder --linux dir --x64 -c.electronVersion=$(node -p \"require('electron/package.json').version\")",
     "package:appimage": "sh packaging/build-appimage.sh both",

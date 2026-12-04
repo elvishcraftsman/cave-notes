@@ -130,3 +130,9 @@ test('textChanges turn one text into the other with small edits', async () => {
   for (const [x, y] of cases) assert.equal(apply(x, textChanges(x, y)), y);
   assert.deepEqual(textChanges('hello world\n', 'hello brave world\n'), [{ from: 6, to: 6, insert: 'brave ' }]);
 });
+
+test('both sides adding a line to a page with no newline at its end: two lines, not one', () => {
+  const r = m('', 'mine', 'theirs');
+  assert.deepEqual(r.text.split('\n').sort(), ['mine', 'theirs']);
+  assert.equal(m('x', 'x\nmine', 'x\ntheirs').text.split('\n').length, 3);
+});

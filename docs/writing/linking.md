@@ -132,9 +132,11 @@ Following one (**Ctrl+Click**, or a click on a button-style link) opens that wor
 
 | Write | You get |
 |---|---|
-| `[the PDF](../files/paper.pdf)` | A link to a file; it opens in its own program. |
+| `[the PDF](../files/paper.pdf)` | A link to a file; it opens in its own program (not a program itself: see below). |
 | `[the site](https://example.com)` | A web link. |
 | `![a picture](images/cave.png)` | An image, drawn in the page. |
+
+A file opens in its own program only when it is in an open workspace. Cave Notes never opens a program or a launcher (a file that can be run, or a `.desktop`, `.AppImage`, `.sh`, `.exe` and the like): it says "Cave Notes does not open programs. Open it from your file manager if you trust it." A link that leads outside the workspace through a symbolic link is not followed. See [What protects your computer](../the-app/security.md).
 
 Files that are not notes are listed in the bottom bar of the page and can have attributes through a `files:` block (see [Attributes and inheritance](../organizing/attributes.md)).
 

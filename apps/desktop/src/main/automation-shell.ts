@@ -241,6 +241,8 @@ export class Approvals {
     this.denied.clear();
     this.grants.clear();
     this.onceUntil.clear();
+    // scripts and ```html blocks you wrote or allowed: asked about again too ("from the start")
+    this.known.clear();
     for (const k of fullKeys) this.revoked.add(k);
     this.save();
   }

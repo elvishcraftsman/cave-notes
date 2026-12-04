@@ -9,7 +9,7 @@ import { yamlCompletionSource } from './yamlComplete';
 import { slashCompletionSource, slashExtras } from './slashMenu';
 import type { FootnoteOrphan } from './footnotes';
 import { addFrontmatter, attributeBar, hasFrontmatter } from './attributes';
-import { viewBlockHost, type ViewBlockHost } from './blocks';
+import { htmlDrawHost, viewBlockHost, type ViewBlockHost } from './blocks';
 import { tableExportHost, type TableExportHandler } from './tables';
 import { parseCanvas } from '@cave-notes/ui-canvas';
 import { canvasFlag, canvasMode, canvasTheme, canvasViewOf, type CanvasEditorHost } from './canvas';
@@ -434,6 +434,10 @@ export class NoteEditor {
       o.slashMenu && o.slashItems?.length ? slashExtras.of(o.slashItems) : [],
       o.codeRun ? codeRunHost.of(o.codeRun) : [],
       o.viewBlock ? viewBlockHost.of(o.viewBlock) : [],
+      htmlDrawHost.of({
+        ...(o.resolveAsset ? { resolveAsset: o.resolveAsset } : {}),
+        ...(o.onOpenLink ? { openLink: (href: string) => o.onOpenLink?.({ syntax: 'md', target: href, fragment: null, text: null, from: 0, to: 0 }, new MouseEvent('click', { ctrlKey: true })) } : {}),
+      }),
       o.onExportTable ? tableExportHost.of(o.onExportTable) : [],
       o.embed ? [embedHost.of(o.embed), embeds(), queryLinks(), expressions()] : [],
       o.wikilinkCompletions || o.schemaAttributes || o.slashMenu

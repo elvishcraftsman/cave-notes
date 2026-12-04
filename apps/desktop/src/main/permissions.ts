@@ -45,6 +45,11 @@ export function scriptKey(root: string, code: string): string {
   return sha256(['script', path.resolve(root), code.replace(/\r\n/g, '\n').trimEnd()]);
 }
 
+/** The key of the scripts of an ```html block: once known, the block's scripts run in its frame without asking. */
+export function htmlScriptKey(root: string, code: string): string {
+  return sha256(['html', path.resolve(root), code.replace(/\r\n/g, '\n').trimEnd()]);
+}
+
 /**
  * A value from a page must not change what a command does beyond filling in its place: it cannot choose the program, and
  * it cannot become an option (a page called `--upload-pack=…` would otherwise be handed to git as one).
