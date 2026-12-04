@@ -105,8 +105,25 @@ async function existingFor(appDir: string): Promise<ExistingNames> {
   return { styles: new Set(), templates: new Set(), queries: new Set(), folders, pageTaken: () => true };
 }
 
-/** Install the built-ins that are not installed (and were not removed) and update the ones that have a newer version. */
-export async function syncBuiltins(shipped: string, appDir: string): Promise<{ installed: string[]; updated: string[] }> {
+/** The sync running for each app config folder, so that two at once (opening a workspace, the Plugins menu) take turns. */
+const syncing = new Map<string, Promise<unknown>>();
+
+/**
+ * Install the built-ins that are not installed (and were not removed) and update the ones that have a newer version.
+ * One at a time per folder: two at once would both find a plugin missing and install it twice (the second as "… 2").
+ */
+export function syncBuiltins(shipped: string, appDir: string): Promise<{ installed: string[]; updated: string[] }> {
+  const before = syncing.get(appDir) ?? Promise.resolve();
+  const run = before.catch(() => undefined).then(() => syncBuiltinsNow(shipped, appDir));
+  const last = run.catch(() => undefined);
+  syncing.set(appDir, last);
+  void last.then(() => {
+    if (syncing.get(appDir) === last) syncing.delete(appDir);
+  });
+  return run;
+}
+
+async function syncBuiltinsNow(shipped: string, appDir: string): Promise<{ installed: string[]; updated: string[] }> {
   const out = { installed: [] as string[], updated: [] as string[] };
   const pkgs = await shippedPackages(shipped);
   if (pkgs.length === 0) return out;

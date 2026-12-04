@@ -153,6 +153,11 @@ if [ -z "$PREV" ]; then
   exit "$STATUS"
 fi
 
+# a dialog tool is only a way to ask if there is a screen to show it on: without one, zenity and kdialog fail with the
+# same status as pressing Close, which would read as "quit"
+HAS_SCREEN=
+{ [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; } && HAS_SCREEN=1
+
 ANSWER="${CAVE_FAILSAFE_ANSWER:-}"
 if [ -z "$ANSWER" ]; then
   if [ -t 0 ] && [ -t 2 ]; then
@@ -160,13 +165,13 @@ if [ -z "$ANSWER" ]; then
     printf '  [1] Go back to version %s (makes it your main AppImage again)\n  [2] Run version %s this once\n  [3] Quit\nChoose 1, 2 or 3: ' "$PREV_VER" "$PREV_VER" >&2
     read -r choice || choice=3
     case "$choice" in 1) ANSWER=restore ;; 2) ANSWER=once ;; *) ANSWER=quit ;; esac
-  elif command -v zenity >/dev/null 2>&1; then
+  elif [ -n "$HAS_SCREEN" ] && command -v zenity >/dev/null 2>&1; then
     OUT="$(zenity --question --title="Cave Notes" --text="Cave Notes did not start (exit status $STATUS).\n\nVersion $PREV_VER, from before the last update, is still here. Your notes have not been touched." --ok-label="Go back to version $PREV_VER" --cancel-label="Close" --extra-button="Run $PREV_VER once" 2>/dev/null)"
     ZS=$?
     if [ "$ZS" -eq 0 ]; then ANSWER=restore
     elif [ "$OUT" = "Run $PREV_VER once" ]; then ANSWER=once
     else ANSWER=quit; fi
-  elif command -v kdialog >/dev/null 2>&1; then
+  elif [ -n "$HAS_SCREEN" ] && command -v kdialog >/dev/null 2>&1; then
     if kdialog --yesno "Cave Notes did not start (exit status $STATUS).\n\nGo back to version $PREV_VER, from before the last update? Your notes have not been touched." --yes-label "Go back" --no-label "Close" >/dev/null 2>&1; then ANSWER=restore; else ANSWER=quit; fi
   elif [ -n "$PENDING_TO" ]; then
     # nothing to ask with, and the app has never worked since it was updated: go back by itself

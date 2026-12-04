@@ -165,7 +165,7 @@ describe('the plugins that come with the app', () => {
     const labels = (await svc.automationPlugins()).map((p) => p.label).sort();
     expect(labels).toEqual(['Estimate page count', 'Join wrapped lines', 'Number headings at this level', 'Numbered list to headings', 'Remove trailing spaces']);
     expect((await fs.readdir(path.join(appCfg, 'plugins'))).sort()).toContain('Join wrapped lines');
-    expect((await svc.pluginsInstalled()).filter((i) => i.where === 'app')).toHaveLength(5);
+    expect((await svc.pluginsInstalled()).filter((i) => i.where === 'app').map((i) => i.name)).toEqual(['Estimate page count', 'Join wrapped lines', 'Number headings at this level', 'Numbered list to headings', 'Presentation themes', 'Remove trailing spaces']); // each once
     const gone = await svc.uninstallPlugin('remove-trailing-spaces');
     expect(gone.ok).toBe(true);
     expect((await svc.automationPlugins()).map((p) => p.label)).not.toContain('Remove trailing spaces');

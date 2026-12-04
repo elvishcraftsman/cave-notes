@@ -362,6 +362,18 @@ export async function createAndroidDeps(): Promise<{ deps: Deps; settings: Andro
       return [];
     },
     async forgetScriptApprovals() {},
+    // the window asks these at start (and custom CSS every few seconds): the plain answers for a phone, where there is no
+    // safe mode, no trash the app can put back from, no custom CSS files and no background automations to report on
+    async bootInfo() {
+      return { safeMode: false, canRestoreTrash: false };
+    },
+    async rendererReady() {},
+    async customCss() {
+      return { app: '', workspace: '' };
+    },
+    async permissionsPending() {
+      return [];
+    },
   };
 
   const deps: Deps = {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScriptTrust, findTerminal, needsTerminal, runScript } from '../src/main/script-runner';
 import { findBwrap, sandboxed } from '../src/main/sandbox';
 
@@ -103,6 +103,8 @@ describe('the Run button of a code block', () => {
 });
 
 describe('scripts that need a terminal (sudo)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('recognises scripts that ask for a password', () => {
     expect(needsTerminal('sudo dnf update')).toBe(true);
     expect(needsTerminal('echo hi\n  sudo -k')).toBe(true);
@@ -126,6 +128,8 @@ describe('scripts that need a terminal (sudo)', () => {
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
     const log = path.join(dir, 'args.txt');
+    // the pretend xterm must win over a real terminal that ranks higher (ptyxis, konsole…) in /usr/bin
+    vi.stubEnv('CAVE_TERMINAL', 'xterm');
     fs.writeFileSync(path.join(bin, 'xterm'), `#!/bin/sh\necho "$@" > ${log}\n`, { mode: 0o755 });
     const res = await runScript({ root, page: 'Notes/A.md', code: 'sudo true', lang: 'bash', decide: decider(root, trust, async () => true), baseEnv: { PATH: `${bin}:/usr/bin:/bin` } });
     expect(res.ran).toBe(true);
@@ -145,6 +149,8 @@ describe('scripts that need a terminal (sudo)', () => {
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
     const done = path.join(dir, 'done');
+    // the pretend xterm must win over a real terminal that ranks higher (ptyxis, konsole…) in /usr/bin
+    vi.stubEnv('CAVE_TERMINAL', 'xterm');
     // a pretend terminal that runs the wrapper at once and presses Enter for it
     fs.writeFileSync(path.join(bin, 'xterm'), `#!/bin/sh\necho | "$2" "$3"\ntouch ${done}\n`, { mode: 0o755 });
     const bwrap = findBwrap()!;
