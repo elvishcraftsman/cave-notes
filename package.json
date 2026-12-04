@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
+    "harden": "npm run harden --workspaces --if-present",
     "version:sync": "node scripts/sync-version.mjs",
     "version": "node scripts/sync-version.mjs && git add apps/desktop/package.json"
   }

@@ -13,6 +13,8 @@ import YAML from 'yaml';
 import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withImageAttrs, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
 import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
+import type { PermissionPrompt, PermissionStatus } from '../shared/api';
+import { shellBlocks } from './scripts';
 import { type Deps, capabilitiesOf, explain } from './bridge';
 import { accentRoles, headerColorFor } from './color';
 import { drawerPane, narrow } from './layout';
@@ -31,6 +33,8 @@ export interface Toast {
   menuOpen?: boolean;
   /** how many more things happened while this message was up (they are all in the history window) */
   more?: number;
+  /** red: something about permissions the person should know (an automation waits for their OK, rules that run programs arrived) */
+  alert?: boolean;
 }
 
 /** One line of the history window: everything that came through a message, so one that was missed can be found there. */
@@ -46,6 +50,8 @@ export interface ActivityEntry {
   action?: { label: string; run: () => void };
   /** the message itself was hidden (the person turned this kind off), so it is only listed here */
   hidden?: boolean;
+  /** a red message (see Toast.alert) */
+  alert?: boolean;
 }
 
 export type DialogSpec =
@@ -160,17 +166,20 @@ export class Controller {
   readonly settings = signal<Settings>({
     theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], disabledAutomations: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
     lastWorkspace: null, showLeft: true, showRight: true, leftWidth: 280, rightWidth: 300, rightTab: 'outline', childrenDocked: false, bounds: null, maximized: false,
-    autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: true, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
+    autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: false, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
   });
   // ---- tabs and workspaces
   readonly tabs = signal<Tab[]>([]);
   readonly activeTabId = signal<string | null>(null);
   /**
-   * The page that was open, shown as plain text while its workspace is still opening (a phone takes seconds for that). It is
-   * edited as plain Markdown, with no links, embedded content or views drawn, and what is typed is saved straight to its
-   * file. Nothing else works until the workspace is open, and the person is told so where the spinner is.
+   * The page that was open, shown while its workspace is still opening (a phone takes seconds for that). Its Markdown is drawn
+   * (a .txt page stays plain text), but not what needs the workspace: views, diagrams, embeds, images, link colours and link
+   * clicks. What is typed is saved straight to its file. Nothing else works until the workspace is open, and the person is
+   * told so where the spinner is.
    */
   readonly quick = signal<{ tabId: string; abs: string } | null>(null);
+  /** how the early page (see `quick`) is shown: drawn Markdown, or plain text for a .txt page */
+  private quickLook: { early: true } | { plain: true } = { early: true };
   private quickText = '';
   private quickTimer: ReturnType<typeof setTimeout> | null = null;
   private quickWriting: Promise<void> = Promise.resolve();
@@ -232,6 +241,8 @@ export class Controller {
   /** bumped whenever any workspace's index progress (or the set of open workspaces) changes: the bars under the tree redraw */
   readonly indexTick = signal(0);
   readonly toasts = signal<Toast[]>([]);
+  /** A question about a permission that the main process asks here (one at a time; it lies above every other dialog). */
+  readonly permissionQuestion = signal<{ id: string; prompt: PermissionPrompt } | null>(null);
   /** Everything that came through a message, newest last (the history window). */
   readonly activity = signal<ActivityEntry[]>([]);
   private activityId = 1;
@@ -789,6 +800,10 @@ export class Controller {
       on('sync:conflicts', (e, root) => void this.onConflictCopies(e.pages, root)),
       on('sync:merged', (e, root) => this.onCopyMerged(e.path, e.conflicts, root)),
       on('automation:ran', (e, root) => this.onAutomationRan(e, root)),
+      on('permission:ask', (q) => {
+        this.permissionQuestion.value = q;
+      }),
+      on('permission:notice', (n) => this.alert(n.text, n.review)),
       on('window:open-file', (e) => void this.openFile(e.path)),
       on('index:updated', ({ path }, root) => this.onIndexUpdated(path, root)),
       on('index:status', (st, root) => this.onIndexStatus(st, root)),
@@ -1563,6 +1578,14 @@ export class Controller {
   // ---------------------------------------------------------------- workspaces (sessions)
 
   /** Open a workspace's worker and tree, once, however many tabs use it. */
+  /** The script blocks of a page the person just saved are theirs: Run will not ask about them (see permission-center.ts). */
+  private noteScripts(text: string): void {
+    const root = this.active?.root;
+    if (!root || !/^\s*(?:```|~~~)\s*(?:sh|bash|zsh|shell)\b/im.test(text)) return;
+    const codes = shellBlocks(text);
+    if (codes.length > 0) void this.main.noteScripts(root, codes).catch(() => undefined);
+  }
+
   private ensureSession(rootArg: string): Promise<Session> {
     const known = this.sessions.get(rootArg);
     if (known) return Promise.resolve(known);
@@ -1577,6 +1600,10 @@ export class Controller {
 
   private async startSession(rootArg: string, progress: (fraction: number | null, label?: string) => void = () => {}): Promise<Session> {
     const { id } = await this.main.attachWorkspace(rootArg);
+    // red messages that came while no window showed this workspace (automations running in the background)
+    void this.main.permissionsPending(rootArg).then((list) => {
+      for (const n of list) this.alert(n.text, n.review);
+    }).catch(() => undefined);
     progress(0.1, 'Reading the folder');
     const ws = this.deps.wsFor(rootArg);
     let info: WorkspaceInfo;
@@ -1760,11 +1787,12 @@ export class Controller {
     const text = await this.main.quickReadFile(abs).catch(() => null);
     if (text === null) return false;
     this.quickText = text;
+    this.quickLook = /\.txt$/i.test(tab.path) ? { plain: true } : { early: true };
     // at the start nothing is shown yet, so this tab is the active one; when another tab is shown, activateTab does the switch
     if (!this.workspace.value) this.activeTabId.value = tab.id;
     this.quickDirty = false;
     this.quick.value = { tabId: tab.id, abs };
-    this.editor?.load(text, { plain: true }); // when the editor is not made yet, attachEditor does it
+    this.editor?.load(text, this.quickLook); // when the editor is not made yet, attachEditor does it
     return true;
   }
 
@@ -1772,7 +1800,7 @@ export class Controller {
   private async endQuick(): Promise<void> {
     const q = this.quick.value;
     if (!q) return;
-    this.editor?.load(this.editor.view.state.doc.toString(), { plain: true, readOnly: true }); // nothing more is typed from here
+    this.editor?.load(this.editor.view.state.doc.toString(), { ...this.quickLook, readOnly: true }); // nothing more is typed from here
     await this.quickSave();
     this.quick.value = null;
   }
@@ -2086,7 +2114,7 @@ export class Controller {
     await this.flush();
     // another tab was clicked while a page was shown early: that page is saved and let go (its workspace goes on opening)
     if (this.quick.value && this.quick.value.tabId !== id) {
-      this.editor?.load(this.editor.view.state.doc.toString(), { plain: true, readOnly: true });
+      this.editor?.load(this.editor.view.state.doc.toString(), { ...this.quickLook, readOnly: true });
       await this.quickSave();
       this.quick.value = null;
     }
@@ -2766,7 +2794,7 @@ export class Controller {
     // The editor is created once a workspace is on screen, which can be after the first page was already read
     // (opening a workspace, or restoring tabs at start): without this the page is "open" but the editor stays blank.
     if (this.quick.value) {
-      editor.load(this.quickText, { plain: true });
+      editor.load(this.quickText, this.quickLook);
       return;
     }
     const cur = this.current.value;
@@ -3354,6 +3382,7 @@ export class Controller {
         return;
       }
       this.mergeTries = 0;
+      this.noteScripts(text);
       this.baseHash = res.hash;
       this.baseText = text;
       this.conflict.value = null;
@@ -3477,6 +3506,8 @@ export class Controller {
   async installPlugin(req: PluginRequest): Promise<PluginInstallResult> {
     const r = await this.ws.pluginInstall(req).catch((e) => ({ ok: false, message: explain(e), open: null, folder: null }) as PluginInstallResult);
     if (r.ok) {
+      // the person saw what it can do and installed it: its programs are approved as it is now (a later change asks again)
+      if (r.folder && this.active) await this.main.approvePlugin(this.active.root, req.scope, r.folder).catch(() => undefined);
       this.toast(r.message);
       await Promise.all([this.refreshPlugins(), this.loadExportStyles(), this.refreshInstalledPlugins()]);
       if (r.open && this.active) await this.showAutomationPage(r.open, this.active.root).catch(() => undefined);
@@ -4462,7 +4493,8 @@ export class Controller {
   private async checkTitleRename(blur: boolean): Promise<void> {
     const ed = this.editor;
     const cur = this.current.value;
-    if (!ed || !cur?.exists || this.activeSingle.value || this.asking.rename || this.dialog.value) return;
+    // a page shown before its workspace is open (see `quick`) is not `current`: its title is not checked
+    if (!ed || this.quick.value || !cur?.exists || this.activeSingle.value || this.asking.rename || this.dialog.value) return;
     const h = ed.firstH1();
     if (!h) return;
     if (!blur && ed.hasFocus() && ed.cursorLine() === h.line) return; // still typing in it
@@ -6168,25 +6200,46 @@ export class Controller {
    * Say something. Only one message is up at a time: while one is showing, the next only adds to its “+N more” (the
    * history window has every one of them). Everything is also written to the history.
    */
-  toast(text: string, action?: Toast['action'], mute?: Toast['mute'], automation?: ActivityEntry['automation']): void {
-    this.logActivity({ text, action, automation });
+  toast(text: string, action?: Toast['action'], mute?: Toast['mute'], automation?: ActivityEntry['automation'], alert = false): void {
+    this.logActivity({ text, action, automation, alert });
     const cur = this.toasts.value[0];
-    if (cur) {
+    // a red message is never folded into an ordinary one's “+N more”: it takes its place (that one is in the history)
+    if (cur && (cur.alert || !alert)) {
       this.toasts.value = [{ ...cur, more: (cur.more ?? 0) + 1 }];
       this.armToast(cur.id, 6000);
       return;
     }
     const id = this.toastId++;
-    this.toasts.value = [{ id, text, ...(action ? { action } : {}), ...(mute ? { mute } : {}) }];
-    this.armToast(id, action ? 9000 : 5000);
+    this.toasts.value = [{ id, text, ...(action ? { action } : {}), ...(mute ? { mute } : {}), ...(alert ? { alert: true } : {}) }];
+    this.armToast(id, alert ? 15000 : action ? 9000 : 5000);
+  }
+
+  /**
+   * A red message about permissions (level 2 of permissions.ts): it stays a while, and is kept in the history with its
+   * Review button. Review asks the question of the automation that waits; an OK lets it run.
+   */
+  alert(text: string, review?: string): void {
+    this.toast(text, review ? { label: 'Review', run: () => void this.main.permissionReview(review) } : undefined, undefined, undefined, true);
+  }
+
+  /** How running programs is guarded on this computer (Preferences). */
+  permissionStatus(): Promise<PermissionStatus> {
+    return this.main.permissionStatus();
+  }
+
+  /** The answer to the permission question shown here. */
+  answerPermission(id: string, answer: 'safe' | 'risky'): void {
+    if (this.permissionQuestion.value?.id === id) this.permissionQuestion.value = null;
+    void this.main.permissionAnswer(id, answer);
   }
 
   /** Write a line of the history. An action labelled Undo becomes the entry's way back; any other button is kept as it is. */
-  private logActivity(o: { text: string; action?: Toast['action']; automation?: ActivityEntry['automation']; hidden?: boolean }): void {
+  private logActivity(o: { text: string; action?: Toast['action']; automation?: ActivityEntry['automation']; hidden?: boolean; alert?: boolean }): void {
     const entry: ActivityEntry = {
       id: this.activityId++,
       at: Date.now(),
       text: o.text,
+      ...(o.alert ? { alert: true } : {}),
       ...(o.automation ? { automation: o.automation } : {}),
       ...(o.hidden ? { hidden: true } : {}),
       ...(o.action ? (o.action.label === 'Undo' ? { undo: { run: o.action.run, done: false } } : { action: o.action }) : {}),

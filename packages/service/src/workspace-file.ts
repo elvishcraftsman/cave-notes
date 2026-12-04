@@ -1,5 +1,6 @@
 import { fs, path } from '@cave-notes/platform';
 import YAML from 'yaml';
+import { canonicalRule } from '@cave-notes/core-automation';
 import { effectiveSections, homeFor, mergeSection, readConfig, type WorkspaceConfig } from '@cave-notes/core-index/config';
 
 /** The folder that marks a workspace, and the files the app keeps in it. */
@@ -44,9 +45,40 @@ export async function rulesText(dir: string, inherited?: unknown[], baseDir?: st
   const appRules = (cfg.base?.sections.rules as unknown[] | undefined) ?? [];
   const merged = mergeSection(own, cfg.present.has('rules'), shared, 'seq') ?? [];
   const have = new Set((merged as Array<{ id?: unknown }>).map((r) => r?.id));
-  const rules = [...appRules.filter((r) => !have.has((r as { id?: unknown })?.id)), ...(merged as unknown[])];
+  const fromApp = appRules.filter((r) => !have.has((r as { id?: unknown })?.id));
+  // Each rule is stamped with where it is written (see ruleSource); whatever a rule says about that itself is overwritten.
+  const sourceOf = (r: unknown, app: boolean): string => {
+    if (!r || typeof r !== 'object') return 'unknown';
+    const file = (app ? cfg.base?.itemSource : cfg.itemSource)?.get(r as object);
+    return file ? `${app ? 'app' : 'workspace'}:${file}` : 'shared';
+  };
+  const rules = [...fromApp.map((r) => stamp(r, sourceOf(r, true))), ...(merged as unknown[]).map((r) => stamp(r, sourceOf(r, false)))];
+  // Two different files giving a rule the same id: neither runs (whichever came first would take the other's place, and its
+  // permissions with it). The main folder overriding a plugin was settled before this, and is allowed. Exact copies of one
+  // rule in the app's own folder (a built-in plugin installed twice) are the one exception: the first is kept, as before. In a
+  // workspace an exact copy still stops both, since otherwise a plugin named to sort first could take another's place.
+  const byId = new Map<string, Array<Record<string, unknown>>>();
+  for (const r of rules) if (isRule(r) && typeof r.id === 'string') (byId.get(r.id) ?? byId.set(r.id, []).get(r.id)!).push(r);
+  const drop = new Set<unknown>();
+  for (const same of byId.values()) {
+    if (same.length < 2) continue;
+    const text = (r: Record<string, unknown>): string => canonicalRule(r);
+    if (same.every((r) => String(r.__source).startsWith('app:') && text(r) === text(same[0]!))) {
+      for (const r of same.slice(1)) drop.add(r);
+      continue;
+    }
+    for (const r of same) r.__conflict = [...new Set(same.map((x) => String(x.__source)))].filter((x) => x !== r.__source).join(', ');
+  }
   const settings = eff.sections.settings;
-  return YAML.stringify({ ...(settings ? { settings } : {}), rules });
+  return YAML.stringify({ ...(settings ? { settings } : {}), rules: rules.filter((r) => !drop.has(r)) });
+}
+
+const isRule = (r: unknown): r is Record<string, unknown> => r !== null && typeof r === 'object' && !Array.isArray(r);
+/** A copy of a rule with `__source` set (and any `__source` or `__conflict` its author wrote taken away). */
+function stamp(r: unknown, source: string): unknown {
+  if (!isRule(r)) return r;
+  const { __source: _s, __conflict: _c, ...rest } = r;
+  return { ...rest, __source: source };
 }
 
 /** Read a YAML file as a plain object ({} when it is missing or not a mapping). */

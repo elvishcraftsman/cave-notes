@@ -250,3 +250,22 @@ test('findOpenTasks: unfinished tasks with their indented lines', () => {
   assert.deepEqual(tasks[0].lines, ['- [ ] one', '  - note', '  - [ ] sub']);
   assert.deepEqual(tasks[1].lines, ['- [ ] two']);
 });
+
+test('tasks and headings inside code blocks are code, not tasks or sections (found by the hardening run)', () => {
+  const text = '# Notes\n\n```md\n- [ ] an example task\n## Done\n```\n\n- [ ] a real task\n';
+  assert.deepEqual(findOpenTasks(text).map((t) => t.lines[0]), ['- [ ] a real task']);
+  // "## Done" in the code block is not a section: a new one is made at the end
+  assert.equal(insertText(text, 'x', 'Done'), `${text.trimEnd()}\n\n## Done\n\nx\n`);
+  // and a real section does not end at a heading-looking line inside code
+  const t2 = '## Log\n\n```\n# comment\n```\n\nentry\n\n## Other\n';
+  assert.equal(insertText(t2, 'new entry', 'Log'), '## Log\n\n```\n# comment\n```\n\nentry\n\nnew entry\n\n## Other\n');
+});
+
+test('run_shell: the program is written in the rule, never taken from a page', () => {
+  const r = parseAutomations('rules:\n  - id: r\n    on: button\n    device: here\n    do: [ { run_shell: { argv: ["${this.tool}", "x"] } } ]\n');
+  assert.equal(r.rules.length, 0);
+  assert.match(r.warnings.join('\n'), /program \(the first item\) must be written out/);
+  const ok = parseAutomations('rules:\n  - id: r\n    on: button\n    device: here\n    do: [ { run_shell: { argv: ["pandoc", "${this.path}"], access: full } } ]\n');
+  assert.equal(ok.rules.length, 1);
+  assert.equal(parseAutomations('rules:\n  - id: r\n    on: button\n    device: here\n    do: [ { run_shell: { command: "x", access: root } } ]\n').rules.length, 0);
+});

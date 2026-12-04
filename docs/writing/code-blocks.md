@@ -58,7 +58,9 @@ A block whose first word after the backticks is `bash`, `sh`, `zsh` or `shell` a
 | `zsh` | `zsh` |
 | `sh`, `shell` | `sh` |
 
-**The first time you press Run in a workspace**, Cave Notes asks "Are you sure you want to run scripts from this workspace?". A script can do anything you can do on this computer, and a workspace can change under you when other people or computers share it, so the answer is yours alone: it is kept in the app's data folder, never in the workspace, and a workspace cannot answer for itself. Say yes and Run works for every script in that workspace from then on; say Cancel and nothing runs and nothing is remembered. **Preferences → Sync and automation → Forget all approvals and refusals** makes it ask again (it also makes automations ask again before running a shell command).
+**The first time you press Run in a workspace**, Cave Notes asks "Run scripts from this workspace?". The answer is kept in the app's data folder, never in the workspace, so a workspace cannot answer for itself. After that, Run asks nothing for scripts you wrote or ran yourself. It asks again only about a block that **changed since you last ran it, by something other than you** (sync, another program, an automation): "This script changed since you last ran it." **Preferences → Sync and automation → Forget all approvals and refusals** makes it ask again from the start.
+
+**Scripts run in a sandbox.** A script can change the pages of its workspace, and nothing else of yours: the rest of the computer is read-only to it, the workspace's `.cave-notes` folder is read-only, and the app's settings, your keyrings, SSH and GPG keys and browser profiles are hidden. It has the network. A script that uses `sudo` (or `su`, `pkexec`, `doas`) runs with **full access** instead, since `sudo` cannot work in a sandbox: it is shown in red the first time, and asks for your password itself. Without `bwrap` (bubblewrap) on the computer there is no sandbox, and Run asks before giving a new script full access.
 
 While a script runs, the button says **Stop**. When it ends, a small panel under the buttons shows what it printed and how it ended: *Finished*, *Finished with exit code 3*, *Stopped*, or *It ran too long and was stopped* (the limit is 10 minutes). Close the panel with ×. Only the first 16 KB of output is kept.
 
@@ -74,7 +76,7 @@ df -h /
 
 A script that uses `sudo`, `su`, `pkexec` or `doas` still opens a terminal even then, because it would have nowhere to ask for the password. (`terminal` after the language is still accepted, and means the same as writing nothing.)
 
-Cave Notes tries `ptyxis`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal` and a few others, in that order; set the environment variable `CAVE_TERMINAL` (for example `CAVE_TERMINAL=foot`) to prefer another. The window waits for Enter when the script ends so you can read the output, and it removes its temporary files. The same workspace approval as for Run applies. Output of a script that opened in a terminal is not captured: the panel only says it was opened in a terminal. Automations never open terminals and have no way to type a password, so a `sudo` command in a `shell:` action will not work unattended.
+Cave Notes tries `ptyxis`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal` and a few others, in that order; set the environment variable `CAVE_TERMINAL` (for example `CAVE_TERMINAL=foot`) to prefer another. The window waits for Enter when the script ends so you can read the output, and it removes its temporary files. The same approvals as for Run apply, and the script runs in the same sandbox (the terminal itself is outside it). Output of a script that opened in a terminal is not captured: the panel only says it was opened in a terminal. Automations never open terminals and have no way to type a password, so a `sudo` command in a `shell:` action will not work unattended.
 
 ### Where the script runs
 

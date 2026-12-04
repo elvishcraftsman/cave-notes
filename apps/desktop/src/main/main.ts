@@ -21,9 +21,12 @@ import { canRestoreTrash, restoreFromTrash } from './trash';
 import { listPrevious, variantOf } from './updater';
 import { clearPending, readPending, readPreviousIndex, readSkipVersion, restorePrevious, runSelfTest, SELF_TEST_OK, stateDirOf, writePending, writePreviousIndex, writeSkipVersion } from './failsafe';
 import { readConfigSync } from '@cave-notes/core-index/config';
-import { handleJs } from './automation-js';
-import { Approvals, handleShell, type ShellRequest } from './automation-shell';
+import { Approvals, cleanEnv, confineCwd, runCommand, type ShellRequest } from './automation-shell';
 import { ScriptTrust, runScript as runScriptBlock } from './script-runner';
+import { PermissionCenter, pluginFolderOf, type Answer } from './permission-center';
+import type { Prompt } from './permissions';
+import { currentPolicy, findPkexec, readPolicy, writePolicy } from './policy';
+import { sandboxEnv, sandboxProgram, sandboxed } from './sandbox';
 import { BUILTIN_STYLES, stringifyStyleSets, unwrapStyleYaml } from '@cave-notes/core-export';
 import { readPluginSources } from './pluginSource';
 import { zipFolder } from './zip';
@@ -541,6 +544,7 @@ function workerFor(rootArg: string): WorkerClient {
       if (event === 'automation:shell') return void answerAutomationShell(root, w!, payload as WorkerEvents['automation:shell']);
       if (event === 'automation:js') return void answerAutomationJs(w!, payload as WorkerEvents['automation:js']);
       if (event === 'automation:rules') return void answerAutomationRules(w!, payload as WorkerEvents['automation:rules']);
+      if (event === 'automation:powerful') return permissionsNow().powerful(root, (payload as WorkerEvents['automation:powerful']).rules);
       if (event === 'automation:active') return onAutomationActive(a, payload as WorkerEvents['automation:active']);
       if (!(EVENT_NAMES as readonly string[]).includes(event)) return;
       if (event === 'index:status') a.lastStatus = payload as Attached['lastStatus'];
@@ -563,22 +567,6 @@ let scriptTrust: ScriptTrust | null = null;
 const scriptTrustNow = (): ScriptTrust => (scriptTrust ??= new ScriptTrust(path.join(app.getPath('userData'), 'script-trust.json')));
 /** The script a window is running right now (the Run button of a code block), so its Stop button can end it. */
 const runningScripts = new Map<number, AbortController>();
-
-/** "Run scripts from this workspace?", asked the first time the Run button is used in a workspace. */
-async function askScriptTrust(root: string, parent: BrowserWindow | null): Promise<boolean> {
-  const opts = {
-    type: 'warning' as const,
-    title: 'Run scripts from this workspace?',
-    message: `Are you sure you want to run scripts from “${path.basename(root)}”?`,
-    detail: `A script in a note can do anything you can do on this computer: change or delete files, use your accounts, go online. Notes can be changed by other people and other computers that share this workspace, so only say yes if you trust everything in it.\n\nIf you say yes, the Run button works for every script in this workspace from now on. Preferences can forget your answer.`,
-    buttons: ['Cancel', 'Yes, run scripts from this workspace'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  };
-  const r = parent && !parent.isDestroyed() ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
-  return r.response === 1;
-}
 
 function showAutomationNotification(n: WorkerEvents['automation:notify']): void {
   try {
@@ -638,75 +626,125 @@ async function askWithText(o: { title: string; message: string; before?: string;
   }
 }
 
-/** The person's answer to "may this rule run this command?". The command is shown exactly as the rules file says it. */
-async function askShell(what: { root: string; ruleId: string; command: string; cwd: string }): Promise<'always' | 'once' | 'deny'> {
-  const r = await askWithText({
-    title: 'Allow an automation to run a command?',
-    message: `The rule "${what.ruleId}" in ${path.basename(what.root)} wants to run a command on this computer.`,
-    text: what.command,
-    after: `Working folder: ${what.cwd}\n\nOnly allow commands you recognize. The command can do anything you can do. Rules come from the settings files in .cave-notes, which other people or computers may have changed.`,
-    buttons: ['Deny', 'Allow once', 'Always allow this command'],
-    ext: 'sh',
-    name: `command-${what.ruleId}`,
-  });
-  return r === 2 ? 'always' : r === 1 ? 'once' : 'deny';
+// ---------------------------------------------------------------- permissions (see permissions.ts and permission-center.ts)
+
+/** The app's data and config folders: hidden from sandboxed programs (approvals, settings, plugins of the app). */
+const privateFolders = (): string[] => [app.getPath('userData'), appConfigDir(), STATE_DIR];
+
+/** What a plugin's automations are now: a hash of the files in its `automations` folder (null if it is not an installed plugin). */
+function pluginState(root: string, source: string): { plugin: string; hash: string } | null {
+  const f = pluginFolderOf(source, { root, appConfigDir: appConfigDir() });
+  if (!f) return null;
+  if (!fs.existsSync(path.join(path.dirname(f.dir), '.installed.json'))) return null;
+  const h = crypto.createHash('sha256');
+  let names: string[];
+  try {
+    names = fs.readdirSync(f.dir).filter((n) => !n.startsWith('.')).sort();
+  } catch {
+    return null;
+  }
+  for (const n of names) {
+    try {
+      h.update(`${n}\0`).update(fs.readFileSync(path.join(f.dir, n))).update('\0');
+    } catch {
+      /* unreadable: counts as changed */
+      h.update(`${n}\0?\0`);
+    }
+  }
+  return { plugin: f.plugin, hash: h.digest('hex') };
 }
 
-/** The person's answer to "may this rule run this script?". The script is shown exactly as the rules file says it. */
-async function askJs(what: { root: string; ruleId: string; code: string }): Promise<'always' | 'once' | 'deny'> {
-  const r = await askWithText({
-    title: 'Allow an automation to run a script?',
-    message: `The rule "${what.ruleId}" in ${path.basename(what.root)} wants to run a JavaScript script.`,
-    text: what.code,
-    after: 'The script can read and change the page it works on, and nothing else: it cannot open files, use the network or start programs. Rules come from the settings files in .cave-notes, which other people and computers that share this workspace can change, so only allow scripts you recognize.',
-    buttons: ['Deny', 'Allow once', 'Always allow this script'],
-    ext: 'js',
-    name: `script-${what.ruleId}`,
+/** Questions waiting for a window's answer (see permissionAnswer). */
+const promptWaits = new Map<string, (a: Answer) => void>();
+let promptSeq = 1;
+
+/** Ask in a window of the workspace (the focused one if it shows the workspace); 'nowindow' when none shows it. */
+function askInWindow(root: string | null, prompt: Prompt): Promise<Answer> {
+  const focused = focusedInfo();
+  const showing = (i: WinInfo | null | undefined): boolean => !!i && !i.win.isDestroyed() && (root === null || (attached.get(root)?.windows.has(i.win.id) ?? false));
+  let target = showing(focused) ? focused : null;
+  if (!target && root) for (const id of attached.get(root)?.windows ?? []) if (showing(wins.get(id))) target = wins.get(id)!;
+  if (!target) return Promise.resolve('nowindow');
+  const id = `q${promptSeq++}`;
+  return new Promise<Answer>((resolve) => {
+    const timer = setTimeout(() => {
+      promptWaits.delete(id);
+      resolve('safe');
+    }, 10 * 60_000);
+    timer.unref();
+    promptWaits.set(id, (a) => {
+      clearTimeout(timer);
+      promptWaits.delete(id);
+      resolve(a);
+    });
+    if (target!.win.isMinimized()) target!.win.restore();
+    target!.win.focus();
+    sendTo(target!.win, 'permission:ask', { id, prompt });
   });
-  return r === 2 ? 'always' : r === 1 ? 'once' : 'deny';
 }
 
-/**
- * A rule wants to put a file of automations into the workspace, or take one away. This is asked every time it would change
- * anything, with no "always": what a workspace does from then on is decided here, by the person. The file is shown as it will be written.
- */
+/** Red messages for a workspace that no window shows yet: shown when one does (permissionsPending). */
+const unseenNotices = new Map<string, Array<{ text: string; review?: string }>>();
+
+let permissions: PermissionCenter | null = null;
+const permissionsNow = (): PermissionCenter =>
+  (permissions ??= new PermissionCenter({
+    approvals: approvalsNow(),
+    policy: () => currentPolicy(),
+    passwordGate: () => !!findPkexec(),
+    writePolicy: async (p) => {
+      const pk = findPkexec();
+      if (!pk) return { ok: false, reason: 'there is no password gate on this computer' };
+      const r = await writePolicy(p, { pkexec: pk });
+      log.info(`permissions file: ${r.ok ? 'written' : `not written (${r.reason})`}`);
+      return r;
+    },
+    settings: () => settings.get(),
+    setSettings: (patch) => {
+      settings.set(patch);
+      sendToOthers(null, 'settings:changed', patch);
+    },
+    sandbox: () => !!sandboxProgram(),
+    pluginState,
+    ask: askInWindow,
+    notice: (root, text, review) => {
+      const shown = (attached.get(root)?.windows.size ?? 0) - (attached.get(root)?.windows.has(BACKGROUND) ? 1 : 0) > 0;
+      if (shown) sendToRoot(root, 'permission:notice', { text, ...(review ? { review } : {}) });
+      else (unseenNotices.get(root) ?? unseenNotices.set(root, []).get(root)!).push({ text, ...(review ? { review } : {}) });
+      log.info(`permission: ${text}`);
+    },
+    retry: async (root, ruleId, page) => {
+      await workerFor(root).call('automationRetry', [ruleId, page || null]);
+    },
+    run: async (root, req, mode) => {
+      const cwd = confineCwd(root, req.cwd);
+      if (cwd === null) return { code: -1, denied: true, reason: `the working folder "${req.cwd ?? ''}" is not inside the workspace` };
+      let env = cleanEnv(process.env, req.env);
+      const bwrap = mode === 'contained' ? sandboxProgram() : null;
+      if (mode === 'contained' && !bwrap) return { code: -1, denied: true, reason: 'the sandbox is not available' };
+      if (bwrap) env = sandboxEnv(env);
+      const res = await runCommand(req, cwd, env, undefined, bwrap ? (p) => sandboxed(p, { bwrap, root, cwd, hide: privateFolders() }) : undefined);
+      log.info(`automation program (rule ${req.ruleId}) finished: code ${res.code}${res.timedOut ? ' (timed out)' : ''}`);
+      return res;
+    },
+    log: (m) => log.info(m),
+  }));
+
 async function answerAutomationRules(worker: WorkerClient, ev: WorkerEvents['automation:rules']): Promise<void> {
-  const names = ev.summary.rules.map((r) => r.name || r.id);
-  const can = [ev.summary.js ? 'run JavaScript' : null, ev.summary.shell ? 'run programs' : null, ev.summary.installs ? 'change automations itself' : null].filter(Boolean);
-  const what = ev.remove ? `take away the automations in .cave-notes/${ev.file}` : ev.created ? `add the automations in .cave-notes/${ev.file}` : `replace the automations in .cave-notes/${ev.file}`;
   let answer: { allowed: boolean; reason?: string };
   try {
-    const r = await askWithText({
-      title: 'Allow an automation to change automations?',
-      message: `The rule "${ev.ruleId}" in ${path.basename(ev.root)} wants to ${what}.`,
-      before: `${ev.remove ? 'Rules that go away' : 'Rules'}: ${names.join(', ') || 'none'}.\n${can.length > 0 ? `They can ${can.join(' and ')} (each of those also has its own permission in Preferences).` : 'They only change pages and settings of the workspace.'}`,
-      text: ev.content,
-      after: `Automations decide what this workspace does by itself from now on, and other people and computers that share it receive them. Only allow this if you know what it is for. To undo it, delete .cave-notes/${ev.file}.`,
-      buttons: ['Deny', ev.remove ? 'Remove them' : 'Allow'],
-      ext: 'yaml',
-      name: ev.file.replace(/\.ya?ml$/, ''),
-    });
-    answer = r === 1 ? { allowed: true } : { allowed: false, reason: 'you did not allow it' };
+    answer = await permissionsNow().rules(ev.root, { ruleId: ev.ruleId, source: ev.source, file: ev.file, remove: ev.remove, content: ev.content, interactive: ev.interactive, page: '', summary: ev.summary });
   } catch (e) {
     answer = { allowed: false, reason: (e as Error).message };
   }
-  log.info(`automation rules change (rule ${ev.ruleId}, ${ev.file}): ${answer.allowed ? 'allowed' : 'denied'}`);
+  log.info(`automation rules change (rule ${ev.ruleId}, ${ev.file}): ${answer.allowed ? 'allowed' : `not now (${answer.reason})`}`);
   await worker.call('automationRulesResult', [ev.id, answer]).catch(() => undefined);
 }
 
 async function answerAutomationJs(worker: WorkerClient, ev: WorkerEvents['automation:js']): Promise<void> {
   let answer: { allowed: boolean; reason?: string };
   try {
-    answer = await handleJs({
-      root: ev.root,
-      ruleId: ev.ruleId,
-      code: ev.code,
-      jsOn: settings.get().automationJs,
-      askOn: settings.get().automationJsAsk,
-      approvals: approvalsNow(),
-      ask: askJs,
-      log: (m) => log.info(m),
-    });
+    answer = await permissionsNow().js(ev.root, ev);
   } catch (e) {
     answer = { allowed: false, reason: (e as Error).message };
   }
@@ -716,14 +754,9 @@ async function answerAutomationJs(worker: WorkerClient, ev: WorkerEvents['automa
 async function answerAutomationShell(root: string, worker: WorkerClient, ev: WorkerEvents['automation:shell']): Promise<void> {
   let result;
   try {
-    result = await handleShell({
-      root,
-      req: ev.spec as ShellRequest,
-      shellOn: settings.get().automationShell,
-      approvals: approvalsNow(),
-      ask: askShell,
-      log: (m) => log.info(m),
-    });
+    const req = ev.spec as ShellRequest;
+    if (!req.argv && !(typeof req.command === 'string' && req.command.trim() !== '')) result = { code: -1, denied: true, reason: 'there is no command' };
+    else result = await permissionsNow().command(root, req, req.template.cwd ?? '(the workspace folder)');
   } catch (e) {
     result = { code: -1, denied: true, reason: (e as Error).message };
   }
@@ -1086,40 +1119,29 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     async setSettings(patch: Partial<Settings>) {
       // tabs belong to a window (setWindowTabs); everything else is shared by all windows
       const { tabs: _t, activeTab: _a, windows: _w, ...shared } = patch;
-      // Shell commands are switched on only by a person, in a question the main process asks: a page cannot do it for them.
-      if (shared.automationShell === true && !settings.get().automationShell) {
-        const parent = w ?? BrowserWindow.getFocusedWindow();
-        const question = {
-          type: 'warning' as const, title: 'Allow shell commands in automations?',
-          message: 'Let automations run shell commands on this computer?',
-          detail: 'Rules in a workspace\'s settings files (.cave-notes) will be able to start programs, after you approve each command. Only switch this on for workspaces whose rules you trust.',
-          buttons: ['Keep them off', 'Allow shell commands'], defaultId: 0, cancelId: 0, noLink: true,
-        };
-        const r = parent ? await dialog.showMessageBox(parent, question) : await dialog.showMessageBox(question);
-        if (r.response !== 1) delete shared.automationShell;
+      // Programs are switched on only by a person, in a question the main process asks (and, where there is a password
+      // gate, with the system password): a page cannot do it for them. Off is never asked about.
+      if (shared.automationShell !== undefined) {
+        const on = shared.automationShell === true;
+        delete shared.automationShell;
+        if (on !== permissionsNow().shellOn()) {
+          const root = w ? [...attached.values()].find((x) => x.windows.has(w.id))?.root ?? null : null;
+          const r = await permissionsNow().setShell(on, root);
+          if (!r.ok) log.info(`programs not switched on: ${r.reason}`);
+        }
       }
-      // JavaScript in rules is switched on, and its approval questions switched off, only by a person, in a question the main process asks.
+      // JavaScript in rules is switched on only by a person, in a question the main process asks (scripts run in a sandbox
+      // that keeps them to their page, so this is a plain question, and showing each script first is the person's choice)
       if (shared.automationJs === true && !settings.get().automationJs) {
         const parent = w ?? BrowserWindow.getFocusedWindow();
         const question = {
-          type: 'warning' as const, title: 'Allow JavaScript in automations?',
-          message: 'Let automations run JavaScript on this computer?',
-          detail: 'Rules in a workspace\'s settings files (.cave-notes) will be able to run scripts that read and change the page they work on, after you approve each script. Scripts run in a sandbox: they cannot open files, use the network or start programs. Only switch this on for workspaces whose rules you trust.',
-          buttons: ['Keep it off', 'Allow JavaScript'], defaultId: 0, cancelId: 0, noLink: true,
+          type: 'question' as const, title: 'Let automations run JavaScript?',
+          message: 'Let automations run JavaScript?',
+          detail: 'Scripts run in a sandbox: they can change the page they work on, and nothing else.',
+          buttons: ['Cancel', 'Let them run JavaScript'], defaultId: 0, cancelId: 0, noLink: true,
         };
         const r = parent ? await dialog.showMessageBox(parent, question) : await dialog.showMessageBox(question);
         if (r.response !== 1) delete shared.automationJs;
-      }
-      if (shared.automationJsAsk === false && settings.get().automationJsAsk) {
-        const parent = w ?? BrowserWindow.getFocusedWindow();
-        const question = {
-          type: 'warning' as const, title: 'Stop asking before scripts run?',
-          message: 'Run rules\' JavaScript without asking first?',
-          detail: 'Any rule in any workspace you open could then run its script as soon as its trigger happens, including rules that arrive from other computers through sync. The sandbox still keeps scripts away from your files and the network. Only do this on a computer where you trust every workspace.',
-          buttons: ['Keep asking', 'Stop asking'], defaultId: 0, cancelId: 0, noLink: true,
-        };
-        const r = parent ? await dialog.showMessageBox(parent, question) : await dialog.showMessageBox(question);
-        if (r.response !== 1) delete shared.automationJsAsk;
       }
       if (typeof shared.deviceName === 'string') shared.deviceName = shared.deviceName.trim().slice(0, 40);
       if (shared.dictionary !== undefined) shared.dictionary = cleanDictionary(shared.dictionary);
@@ -1160,7 +1182,23 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       const ac = new AbortController();
       runningScripts.set(id, ac);
       try {
-        return await runScriptBlock({ root, page, code, lang, terminal, trust: scriptTrustNow(), ask: (r) => askScriptTrust(r, w ?? null), signal: ac.signal, log: (m) => log.info(m) });
+        const trust = scriptTrustNow();
+        const bwrap = sandboxProgram();
+        return await runScriptBlock({
+          root,
+          page,
+          code,
+          lang,
+          terminal,
+          decide: async ({ full, selfAuth }) => {
+            const mode = await permissionsNow().block(root, { code, full, selfAuth, workspace: path.basename(root), trusted: trust.isTrusted(root) });
+            if (mode !== null && !trust.isTrusted(root)) trust.trust(root);
+            return mode;
+          },
+          ...(bwrap ? { wrap: (p: { cmd: string; args: string[] }, cwd: string, readOnly?: string[]) => sandboxed(p, { bwrap, root, cwd, hide: privateFolders(), ...(readOnly ? { readOnly } : {}) }) } : {}),
+          signal: ac.signal,
+          log: (m) => log.info(m),
+        });
       } finally {
         runningScripts.delete(id);
       }
@@ -1169,8 +1207,38 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
       runningScripts.get(w?.id ?? -1)?.abort();
     },
     async forgetScriptApprovals() {
-      approvalsNow().clear();
+      permissionsNow().forgetApprovals();
       scriptTrustNow().clear();
+    },
+    async permissionAnswer(id: string, answer: 'safe' | 'risky') {
+      promptWaits.get(id)?.(answer === 'risky' ? 'risky' : 'safe');
+    },
+    async permissionReview(id: string) {
+      await permissionsNow().review(id);
+    },
+    async permissionsPending(rootArg: string) {
+      const root = path.resolve(rootArg);
+      const list = unseenNotices.get(root) ?? [];
+      unseenNotices.delete(root);
+      return list;
+    },
+    async permissionStatus() {
+      const gate = !!findPkexec();
+      const pol = gate ? readPolicy() : null;
+      return {
+        shellOn: permissionsNow().shellOn(),
+        gate: gate ? ('password' as const) : ('app' as const),
+        sandbox: !!sandboxProgram(),
+        problem: pol && !pol.ok && pol.reason !== 'missing' ? pol.detail : null,
+      };
+    },
+    async approvePlugin(rootArg: string, scope: 'workspace' | 'app' | 'shared', folder: string) {
+      const root = path.resolve(rootArg);
+      permissionsNow().approvePlugin(root, `${scope === 'app' ? 'app' : 'workspace'}:plugins/${folder}/automations/`);
+    },
+    async noteScripts(rootArg: string, codes: string[]) {
+      if (!Array.isArray(codes)) return;
+      permissionsNow().noteScripts(path.resolve(rootArg), codes.filter((c) => typeof c === 'string').slice(0, 200));
     },
     async openPath(abs) {
       if (!path.isAbsolute(abs)) return 'Not an absolute path';

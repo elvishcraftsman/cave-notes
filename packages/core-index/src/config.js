@@ -147,7 +147,9 @@ export function configFileNames(names) {
  * }}
  */
 export function parseConfig(files) {
-  const out = { files: [], sections: {}, present: new Set(), globalKeys: new Set(), shared: {}, owners: {}, warnings: [], invalid: false };
+  // itemSource: the file (relative to the folder) each list entry (a rule, a relation) came from, for those that must know it
+  // (an automation's permissions are tied to where it is written, which its own text cannot claim)
+  const out = { files: [], sections: {}, present: new Set(), globalKeys: new Set(), shared: {}, owners: {}, warnings: [], invalid: false, itemSource: new WeakMap() };
   const source = {}; // which file gave each name of a map section, for the "both give it" message
   const layerOf = (name) => (isSubfolderFile(name) ? 0 : 1); // the main folder is read after the subfolders and wins
   const itemLayer = new WeakMap(); // list entries (rules, relations) -> the layer they came from
@@ -204,7 +206,11 @@ export function parseConfig(files) {
         }
         // an entry with an `id` in the main folder replaces one with the same `id` that came from a subfolder
         const mine = v.filter((x) => x !== null && x !== undefined);
-        for (const x of mine) if (x && typeof x === 'object') itemLayer.set(x, layer);
+        for (const x of mine) {
+          if (!x || typeof x !== 'object') continue;
+          itemLayer.set(x, layer);
+          out.itemSource.set(x, f.name);
+        }
         const ids = new Set(mine.map((x) => (x && typeof x === 'object' && typeof x.id === 'string' ? x.id : null)).filter(Boolean));
         const kept = (have ?? []).filter((x) => !(x && typeof x === 'object' && typeof x.id === 'string' && ids.has(x.id) && (itemLayer.get(x) ?? 1) < layer));
         out.sections[key] = [...kept, ...v];

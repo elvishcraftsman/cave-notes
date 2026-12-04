@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { frameObserver } from './frameObserver';
+import { knownHeight, rememberHeight } from './blockHeights';
 import { listTextIndent } from './listWidth';
 import { type EditorState, type Extension, type Range, Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
@@ -46,9 +47,17 @@ class FrontmatterWidget extends WidgetType {
   override eq(o: FrontmatterWidget): boolean {
     return o.text === this.text;
   }
+  /** the card as it last measured with this many lines, so a change of one value does not move the page (see blockHeights) */
+  private get heightKey(): string {
+    return `frontmatter:${this.text.split('\n').length}`;
+  }
+  override get estimatedHeight(): number {
+    return knownHeight(this.heightKey, -1);
+  }
   override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-properties-wrap';
+    rememberHeight(wrap, this.heightKey);
     const box = document.createElement('div');
     box.className = 'cm-properties';
     wrap.append(box);
@@ -130,7 +139,8 @@ export function fenceInner(state: EditorState, from: number, to: number): { from
   const first = state.doc.lineAt(from);
   const last = state.doc.lineAt(to);
   const innerFrom = Math.min(first.to + 1, to);
-  const closed = last.number > first.number && /^\s*(```|~~~)\s*$/.test(last.text) && last.from >= innerFrom;
+  // a closing fence may be longer than the opening one (```` closes ```), and is never part of the code
+  const closed = last.number > first.number && /^\s*(`{3,}|~{3,})\s*$/.test(last.text) && last.from >= innerFrom;
   return { from: innerFrom, to: closed ? last.from : to };
 }
 
@@ -179,10 +189,11 @@ class ViewBlockWidget extends WidgetType {
     return o.source === this.source && o.host === this.host && o.lang === this.lang && o.indent === this.indent;
   }
   override get estimatedHeight(): number {
-    return 160;
+    return knownHeight(`view:${this.lang}:${this.source}`, 160);
   }
   override toDOM(view: EditorView): HTMLElement {
     const el = document.createElement('div');
+    rememberHeight(el, `view:${this.lang}:${this.source}`);
     el.className = this.lang === 'view' ? 'cm-view-block' : `cm-view-block cm-${this.lang}-block`;
     // a block that is part of a list item is drawn in line with the item's text
     if (this.indent > 0) {

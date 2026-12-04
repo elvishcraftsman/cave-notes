@@ -70,3 +70,16 @@ describe('automation links', () => {
     expect(found).toBe(false);
   });
 });
+
+describe('fences of more than three marks', () => {
+  it('a closing fence longer than the opening one is not part of the code, and ````sh is a shell block', async () => {
+    const { EditorState } = await import('@codemirror/state');
+    const { codeBlocks, codeText, markdownSupport } = await import('../src/index');
+    const run = (doc: string) => {
+      const state = EditorState.create({ doc, extensions: [markdownSupport()] });
+      return codeBlocks(state).map((b) => [b.lang, b.shell, codeText(state, b)]);
+    };
+    expect(run('```bash\necho hi\n````\n')).toEqual([['bash', true, 'echo hi']]);
+    expect(run('````sh\n```\ninner\n````\n')).toEqual([['sh', true, '```\ninner']]);
+  });
+});

@@ -142,7 +142,7 @@ export function Toasts({ ctl }: { ctl: Controller }): JSX.Element {
   return (
     <div class="toasts" aria-live="polite">
       {ctl.toasts.value.map((t) => (
-        <div class="toast" key={t.id} role="status">
+        <div class={`toast${t.alert ? ' alert' : ''}`} key={t.id} role={t.alert ? 'alert' : 'status'}>
           <span>{t.text}</span>
           {t.more ? <button class="toast-action toast-more-link" onClick={() => ctl.openActivity()}>{t.more === 1 ? '+1 more' : `+${t.more} more`}</button> : null}
           {t.mute && (

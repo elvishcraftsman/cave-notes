@@ -8,6 +8,7 @@
  *   absolutePath(path) -> string
  *   resolvePage(ref, fromPath) -> path | null                              a title, file name, alias or path
  *   readText(path) -> { text, hash } | null,  writeText(path, text, baseHash) -> { ok }
+ *   templateText(name, fromPath, title) -> text | null    (optional) a new page's text from a template, as New Page makes it
  *   setProperties(path, { key: value | null }) -> { changed }
  *   createPage({ parent, name, content, path? }) -> { path, created }      created:false when it already exists
  *   movePage(path, destination) -> { moved, to?, reason? }
@@ -93,6 +94,22 @@ export function substituteThis(query, path) {
 
 /** how long the last values of a deleted page are kept, in case it was moved */
 const GRAVE_MS = 60_000;
+/** How long another computer remembers that a page's text came from a rule here, and how deep in a chain that rule was. */
+const WROTE_KEEP = 15 * 60_000;
+const WROTE_MAX = 500;
+/** Triggers that react to a page changing: a run of one of them can be a step in a chain of rules setting each other off. */
+const REACTING = new Set(['change', 'modified', 'created']);
+
+/** A short hash of a page's text (FNV-1a), the same on every computer: is the text that arrived the text a rule wrote? */
+function textHash(text) {
+  let h = 0x811c9dc5;
+  const s = String(text).replace(/\r\n/g, '\n');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36) + s.length.toString(36);
+}
 /** ticks come about every half minute: a longer silence means the computer was asleep (or the app was frozen) */
 const WAKE_GAP = 3 * 60_000;
 /** how long a deleted page is remembered (tombstones) */
@@ -115,6 +132,7 @@ export class AutomationEngine {
     this.problems = [];
     this.state = { v: 1, snapshot: {}, members: {}, sched: {}, pending: [], fired: {}, buried: {}, cameBack: {} };
     this.ownWrites = new Map(); // path -> { depth, until }
+    this.wrote = new Map(); // path -> { depth, at, hash }: what this computer's rules wrote lately (told to the others, see remoteDepth)
     this.recent = []; // timestamps of recent runs (global rate limit)
     this.perPage = new Map(); // rule|path -> { wrote: timestamps, failed: timestamps } (circuit breaker)
     this.history = []; // the last entries of the log
@@ -126,6 +144,7 @@ export class AutomationEngine {
     this.deleting = new Map(); // path -> { id, at, title }: pages the person is deleting in this app (tombstones)
     this.lastAt = 0;
     this.lastMatch = 0;
+    this.matchLater = null; // a check for pages that start to match was put off: the origin of the change that asked for it
     this.deviceCache = { at: 0, list: [] };
     this.dirty = false;
     this.ledgerDirty = false;
@@ -151,7 +170,15 @@ export class AutomationEngine {
     this.problems = [...parsed.errors.map((m) => ({ level: 'error', message: m })), ...parsed.warnings.map((m) => ({ level: 'warn', message: m }))];
     for (const p of this.problems) this.note(p.level === 'error' ? 'error' : 'warn', `automations: ${p.message}`);
     const saved = await this.host.loadState?.();
-    if (saved && saved.v === 1 && !this.started) this.state = { ...this.state, ...saved };
+    if (saved && saved.v === 1 && !this.started) {
+      const { chain, ...rest } = saved;
+      this.state = { ...this.state, ...rest };
+      // how deep in a chain of rules the pages this computer's rules just wrote are: kept over a restart, or a chain that
+      // was going on when the app closed would start counting again from nothing and outlive max_depth
+      const t = this.now().getTime();
+      for (const [p, o] of Object.entries(chain?.own ?? {})) if (o && Number(o.until) >= t) this.ownWrites.set(p, { depth: Number(o.depth) || 0, until: Number(o.until) });
+      for (const [p, w] of Object.entries(chain?.wrote ?? {})) if (w && t - Number(w.at) <= WROTE_KEEP) this.wrote.set(p, w);
+    }
     const ids = new Set(this.rules.map((r) => r.id));
     for (const k of Object.keys(this.state.members)) if (!ids.has(k)) delete this.state.members[k];
     for (const k of Object.keys(this.state.sched)) if (!ids.has(k)) delete this.state.sched[k];
@@ -192,9 +219,10 @@ export class AutomationEngine {
 
   // ---------------------------------------------------------------- this computer among the others
 
-  async devices() {
+  /** The other computers' files, read at most every 10 s; `fresh` reads them now (to look again just before acting). */
+  async devices(fresh = false) {
     const t = this.now().getTime();
-    if (t - this.deviceCache.at > 10_000) {
+    if (fresh || t - this.deviceCache.at > 10_000) {
       try {
         this.deviceCache = { at: t, list: (await this.host.readDevices?.()) ?? [] };
       } catch (e) {
@@ -239,11 +267,20 @@ export class AutomationEngine {
     const t = this.now().getTime();
     if (t + ms <= this.holdUntil) return;
     this.holdUntil = t + ms;
+    // runs already waiting their turn took it before the computer slept, from what it knew then: they wait for sync too,
+    // and take their turn again among the computers that are about when the wait is over
+    for (const e of this.state.pending) {
+      if (e.origin === 'local') continue;
+      e.afterHold = true;
+      if (e.due < this.holdUntil) e.due = this.holdUntil;
+      this.dirty = true;
+    }
     this.note('info', `automations: ${reason}; waiting ${Math.round(ms / 1000)} s for sync to catch up before acting on anything that did not start on this computer`);
   }
 
   async doneElsewhere(key) {
-    for (const d of await this.devices()) if (d.id !== this.deviceId && d.fired && d.fired[key]) return d;
+    // read now, not the copy from up to 10 s ago: another computer may have acted in the meantime (its timer ran late, say)
+    for (const d of await this.devices(true)) if (d.id !== this.deviceId && d.fired && d.fired[key]) return d;
     return null;
   }
 
@@ -255,6 +292,8 @@ export class AutomationEngine {
     this.lastBeat = t;
     const fired = Object.fromEntries(Object.entries(this.state.fired).sort((a, b) => b[1] - a[1]).slice(0, 2000));
     const device = { id: this.deviceId, name: this.deviceName, seen: t, version: 1, fired };
+    for (const [p, w] of this.wrote) if (t - w.at > WROTE_KEEP) this.wrote.delete(p);
+    if (this.wrote.size > 0) device.wrote = Object.fromEntries(this.wrote);
     if (Object.keys(this.state.buried).length > 0) device.buried = this.state.buried;
     try {
       await this.host.writeDevice(device);
@@ -319,6 +358,7 @@ export class AutomationEngine {
   async onChanges(changes, moves = []) {
     if (!this.started || changes.length === 0) return;
     const t = this.now().getTime();
+    await this.noticeWake(t);
     for (const [p, o] of this.ownWrites) if (o.until < t) this.ownWrites.delete(p);
     for (const [p, g] of this.grave) if (t - g.at > GRAVE_MS) this.grave.delete(p);
     // A page that was moved or renamed is the same page: what is known about it (the last value of each property a rule watches,
@@ -328,6 +368,12 @@ export class AutomationEngine {
     const whereSet = async (rule) => {
       if (!cache.has(rule.id)) cache.set(rule.id, new Set(rule.where ? (await this.query(rule, rule.where)).paths : []));
       return cache.get(rule.id);
+    };
+    // a change that came from elsewhere may be the write of a rule on another computer: it carries that rule's depth
+    const depths = new Map();
+    const depthFor = async (c) => {
+      if (!depths.has(c.path)) depths.set(c.path, c.origin === 'local' || c.kind === 'deleted' ? this.depthOf(c.path) : Math.max(this.depthOf(c.path), await this.remoteDepth(c.path)));
+      return depths.get(c.path);
     };
     const work = [];
     // Several rules may watch the same property. Read each property's old and new value once per page, so the first
@@ -339,7 +385,7 @@ export class AutomationEngine {
           for (const c of changes) {
             if (c.kind !== trig.kind) continue;
             if (rule.where && c.kind !== 'deleted' && !(await whereSet(rule)).has(c.path)) continue;
-            work.push({ rule, path: c.path, trig: { kind: trig.kind }, depth: this.depthOf(c.path), mtime: await this.mtimeOf(c.path), origin: c.origin });
+            work.push({ rule, path: c.path, trig: { kind: trig.kind }, depth: await depthFor(c), mtime: await this.mtimeOf(c.path), origin: c.origin });
           }
         } else if (trig.kind === 'change') {
           for (const c of changes) {
@@ -369,7 +415,7 @@ export class AutomationEngine {
             if (trig.from !== null && !has(old, trig.from)) continue;
             if (trig.to !== null && !has(now, trig.to)) continue;
             if (rule.where && !(await whereSet(rule)).has(c.path)) continue;
-            work.push({ rule, path: c.path, trig: { kind: 'change', prop: trig.prop, old, new: now }, depth: this.depthOf(c.path), mtime: info.mtimeMs, origin: c.origin });
+            work.push({ rule, path: c.path, trig: { kind: 'change', prop: trig.prop, old, new: now }, depth: await depthFor(c), mtime: info.mtimeMs, origin: c.origin });
           }
         }
       }
@@ -377,9 +423,9 @@ export class AutomationEngine {
     for (const w of work) await this.fire(w.rule, w.path, w.trig, w.depth, w.mtime, w.origin);
     // a page deleted on purpose that turns up again (sync brought it back) is pointed out
     if (this.settings.tombstones) for (const c of changes) if (c.kind !== 'deleted' && c.origin !== 'local') await this.checkCameBack(c.path);
-    // a page may start to match because of a change elsewhere, so a match takes the origin of the whole batch
-    const batch = changes.some((c) => c.origin === 'local') ? 'local' : changes.every((c) => c.origin === 'external') ? 'external' : undefined;
-    await this.checkMatches(false, batch);
+    // a page that starts to match takes the origin of its own change; one that starts to match because of a change to
+    // another page has no origin (it is no more this computer's person's doing than any other computer's)
+    await this.checkMatches(false, new Map(changes.filter((c) => c.origin).map((c) => [c.path, c.origin])));
     await this.flush();
   }
 
@@ -417,6 +463,38 @@ export class AutomationEngine {
     return o && o.until >= this.now().getTime() ? o.depth : 0;
   }
 
+  /**
+   * A rule here wrote this page, at this depth of a chain: remember the text it left, for the other computers. When that
+   * text arrives there by sync, they go on counting from this depth instead of taking it for a new change, so a chain
+   * of rules is stopped after max_depth however many computers take part in it.
+   */
+  async noteWrite(path, depth) {
+    if (!path || !this.host.writeDevice) return;
+    const r = await this.host.readText(path).catch(() => null);
+    if (!r) return;
+    this.wrote.delete(path);
+    this.wrote.set(path, { depth, at: this.now().getTime(), hash: textHash(r.text) });
+    while (this.wrote.size > WROTE_MAX) this.wrote.delete(this.wrote.keys().next().value);
+    this.ledgerDirty = true;
+    this.dirty = true;
+  }
+
+  /** How deep in a chain of rules the page's text is, when it is what a rule on another computer wrote (else 0). */
+  async remoteDepth(path, fresh = false) {
+    const t = this.now().getTime();
+    const theirs = (await this.devices(fresh)).filter((d) => d.id !== this.deviceId && d.wrote && typeof d.wrote === 'object' && d.wrote[path]);
+    if (theirs.length === 0) return 0;
+    const r = await this.host.readText(path).catch(() => null);
+    if (!r) return 0;
+    const hash = textHash(r.text);
+    let depth = 0;
+    for (const d of theirs) {
+      const w = d.wrote[path];
+      if (w.hash === hash && t - Number(w.at) <= WROTE_KEEP) depth = Math.max(depth, Number(w.depth) || 0);
+    }
+    return depth;
+  }
+
   async mtimeOf(path) {
     return (await this.host.pageInfo(path))?.mtimeMs ?? 0;
   }
@@ -434,9 +512,21 @@ export class AutomationEngine {
   }
 
   /** Rules with a `match` trigger: pages that now match the query and did not before. */
-  async checkMatches(force = false, origin = undefined) {
+  /** `origins`: where the changes that asked for this check were made (path -> 'local' | 'external'), when known. */
+  async checkMatches(force = false, origins = null) {
     const t = this.now().getTime();
-    if (!force && t - this.lastMatch < 1000) return;
+    if (!force && t - this.lastMatch < 1000) {
+      // not now (it just ran), but soon, and for whoever made these changes: a page the person made here is theirs to act
+      // on first, not something every computer found at the same moment
+      const later = this.matchLater?.origins ?? new Map();
+      for (const [p, o] of origins ?? []) if (later.get(p) !== 'local') later.set(p, o);
+      this.matchLater = { origins: later, at: t };
+      return;
+    }
+    // ...as long as it is soon: after a restart or a sleep, nobody can say any more where it was made
+    const known = new Map(this.matchLater && t - this.matchLater.at <= 60_000 ? this.matchLater.origins : []);
+    for (const [p, o] of origins ?? []) known.set(p, o);
+    this.matchLater = null;
     this.lastMatch = t;
     for (const rule of this.activeRules()) {
       for (const trig of rule.triggers) {
@@ -449,7 +539,7 @@ export class AutomationEngine {
         if (first && !trig.existing) continue;
         for (const p of now) {
           if (before.has(p)) continue;
-          await this.fire(rule, p, { kind: 'match' }, this.depthOf(p), await this.mtimeOf(p), origin);
+          await this.fire(rule, p, { kind: 'match' }, this.depthOf(p), await this.mtimeOf(p), known.get(p));
         }
       }
     }
@@ -462,16 +552,29 @@ export class AutomationEngine {
     if (!this.started) return;
     const now = this.now();
     const t = now.getTime();
-    if (this.lastTickAt && t - this.lastTickAt > WAKE_GAP) {
-      this.deviceCache.at = 0; // the other computers' files may have changed meanwhile
-      await this.hold(`nothing happened for ${Math.round((t - this.lastTickAt) / 60_000)} min (the computer was probably asleep)`);
-    }
+    await this.noticeWake(t);
     this.lastTickAt = t;
     const held = t < this.holdUntil;
     await this.heartbeat();
     const waiting = held ? [] : this.state.pending.filter((e) => e.due <= t);
     this.state.pending = this.state.pending.filter((e) => !waiting.includes(e));
-    for (const e of waiting) await this.execute(e);
+    for (const e of waiting) {
+      // it waited for sync to catch up: now that the other computers have been heard from, it takes its turn among them
+      if (e.afterHold) {
+        delete e.afterHold;
+        const rule = this.rules.find((r) => r.id === e.ruleId);
+        // after waiting for sync it never takes the first slot: a computer that was awake all along saw this earlier and
+        // may be about to take its own turn now; this one goes after it, and looks again
+        const turn = rule ? await this.delayFor(rule, e.origin === 'local' ? 'local' : 'external', e.trig) : 0;
+        if (turn > 0) {
+          e.due = t + turn;
+          this.state.pending.push(e);
+          this.dirty = true;
+          continue;
+        }
+      }
+      await this.execute(e);
+    }
     for (const rule of this.activeRules()) {
       for (const trig of rule.triggers) {
         // a missed schedule is not lost: it is seen as soon as the wait is over, with the pages as they are then
@@ -482,11 +585,22 @@ export class AutomationEngine {
       }
     }
     if (t - this.lastAt >= AT_EVERY) this.lastAt = t;
-    if (t - this.lastMatch >= MATCH_EVERY) await this.checkMatches(true);
+    if (this.matchLater || t - this.lastMatch >= MATCH_EVERY) await this.checkMatches(true);
     for (const [k, ts] of Object.entries(this.state.fired)) if (t - ts > LEDGER_KEEP) delete this.state.fired[k];
     for (const [k, b] of Object.entries(this.state.buried)) if (t - Number(b?.at ?? 0) > TOMB_KEEP) delete this.state.buried[k];
     for (const [k, at] of Object.entries(this.state.cameBack)) if (t - at > TOMB_KEEP) delete this.state.cameBack[k];
     await this.flush();
+  }
+
+  /**
+   * The half-minute timer went quiet for minutes: the computer was asleep, and sync is catching up. Checked on every tick
+   * and also on every change, since the watcher can report what sync brings in before the first tick after waking.
+   */
+  async noticeWake(t) {
+    if (!this.lastTickAt || t - this.lastTickAt <= WAKE_GAP) return;
+    this.deviceCache.at = 0; // the other computers' files may have changed meanwhile
+    await this.hold(`nothing happened for ${Math.round((t - this.lastTickAt) / 60_000)} min (the computer was probably asleep)`);
+    this.lastTickAt = t;
   }
 
   async tickSchedule(rule, trig, now) {
@@ -724,10 +838,13 @@ export class AutomationEngine {
       return;
     }
     this.recent.push(t);
-    let delay = await this.delayFor(rule, origin);
-    if (origin !== 'local' && t < this.holdUntil) delay += this.holdUntil - t; // just started or woke up: let sync catch up first
-    const entry = { key, ruleId: rule.id, path, trig, depth, due: t + delay };
+    // Just started or woke up: let sync catch up first. Who goes first is settled when the wait is over, not now: the
+    // other computers' files may be hours old now (they were asleep too) and every computer would think it goes first.
+    const held = origin !== 'local' && t < this.holdUntil;
+    const delay = held ? this.holdUntil - t : await this.delayFor(rule, origin, trig);
+    const entry = { key, ruleId: rule.id, path, trig, depth, due: t + delay, ...(origin ? { origin } : {}), ...(held ? { afterHold: true } : {}) };
     if (delay > 0) {
+      entry.queuedAt = t;
       this.state.pending.push(entry);
       this.dirty = true;
       return;
@@ -763,11 +880,16 @@ export class AutomationEngine {
    * not, the one that sorts first would act at the same moment as the one the person is using) and, as before, takes
    * its place in the order after it, looking again before acting.
    */
-  async delayFor(rule, origin) {
+  async delayFor(rule, origin, trig = null) {
     if (rule.runs !== 'once') return 0;
     if (origin === 'local') return 0;
     const rank = await this.rank();
-    if (origin === 'external' && !(await this.aloneHere())) return (rank + 1) * this.settings.syncDelayMs;
+    // Only the clock is seen by every computer at the same moment: for a schedule or a date the first in order goes at once.
+    // Anything else happened to a page somewhere, and where is not always known here (a page found by the periodic check,
+    // a change seen after a restart): it is treated as coming from elsewhere, so it never takes a slot that another
+    // computer, which does know it came from elsewhere, also takes.
+    const clock = trig && (trig.kind === 'schedule' || trig.kind === 'at');
+    if ((origin === 'external' || !clock) && !(await this.aloneHere())) return (rank + 1) * this.settings.syncDelayMs;
     return rank * this.settings.syncDelayMs;
   }
 
@@ -785,7 +907,20 @@ export class AutomationEngine {
           return this.record({ rule, path, trig, status: 'skipped', detail: `already done by ${other.name ?? other.id}` });
         }
       }
-      const res = await this.runOne(rule, path, trig, { depth: entry.depth, check: true });
+      // the other computer's file may have arrived after the page did: is this text a step in a chain of rules there?
+      let depth = entry.depth;
+      if (entry.origin !== 'local' && REACTING.has(trig.kind) && path) depth = Math.max(depth, await this.remoteDepth(path, true));
+      if (depth >= this.settings.maxDepth) {
+        this.mark(key, false);
+        return this.record({ rule, path, trig, status: 'skipped', detail: `not run: it would be the ${depth + 1}th rule in a chain of rules reacting to each other (limit ${this.settings.maxDepth})` });
+      }
+      // a run that waited its turn is held to the per-page limits as they are now: the page may have reached them meanwhile
+      if (entry.queuedAt !== undefined) {
+        const hits = this.pageHits(rule, path);
+        if (hits.wrote.length >= PAGE_MAX_RUNS) return this.record({ rule, path, trig, status: 'skipped', detail: `not run: this rule has acted on this page ${PAGE_MAX_RUNS} times in 10 minutes (it may be undoing its own work)` });
+        if (hits.failed.length >= PAGE_MAX_FAILURES) return this.record({ rule, path, trig, status: 'skipped', detail: `not run: this rule has failed on this page ${PAGE_MAX_FAILURES} times in 10 minutes` });
+      }
+      const res = await this.runOne(rule, path, trig, { depth, check: true });
       this.countRun(rule, path, res);
       this.mark(key, rule.runs === 'once');
       this.record({ rule, path, trig, ...res });
@@ -848,9 +983,14 @@ export class AutomationEngine {
   /** The door actions use. It notes which pages a rule writes, so the changes it causes are not mistaken for a person's. */
   apiFor(rule, page, trig, vars, { depth, dry }) {
     const h = this.host;
+    // the person started this run themselves (a button they clicked, a plugin they chose from a menu): a question may be
+    // asked now. Anything else runs in the background, where a question would come out of nowhere.
+    const interactive = trig.kind === 'button' || trig.kind === 'plugin';
     const touch = (p) => {
       if (p) this.ownWrites.set(p, { depth: depth + 1, until: this.now().getTime() + 30_000 });
+      this.dirty = true;
     };
+    const wrote = (p) => this.noteWrite(p, depth + 1);
     // no rule writes to a page that was deleted on purpose (tombstones): that write is what would bring it back everywhere
     const guard = async (p) => {
       if (!this.settings.tombstones || !p) return;
@@ -862,22 +1002,28 @@ export class AutomationEngine {
       search: async (q, thisPath) => (await h.search(thisPath ? substituteThis(q, thisPath) : q, thisPath)).paths,
       resolvePage: (ref, from) => h.resolvePage(ref, from),
       readText: (p) => h.readText(p),
+      templateText: (name, from, title) => (h.templateText ? h.templateText(name, from, title) : null),
       async writeText(p, text, base) {
         if (dry) return { ok: true };
         await guard(p);
         touch(p);
-        return h.writeText(p, text, base);
+        const r = await h.writeText(p, text, base);
+        if (r?.ok) await wrote(p);
+        return r;
       },
       async setProperties(p, changes) {
         if (dry) return { changed: true };
         await guard(p);
         touch(p);
-        return h.setProperties(p, changes);
+        const r = await h.setProperties(p, changes);
+        if (r?.changed) await wrote(p);
+        return r;
       },
       async createPage(spec) {
         if (dry) return { path: spec.path ? `${spec.path}.md` : `${spec.parent ? `${spec.parent.replace(/\.md$/, '')}/` : ''}${spec.name}.md`, created: true };
         const r = await h.createPage(spec);
         touch(r.path);
+        if (r.created) await wrote(r.path);
         return r;
       },
       async movePage(p, dest) {
@@ -885,7 +1031,10 @@ export class AutomationEngine {
         await guard(p);
         touch(p);
         const r = await h.movePage(p, dest);
-        if (r.moved) touch(r.to);
+        if (r.moved) {
+          touch(r.to);
+          await wrote(r.to);
+        }
         return r;
       },
       async notify(n) {
@@ -895,12 +1044,12 @@ export class AutomationEngine {
       installAutomations: async (spec) => {
         if (dry) return { dry: true };
         if (!h.installAutomations) return { denied: true, reason: 'this app does not let a rule change automations' };
-        return h.installAutomations({ ruleId: rule.id, owner: spec.owner || rule.id, file: spec.file, content: spec.content, remove: spec.remove, page: page.path });
+        return h.installAutomations({ ruleId: rule.id, owner: spec.owner || rule.id, file: spec.file, content: spec.content, remove: spec.remove, page: page.path, source: rule.source, interactive });
       },
       /** Run a rule's JavaScript. A host that has its own door (the app asks the person first) supplies `js`; without one it runs in the sandbox directly. */
       js: async (spec) => {
         if (dry) return { dry: true };
-        if (h.js) return h.js({ ruleId: rule.id, code: spec.code, input: spec.input, timeoutMs: spec.timeoutMs, page: page.path });
+        if (h.js) return h.js({ ruleId: rule.id, code: spec.code, input: spec.input, timeoutMs: spec.timeoutMs, page: page.path, source: rule.source, canonical: rule.canonical, interactive });
         return runSandbox(spec.code, spec.input, { timeoutMs: spec.timeoutMs });
       },
       shell: async (spec) => {
@@ -922,7 +1071,7 @@ export class AutomationEngine {
           if (/^[a-z_][a-z0-9_]*$/i.test(k) && !Array.isArray(v)) env[`CAVE_ATTR_${k.toUpperCase()}`] = stringify(v);
         }
         for (const [k, v] of Object.entries(spec.env ?? {})) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) env[k] = stringify(v);
-        return h.shell({ ruleId: rule.id, command: spec.command, argv: spec.argv, cwd: spec.cwd, timeoutMs: spec.timeoutMs, env, page: page.path, template: spec.template });
+        return h.shell({ ruleId: rule.id, command: spec.command, argv: spec.argv, cwd: spec.cwd, timeoutMs: spec.timeoutMs, env, page: page.path, template: spec.template, access: spec.access ?? 'contained', source: rule.source, canonical: rule.canonical, interactive });
       },
     };
     return api;
@@ -1159,7 +1308,10 @@ export class AutomationEngine {
     if (!this.dirty) return;
     this.dirty = false;
     try {
-      await this.host.saveState?.(this.state);
+      const t = this.now().getTime();
+      const own = Object.fromEntries([...this.ownWrites].filter(([, o]) => o.until >= t));
+      const wrote = Object.fromEntries([...this.wrote].filter(([, w]) => t - w.at <= WROTE_KEEP));
+      await this.host.saveState?.({ ...this.state, chain: { own, wrote } });
     } catch (e) {
       this.note('warn', `automations: could not save state: ${e.message}`);
     }

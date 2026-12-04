@@ -2,6 +2,7 @@ import { syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { installFormatMenuStyles } from './theme';
+import { knownHeight, rememberHeight } from './blockHeights';
 import { frontmatterValue, inputKey, isInputExpr, writeAttribute } from './attrInputs';
 import { embedHost } from './embeds';
 import { drawExpression, findExpressions } from './expressions';
@@ -427,6 +428,8 @@ class TableEditor {
   structural = false;
   private menu: HTMLElement | null = null;
   private closeMenu: (() => void) | null = null;
+  /** watches for calculated values arriving in cells */
+  private valueWatch: MutationObserver | null = null;
 
   constructor(public view: EditorView, readonly model: TableModel) {
     this.dom = document.createElement('div');
@@ -435,6 +438,14 @@ class TableEditor {
     editors.set(this.dom, this);
     this.build();
     this.fitWordsSoon();
+    // calculated values (`${…}`) arrive after the grid is drawn: fit the columns to them again, so a number is never broken
+    if (typeof MutationObserver !== 'undefined') {
+      this.valueWatch = new MutationObserver((records) => {
+        const isValue = (n: Node): boolean => (n instanceof Element ? n : n.parentElement)?.closest('.cm-expression') != null;
+        if (records.some((r) => isValue(r.target))) this.fitWordsSoon();
+      });
+      this.valueWatch.observe(this.dom, { childList: true, characterData: true, subtree: true });
+    }
     this.dom.addEventListener('keydown', (e) => this.onWrapKey(e));
     this.dom.addEventListener('copy', (e) => this.onCopy(e, false));
     this.dom.addEventListener('cut', (e) => this.onCopy(e, true));
@@ -666,6 +677,7 @@ class TableEditor {
 
   /** The grid is gone: stop every expression it draws. */
   dispose(): void {
+    this.valueWatch?.disconnect();
     for (const td of [...this.cleanups.keys()]) this.stopDrawing(td);
   }
 
@@ -1426,8 +1438,13 @@ export class TableWidget extends WidgetType {
   override eq(o: TableWidget): boolean {
     return o.text === this.text;
   }
+  /** a table by its header and its number of rows: what stays the same while cells are typed in (see blockHeights) */
+  private get heightKey(): string {
+    const lines = this.text.split('\n').filter((l) => l.trim() !== '');
+    return `table:${lines.length}:${lines[0] ?? ''}`;
+  }
   override get estimatedHeight(): number {
-    return (this.text.split('\n').filter((l) => l.trim() !== '').length - 1) * 35 + 60;
+    return knownHeight(this.heightKey, (this.text.split('\n').filter((l) => l.trim() !== '').length - 1) * 35 + 60);
   }
   override toDOM(view: EditorView): HTMLElement {
     const model = readTable(this.text);
@@ -1436,7 +1453,9 @@ export class TableWidget extends WidgetType {
       wrap.className = 'cm-table-wrap';
       return wrap;
     }
-    return new TableEditor(view, model).dom;
+    const dom = new TableEditor(view, model).dom;
+    rememberHeight(dom, this.heightKey);
+    return dom;
   }
   /** A change that came from the grid itself leaves it as it is (so typing is not interrupted); any other change draws it again. */
   override updateDOM(dom: HTMLElement, view: EditorView): boolean {

@@ -29,6 +29,11 @@ export interface ShellRequest {
   template: { command: string | null; argv: string[] | null; cwd: string | null; env: Record<string, unknown> };
   /** Which shell runs a text command (default `sh`). Used by the Run button of a code block marked bash or zsh. */
   shell?: string;
+  /** contained (in the sandbox) or full; where the rule is written; the rule as written; started by the person or not */
+  access?: 'contained' | 'full';
+  source?: string;
+  canonical?: string;
+  interactive?: boolean;
 }
 
 export interface ShellOutcome {
@@ -89,8 +94,11 @@ export function cleanEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>)
 
 const OUTPUT_CAP = 16_384;
 
-/** Run it. Resolves (never rejects) with the exit code and the start of what the command printed. */
-export function runCommand(req: ShellRequest, cwd: string, env: Record<string, string>, signal?: AbortSignal): Promise<ShellOutcome> {
+/**
+ * Run it. Resolves (never rejects) with the exit code and the start of what the command printed. `wrap` puts the program
+ * inside something (the sandbox: see sandbox.ts).
+ */
+export function runCommand(req: ShellRequest, cwd: string, env: Record<string, string>, signal?: AbortSignal, wrap?: (p: { cmd: string; args: string[] }) => { cmd: string; args: string[] }): Promise<ShellOutcome> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -105,7 +113,10 @@ export function runCommand(req: ShellRequest, cwd: string, env: Record<string, s
     };
     let child;
     try {
-      child = req.argv ? spawn(req.argv[0]!, req.argv.slice(1), { cwd, env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(req.shell ?? '/bin/sh', ['-c', req.command ?? ''], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      const program = req.argv ? { cmd: req.argv[0]!, args: req.argv.slice(1) } : { cmd: req.shell ?? '/bin/sh', args: ['-c', req.command ?? ''] };
+      const p = wrap ? wrap(program) : program;
+      // a shell (or the sandbox) starts in its own process group, so that stopping it stops everything it started
+      child = spawn(p.cmd, p.args, { cwd, env, shell: false, stdio: ['ignore', 'pipe', 'pipe'], detached: !req.argv || !!wrap });
     } catch (e) {
       resolve({ code: 127, stderr: (e as Error).message });
       return;
@@ -116,7 +127,7 @@ export function runCommand(req: ShellRequest, cwd: string, env: Record<string, s
     const kill = (sig: NodeJS.Signals): void => {
       try {
         // the shell was started in its own process group: stop everything it started too
-        if (!req.argv && child.pid) process.kill(-child.pid, sig);
+        if ((!req.argv || wrap) && child.pid) process.kill(-child.pid, sig);
         else child.kill(sig);
       } catch {
         /* already gone */
@@ -143,15 +154,28 @@ export function runCommand(req: ShellRequest, cwd: string, env: Record<string, s
   });
 }
 
-/** The commands the person approved (or refused for good), kept in the app's data folder, never in a workspace. */
+/**
+ * What the person allowed or refused, kept in the app's data folder, never in a workspace (and hidden from sandboxed
+ * programs): approved commands and scripts, plugins approved when they were installed (with what their automations were
+ * then), script blocks the person wrote or ran, and full-access approvals they took back.
+ */
 export class Approvals {
   private allowed = new Set<string>();
   private denied = new Set<string>();
+  private grants = new Map<string, string>();
+  private known = new Set<string>();
+  private revoked = new Set<string>();
+  /** approvals given once, for a rule's next run only (a Review of a rule that installs automations), with when they end */
+  private onceUntil = new Map<string, number>();
   constructor(private readonly file: string) {
     try {
-      const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { allowed?: unknown; denied?: unknown };
-      for (const k of Array.isArray(j.allowed) ? j.allowed : []) if (typeof k === 'string') this.allowed.add(k);
-      for (const k of Array.isArray(j.denied) ? j.denied : []) if (typeof k === 'string') this.denied.add(k);
+      const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { allowed?: unknown; denied?: unknown; grants?: unknown; known?: unknown; revoked?: unknown };
+      const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []);
+      for (const k of strings(j.allowed)) this.allowed.add(k);
+      for (const k of strings(j.denied)) this.denied.add(k);
+      for (const k of strings(j.known)) this.known.add(k);
+      for (const k of strings(j.revoked)) this.revoked.add(k);
+      if (j.grants && typeof j.grants === 'object') for (const [k, v] of Object.entries(j.grants)) if (typeof v === 'string') this.grants.set(k, v);
     } catch {
       /* none yet */
     }
@@ -164,6 +188,7 @@ export class Approvals {
   }
   allow(key: string): void {
     this.denied.delete(key);
+    this.revoked.delete(key);
     this.allowed.add(key);
     this.save();
   }
@@ -172,16 +197,59 @@ export class Approvals {
     this.denied.add(key);
     this.save();
   }
-  /** Forget everything (Preferences: "Forget approved commands"). */
-  clear(): void {
+  /** A plugin was approved (installed or updated by the person): what its automations were at that moment. */
+  grant(plugin: string, hash: string): void {
+    this.grants.set(plugin, hash);
+    this.save();
+  }
+  grantOf(plugin: string): string | null {
+    return this.grants.get(plugin) ?? null;
+  }
+  ungrant(plugin: string): void {
+    if (this.grants.delete(plugin)) this.save();
+  }
+  /** A script block the person wrote or ran here. */
+  remember(key: string): void {
+    if (this.known.has(key)) return;
+    this.known.add(key);
+    while (this.known.size > 5000) this.known.delete(this.known.values().next().value as string);
+    this.save();
+  }
+  isKnown(key: string): boolean {
+    return this.known.has(key);
+  }
+  /** A full-access approval given with the password, taken back (no password needed for that). */
+  isRevoked(key: string): boolean {
+    return this.revoked.has(key);
+  }
+  revoke(keys: string[]): void {
+    for (const k of keys) this.revoked.add(k);
+    this.save();
+  }
+  allowOnce(key: string, ms = 10 * 60_000): void {
+    this.onceUntil.set(key, Date.now() + ms);
+  }
+  /** An approval given once: true (and used up) if there is one that has not run out. */
+  takeOnce(key: string): boolean {
+    const until = this.onceUntil.get(key);
+    this.onceUntil.delete(key);
+    return until !== undefined && until >= Date.now();
+  }
+  /** Forget everything (Preferences: "Forget approved commands"). Full-access approvals given with the password are taken back here too. */
+  clear(fullKeys: string[] = []): void {
     this.allowed.clear();
     this.denied.clear();
+    this.grants.clear();
+    this.onceUntil.clear();
+    for (const k of fullKeys) this.revoked.add(k);
     this.save();
   }
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify({ allowed: [...this.allowed], denied: [...this.denied] }, null, 1));
+      const tmp = `${this.file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ allowed: [...this.allowed], denied: [...this.denied], grants: Object.fromEntries(this.grants), known: [...this.known], revoked: [...this.revoked] }, null, 1), { mode: 0o600 });
+      fs.renameSync(tmp, this.file);
     } catch {
       /* the next question will simply be asked again */
     }

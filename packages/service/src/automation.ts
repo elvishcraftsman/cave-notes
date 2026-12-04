@@ -9,8 +9,8 @@
  *  - what each computer did:   <workspace>/.cave-notes/devices/<id>.yaml       (one file per computer, synced)
  *  - this computer's state and log: <app data>/workspaces/<id>/automation-*    (never synced)
  */
-import { fs, host, path, randomHex } from '@cave-notes/platform';
-import { AutomationEngine, parseAutomations, runSandbox, type AutomationHost, type AutomationPageInfo, type DeviceFile, type JsResult, type JsSpec, type LogEntry, type ShellResult, type ShellSpec } from '@cave-notes/core-automation';
+import { fs, host, path, randomHex, sha1 } from '@cave-notes/platform';
+import { AutomationEngine, parseAutomations, pluginOfSource, runSandbox, type AutomationHost, type AutomationPageInfo, type DeviceFile, type JsResult, type JsSpec, type LogEntry, type ShellResult, type ShellSpec } from '@cave-notes/core-automation';
 import { defaultNoteExt, isNoteFile, normalizeName, normalizePagePath, pageFolder, pageName, parentPage } from '@cave-notes/core-tree';
 import YAML from 'yaml';
 import { log } from './log';
@@ -32,6 +32,8 @@ export interface AutomationDeps {
   applyPlan(plan: LinkPlan): Promise<ApplyResult>;
   resolveLink(link: { syntax: 'md' | 'wiki'; target: string }, fromPath: string): Promise<ResolvedLink>;
   setFrontmatterValue(text: string, key: string, value: AttrValue | null): string;
+  /** the text of a new page called `title` made from the template `name` (as New Page makes it), or null when there is no such template */
+  templateText?(name: string, from: string, title: string): Promise<string | null>;
 }
 
 export interface AutomationOptions {
@@ -120,6 +122,7 @@ export class AutomationRunner {
     await this.run(async () => {
       await this.engine.load(text);
       this.announce();
+      await this.notePowerful();
       if (this.closed) return;
       await this.engine.start();
     });
@@ -148,7 +151,44 @@ export class AutomationRunner {
     await this.run(async () => {
       await this.engine.reload(text);
       this.announce();
+      await this.notePowerful();
     });
+  }
+
+  /**
+   * Rules that can run programs or change automations, new or changed since last seen (also while the app was closed): the
+   * main process says so in a red message. They still ask before doing any of it; this is so that it does not come as a
+   * surprise, and so that rules arriving by sync or written by another program are noticed.
+   */
+  private async notePowerful(): Promise<void> {
+    // a courtesy: whatever goes wrong here must not keep the automations from starting
+    try {
+      await this.notePowerfulNow();
+    } catch (e) {
+      log.warn(`automations: could not compare the rules that run programs with last time: ${(e as Error).message}`);
+    }
+  }
+
+  private async notePowerfulNow(): Promise<void> {
+    if (!this.o.dataDir) return;
+    const file = path.join(this.o.dataDir, 'powerful-rules.json');
+    const has = (canonical: string, action: string): boolean => new RegExp(`(^|[^\\\\])"${action}":`).test(canonical);
+    const now = (this.engine.rules as Array<{ id: string; source: string; canonical: string }>).flatMap((r) => {
+      const shell = has(r.canonical, 'run_shell');
+      const installs = has(r.canonical, 'install_automations');
+      return shell || installs ? [{ id: r.id, source: r.source, shell, installs, key: sha1(`${r.source}\n${r.canonical}`) }] : [];
+    });
+    let seen: string[] | null = null;
+    try {
+      const j = JSON.parse((await readText(file)) ?? 'null') as unknown;
+      if (Array.isArray(j)) seen = j.filter((k): k is string => typeof k === 'string');
+    } catch {
+      /* none yet */
+    }
+    const fresh = seen === null ? [] : now.filter((r) => !seen!.includes(r.key)); // the first time: nothing to compare with
+    const keys = now.map((r) => r.key).sort();
+    if (seen === null || keys.join() !== [...seen].sort().join()) await writeAtomic(file, JSON.stringify(keys)).catch(() => undefined);
+    if (fresh.length > 0) this.o.emit('automation:powerful', { root: this.o.root, rules: fresh.map(({ key: _k, ...r }) => r) });
   }
 
   /** The files named here were added, changed or removed (after the index looked at them). */
@@ -162,6 +202,14 @@ export class AutomationRunner {
     const rules = this.engine.status().rules.filter((r) => r.enabled && !r.off);
     const timed = rules.some((r) => r.triggers.some((t) => t === 'schedule' || t === 'at'));
     this.o.emit('automation:active', { active: rules.length > 0, timed });
+  }
+
+  /** The person allowed what this rule was waiting for: run it for its page now (once; its trigger is not looked at again). */
+  retry(ruleId: string, page: string | null): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    return this.run(async () => {
+      await this.engine.runNow(ruleId, { dry: false, path: page });
+    });
   }
 
   /** The person is about to delete these pages in the app: remember the ids that get a tombstone (see the tombstones setting). */
@@ -303,6 +351,10 @@ export class AutomationRunner {
         return r && r.kind === 'page' && r.status === 'ok' ? r.path : null;
       },
 
+      async templateText(name: string, from: string, title: string) {
+        return d.templateText ? d.templateText(name, from, title) : null;
+      },
+
       async readText(p: string) {
         if (!p) return null;
         const r = await d.readPage(p);
@@ -396,7 +448,7 @@ export class AutomationRunner {
             clearTimeout(timer);
             resolve(r);
           });
-          o.emit('automation:js', { id, root: o.root, ruleId: spec.ruleId, code: spec.code, page: spec.page });
+          o.emit('automation:js', { id, root: o.root, ruleId: spec.ruleId, code: spec.code, page: spec.page, source: spec.source, canonical: spec.canonical, interactive: spec.interactive });
         });
         if (!answer.allowed) return { denied: true, reason: answer.reason ?? 'not allowed' };
         return runSandbox(spec.code, spec.input, { timeoutMs: spec.timeoutMs });
@@ -406,20 +458,27 @@ export class AutomationRunner {
        * A rule puts a file of rules into .cave-notes, or takes it away. The first line says which rule installed it; only
        * such a file, from the same rule, is ever replaced or removed. The person is asked each time anything would change.
        */
-      async installAutomations(spec: { ruleId: string; owner: string; file: string; content: string | null; remove: boolean; page: string }) {
+      async installAutomations(spec: { ruleId: string; owner: string; file: string; content: string | null; remove: boolean; page: string; source: string; interactive: boolean }) {
         // installed automations always go into plugins/ (an earlier version put them beside the settings files: such a file of
         // ours is found there and moved when it is next installed or removed)
         const legacy = path.join(o.root, '.cave-notes', spec.file);
-        const mark = `# installed by "${spec.owner}"`;
+        // Who owns a file is where the installing rule is written (its plugin, or its settings file), never what the rule says:
+        // `owner:` only lets rules of the same plugin share a file. Otherwise one plugin could claim another's files.
+        const home = pluginOfSource(spec.source) ?? spec.source.replace(/^(workspace|app):/, '');
+        const owner = spec.owner && spec.owner !== spec.ruleId ? `${home}/${spec.owner}` : home;
+        const mark = `# installed by "${owner}"`;
         const target = path.join(o.root, '.cave-notes', 'plugins', spec.file);
+        // files installed before owners came from the rule's place carry the name the rule gave: accepted once, and rewritten
+        const oldMark = `# installed by "${spec.owner || spec.ruleId}"`;
+        const ours = (t: string): boolean => t.startsWith(`${mark}\n`) || t.startsWith(`${oldMark}\n`);
         let existing = await readText(target);
         if (existing === null) {
           const old = await readText(legacy);
-          if (old !== null && old.startsWith(`${mark}\n`)) existing = old;
+          if (old !== null && ours(old)) existing = old;
         }
         const wasLegacy = existing !== null && (await readText(target)) === null;
         if (existing !== null && !existing.startsWith('# installed by "')) return { error: `.cave-notes/plugins/${spec.file} is a file of yours (it was not installed by a rule), so it is left alone` };
-        if (existing !== null && !existing.startsWith(`${mark}\n`)) return { error: `.cave-notes/plugins/${spec.file} was installed by something else (not "${spec.owner}"), so it is left alone` };
+        if (existing !== null && !ours(existing)) return { error: `.cave-notes/plugins/${spec.file} was installed by something else, so it is left alone` };
         let text: string | null = null;
         let summary = { rules: [] as Array<{ id: string; name: string }>, js: false, shell: false, installs: false };
         if (spec.remove) {
@@ -445,7 +504,7 @@ export class AutomationRunner {
             clearTimeout(timer);
             resolve(r);
           });
-          o.emit('automation:rules', { id, root: o.root, ruleId: spec.ruleId, file: spec.file, remove: spec.remove, created: existing === null, summary, content: text ?? existing ?? '' });
+          o.emit('automation:rules', { id, root: o.root, ruleId: spec.ruleId, file: spec.file, remove: spec.remove, created: existing === null, summary, content: text ?? existing ?? '', source: spec.source, interactive: spec.interactive });
         });
         if (!answer.allowed) return { denied: true, reason: answer.reason ?? 'you did not allow it' };
         if (wasLegacy) await fs.rm(legacy, { force: true });

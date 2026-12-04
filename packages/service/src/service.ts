@@ -28,7 +28,7 @@ import { INFO_DIR, STATE_FILE, editSection, editYaml, infoPath, readSections, re
 import { effectiveSections, homeFor, readConfig } from '@cave-notes/core-index/config';
 import { appRuleFiles, removeAppRule, removeRuleFromFile } from './app-config';
 import { markBuiltinRemoved, restoreBuiltins, shippedIds, syncBuiltins } from './builtins';
-import { listInstalled, parsePackage, planInstall, planUpdate, removeInstalled, updateRecord, writeInstall, writeUpdate, type ExistingNames, type InstallPlan, type InstalledPlugin, type PluginScope, type UpdatePlan } from './plugins';
+import { abilitiesGained, listInstalled, parsePackage, planInstall, planUpdate, removeInstalled, updateRecord, writeInstall, writeUpdate, type ExistingNames, type InstallPlan, type InstalledPlugin, type PluginScope, type UpdatePlan } from './plugins';
 
 const sha1 = (data: Uint8Array | string): string => sha1Of(data);
 
@@ -165,6 +165,35 @@ export class WorkspaceService implements WorkerApi {
 
   private abs(rel: string): string {
     return path.join(this.open.root, ...rel.split('/'));
+  }
+
+  /**
+   * A page's file must really be in the workspace. A path that goes through a symbolic link (one that came by sync, or
+   * from another program) to somewhere else, outside the workspace or into its `.cave-notes` folder, is refused, so that
+   * neither the app nor a rule reads or writes the wrong file by way of a page.
+   */
+  private async confine(rel: string): Promise<void> {
+    const o = this.open;
+    const rootReal = await fs.realpath(o.root).catch(() => path.resolve(o.root));
+    let p = this.abs(rel);
+    // the nearest part of the path that is there (a new page's file is not yet)
+    for (;;) {
+      try {
+        p = await fs.realpath(p);
+        break;
+      } catch {
+        const up = path.dirname(p);
+        if (up === p) return;
+        p = up;
+      }
+    }
+    const inside = (d: string, x: string): boolean => {
+      const r = path.relative(d, x);
+      return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+    };
+    if (!inside(rootReal, p) || (!o.config && inside(path.join(rootReal, '.cave-notes'), p))) {
+      throw Object.assign(new Error(`${rel} leads outside the workspace's pages (through a link), so it is left alone`), { code: 'OUTSIDE' });
+    }
   }
 
   /** Dispatch for the RPC layer. */
@@ -553,6 +582,12 @@ export class WorkspaceService implements WorkerApi {
       applyPlan: (plan) => this.applyPlan(plan),
       resolveLink: (link, from) => this.resolveLink(link, from),
       setFrontmatterValue,
+      templateText: async (name, from, title) => {
+        const o = this.open;
+        if (!o) return null;
+        const t = await findTemplate(o.root, parentPage(normalizePagePath(from)), name, this.appTemplates);
+        return t ? instantiate(t.text, title, t.plugin !== undefined) : null;
+      },
     };
   }
 
@@ -814,7 +849,7 @@ export class WorkspaceService implements WorkerApi {
       const label = (rel: string): string => rel;
       return {
         ...base, scopes: update ? [update.plan.scope] : base.scopes, adds: update ? [] : plan.adds, can: plan.can, conflicts: plan.conflicts, pages: update ? [] : plan.pages.map((g) => ({ path: g.path, open: g.open })), problem: null, answers,
-        update: update ? { installedVersion: update.from, direction: update.direction, where: update.where, replaced: update.replaced.map(label), kept: update.kept.map(label), added: update.added.map(label), removed: update.removed.map(label), left: update.left.map(label) } : null,
+        update: update ? { installedVersion: update.from, direction: update.direction, where: update.where, replaced: update.replaced.map(label), kept: update.kept.map(label), added: update.added.map(label), removed: update.removed.map(label), left: update.left.map(label), gains: await abilitiesGained(plan.can, path.join(update.settingsDir, 'plugins', update.folder, 'automations')) } : null,
       };
     } catch (e) {
       return { ...base, adds: [], can: [], conflicts: [], pages: [], problem: (e as Error).message, answers: {}, update: null };
@@ -961,6 +996,10 @@ export class WorkspaceService implements WorkerApi {
 
   async automationJsResult(id: string, answer: { allowed: boolean; reason?: string }): Promise<void> {
     this.ws?.automation?.jsResult(id, answer);
+  }
+
+  async automationRetry(ruleId: string, page: string | null): Promise<void> {
+    await this.ws?.automation?.retry(ruleId, page);
   }
 
   async automationSetDevice(name: string): Promise<void> {
@@ -1569,6 +1608,7 @@ export class WorkspaceService implements WorkerApi {
 
   async readPage(p: string): Promise<PageData> {
     const page = normalizePagePath(p);
+    await this.confine(page);
     try {
       const buf = await fs.readFile(this.abs(page));
       const mtimeMs = (await fs.stat(this.abs(page))).mtimeMs;
@@ -1645,6 +1685,7 @@ export class WorkspaceService implements WorkerApi {
 
   private async writePageNow(page: string, text: string, baseHash: string | null, deferIndex: boolean): Promise<WriteResult> {
     const o = this.open;
+    await this.confine(page);
     const file = this.abs(page);
     let diskHash: string | null = null;
     try {
@@ -1766,6 +1807,7 @@ export class WorkspaceService implements WorkerApi {
         text = content === undefined ? made : mergeWithTemplate(made, content);
       }
     }
+    await this.confine(parent === null ? '' : pageFolder(parent));
     const created = await o.tree.createPage(parent, stem, text ?? (ext === '.md' ? `# ${title}\n\n` : ext === '.canvas' ? EMPTY_CANVAS : ext === '.view' ? NEW_VIEW_FILE : ''), ext);
     await o.index.refresh([created]);
     await this.stampTodayDefaults(o, created);

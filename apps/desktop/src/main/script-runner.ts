@@ -1,16 +1,18 @@
 /**
  * The Run button of a code block marked as a shell script (sh, bash, zsh, shell).
  *
- * The person clicks it on purpose, so unlike an automation it does not ask about each script. It asks once per workspace
- * ("run scripts from this workspace?") and remembers the answer in the app's data folder, never in the workspace itself:
- * a workspace is synced and shared, and must not be able to vouch for its own scripts. Scripts run in the folder of the page
- * (inside the workspace), with the same short environment as automation commands plus CAVE_* values.
+ * The person clicks it on purpose, so the click is the consent: it asks once per workspace ("run scripts from this
+ * workspace?"), and again only for a block that changed by something other than the person since they last wrote or ran
+ * it, or one that needs full access (see `decide`, permission-center.ts). Scripts run in the folder of the page (inside the
+ * workspace), in the sandbox (sandbox.ts), with the same short environment as automation commands plus CAVE_* values. A
+ * script that uses sudo, or that the person runs in a terminal, has full access (the terminal is outside the sandbox).
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanEnv, confineCwd, runCommand, type ShellRequest } from './automation-shell';
+import { sandboxEnv } from './sandbox';
 
 export interface ScriptResult {
   ran: boolean;
@@ -61,18 +63,21 @@ export function findTerminal(file: string, pathVar: string = process.env.PATH ??
  * Write the script to a private temporary folder and open it in a terminal window, where sudo can ask for the password.
  * The window waits for Enter at the end so the output can be read, and the temporary files remove themselves.
  */
-function openInTerminal(o: { shell: string; code: string; cwd: string; env: Record<string, string>; log: (m: string) => void; launch?: typeof findTerminal }): ScriptResult {
+function openInTerminal(o: { shell: string; code: string; cwd: string; env: Record<string, string>; log: (m: string) => void; launch?: typeof findTerminal; wrap?: (p: { cmd: string; args: string[] }, dir: string) => { cmd: string; args: string[] } }): ScriptResult {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cave-run-'));
   const body = path.join(dir, 'script');
   const wrapper = path.join(dir, 'run.sh');
   fs.writeFileSync(body, `${o.code}\n`, { mode: 0o600 });
+  const program = o.wrap ? o.wrap({ cmd: o.shell, args: [body] }, dir) : { cmd: o.shell, args: [body] };
+  // in the sandbox the script gets no session bus, display or SSH agent (see sandbox.ts)
+  const run = `${o.wrap ? 'env -u DBUS_SESSION_BUS_ADDRESS -u DISPLAY -u WAYLAND_DISPLAY -u SSH_AUTH_SOCK -u XAUTHORITY CAVE_SANDBOX=1 ' : ''}${[program.cmd, ...program.args].map(shq).join(' ')}`;
   const exports = Object.entries(o.env)
     .filter(([k]) => /^CAVE_/.test(k))
     .map(([k, v]) => `export ${k}=${shq(v)}`)
     .join('\n');
   fs.writeFileSync(
     wrapper,
-    `#!/bin/bash\ncd ${shq(o.cwd)} || exit 1\n${exports}\n${o.shell} ${shq(body)}\ncode=$?\necho\nif [ "$code" -eq 0 ]; then echo "[Finished. Press Enter to close this window.]"; else echo "[Finished with exit code $code. Press Enter to close this window.]"; fi\nread -r _\nrm -rf ${shq(dir)}\n`,
+    `#!/bin/bash\ncd ${shq(o.cwd)} || exit 1\n${exports}\n${run}\ncode=$?\necho\nif [ "$code" -eq 0 ]; then echo "[Finished. Press Enter to close this window.]"; else echo "[Finished with exit code $code. Press Enter to close this window.]"; fi\nread -r _\nrm -rf ${shq(dir)}\n`,
     { mode: 0o700 },
   );
   const t = (o.launch ?? findTerminal)(wrapper, o.env.PATH);
@@ -135,9 +140,13 @@ export async function runScript(o: {
   lang: string;
   /** Open it in a terminal window instead of running it here (needed when it asks for a password). Also chosen automatically for sudo. */
   terminal?: boolean;
-  trust: ScriptTrust;
-  /** Shows "run scripts from this workspace?"; resolves true for yes. */
-  ask: (root: string) => Promise<boolean>;
+  /**
+   * Whether and how it may run (asking the person if needed): in the sandbox, with full access, or not at all (null).
+   * `full`: it needs full access (sudo cannot work in the sandbox); `selfAuth`: it asks for the password itself.
+   */
+  decide: (o: { full: boolean; selfAuth: boolean }) => Promise<'contained' | 'full' | null>;
+  /** puts the program into the sandbox (contained runs only); `readOnly`: folders outside the workspace it must be able to read */
+  wrap?: (p: { cmd: string; args: string[] }, cwd: string, readOnly?: string[]) => { cmd: string; args: string[] };
   signal?: AbortSignal;
   baseEnv?: NodeJS.ProcessEnv;
   log?: (msg: string) => void;
@@ -146,10 +155,11 @@ export async function runScript(o: {
   const shell = SHELLS[o.lang.toLowerCase()];
   if (!shell) return { ran: false, reason: `“${o.lang}” is not a shell script.` };
   if (o.code.trim() === '') return { ran: false, reason: 'There is nothing to run.' };
-  if (!o.trust.isTrusted(o.root)) {
-    if (!(await o.ask(o.root))) return { ran: false, reason: 'Not run: you did not allow scripts from this workspace.' };
-    o.trust.trust(o.root);
-  }
+  const sudo = needsTerminal(o.code);
+  const inTerminal = o.terminal || sudo;
+  const mode = await o.decide({ full: sudo || !o.wrap, selfAuth: sudo });
+  if (mode === null) return { ran: false, reason: 'Not run.' };
+  const contained = mode === 'contained' && o.wrap;
   const folder = o.page ? path.dirname(o.page) : '';
   const cwd = confineCwd(o.root, folder === '.' ? '' : folder) ?? confineCwd(o.root, '');
   if (cwd === null) return { ran: false, reason: 'The workspace folder is not there.' };
@@ -161,13 +171,14 @@ export async function runScript(o: {
     CAVE_FOLDER: cwd,
     CAVE_TITLE: path.basename(o.page, path.extname(o.page)),
   });
-  if (o.terminal || needsTerminal(o.code)) {
+  if (inTerminal) {
     say(`script block (${o.lang}) in ${cwd}: ${o.code.split('\n')[0]}${o.code.includes('\n') ? ' …' : ''} (in a terminal)`);
-    return openInTerminal({ shell, code: o.code, cwd, env, log: say });
+    // a terminal outside the sandbox, the script inside it (unless it needs full access: sudo)
+    return openInTerminal({ shell, code: o.code, cwd, env, log: say, ...(contained ? { wrap: (p: { cmd: string; args: string[] }, dir: string) => o.wrap!(p, cwd, [dir]) } : {}) });
   }
   const req: ShellRequest = { ruleId: 'code-block', command: o.code, argv: null, cwd: null, timeoutMs: 600_000, env: {}, page: o.page, template: { command: o.code, argv: null, cwd: null, env: {} }, shell };
   say(`script block (${o.lang}) in ${cwd}: ${o.code.split('\n')[0]}${o.code.includes('\n') ? ' …' : ''}`);
-  const res = await runCommand(req, cwd, env, o.signal);
+  const res = await runCommand(req, cwd, contained ? sandboxEnv(env) : env, o.signal, contained ? (p) => o.wrap!(p, cwd) : undefined);
   say(`script block finished: code ${res.code}${res.timedOut ? ' (timed out)' : ''}${res.stopped ? ' (stopped)' : ''}`);
   const output = [res.stdout ?? '', res.stderr ?? ''].filter((t) => t !== '').join(res.stdout && res.stderr ? '\n' : '');
   return { ran: true, code: res.code, output, timedOut: res.timedOut, stopped: res.stopped };

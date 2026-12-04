@@ -6,7 +6,7 @@ import { PAGE_CM, SLIDE_PT, paginate, cropFractions, formatLen, parseDoc, pxToLe
 import { logLinesOfDay } from '../logText';
 import { latestOnly } from '../latestOnly';
 import { exportDiagrams } from '../diagrams/mermaid';
-import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, LogSource, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
+import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, LogSource, PermissionPrompt, PermissionStatus, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
 import { AUTO_FONT_SIZE, type Controller, type DialogSpec, type HelpPage, type NewPageMode } from '../controller';
 import { HELP_TOPICS } from '../helpTopics';
 import { ACCENT_FAMILIES, familyColor, familyOf } from '../color';
@@ -972,13 +972,13 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
         <section>
           <h3>Automations</h3>
           <p class="pref-hint">Rules (a <code>rules:</code> section in a settings file of a workspace's <code>.cave-notes</code> folder) react to changes in your notes and to dates and times. See docs/automation.md.</p>
-          {ctl.caps.shell && <Switch label="Let automations run shell commands" hint="Off by default. Each new command still asks you first, and a command that is edited asks again. Turning this on asks for confirmation." checked={s.automationShell} onChange={(v) => ctl.setPreferences({ automationShell: v })} />}
-          {ctl.caps.scriptRules && <Switch label="Let automations run JavaScript" hint="Off by default. Rules can then run short scripts that read and change the page they work on, in a sandbox with no access to files, the network or programs. Turning this on asks for confirmation." checked={s.automationJs} onChange={(v) => ctl.setPreferences({ automationJs: v })} />}
-          {ctl.caps.scriptRules && <Switch label="Ask before running a rule's JavaScript" hint="On by default. Each new script is shown to you first, and a script that is edited asks again. Turning this off (this computer only) asks for confirmation; scripts still need the switch above." checked={s.automationJsAsk} onChange={(v) => ctl.setPreferences({ automationJsAsk: v })} />}
+          {ctl.caps.shell && <ProgramsSwitch ctl={ctl} />}
+          {ctl.caps.scriptRules && <Switch label="Let automations run JavaScript" hint="Off by default. Scripts run in a sandbox: they change the page they work on, and nothing else." checked={s.automationJs} onChange={(v) => ctl.setPreferences({ automationJs: v })} />}
+          {ctl.caps.scriptRules && <Switch label="Show each script before it runs" hint="Off by default: the sandbox keeps scripts to their page. On: each new or changed script waits for your OK." checked={s.automationJsAsk} onChange={(v) => ctl.setPreferences({ automationJsAsk: v })} />}
           {ctl.caps.windows && <Switch label="Keep running in the background" hint="When the last window is closed, workspaces whose automations depend on dates or times stay active. Start Cave Notes again to show a window; quit from the tray icon (some desktops need an extension to show it) or after opening a window." checked={s.automationBackground} onChange={(v) => ctl.setPreferences({ automationBackground: v })} />}
           <div class="pref-row">
             <span class="pref-label">Approved and refused commands and scripts</span>
-            <button type="button" class="pill-button" onClick={() => void ctl.forgetScriptApprovals()} title="Forgets every command and script you allowed and every one you refused. Automations ask again before running a shell command or a script, and the Run button of a code block asks again in each workspace.">Forget all approvals and refusals</button>
+            <button type="button" class="pill-button" onClick={() => void ctl.forgetScriptApprovals()} title="Forgets every program, script and plugin you allowed or refused, and takes back full access given with your password. Each asks again the next time.">Forget all approvals and refusals</button>
           </div>
           <label class="pref-row">
             <span class="pref-label">Name of this computer in rules</span>
@@ -1504,7 +1504,7 @@ function ActivityDialog({ ctl }: { ctl: Controller }): JSX.Element {
         ) : (
           <ul class="plugin-list activity-list">
             {entries.map((e) => (
-              <li key={e.id} class="plugin-row activity-row">
+              <li key={e.id} class={`plugin-row activity-row${e.alert ? ' alert' : ''}`}>
                 <span class="pref-text">
                   <span class="pref-label">{e.text}</span>
                   <span class="pref-hint">{time(e.at)}{e.hidden ? ' · message hidden' : ''}{e.undo?.done ? ' · undone' : ''}</span>
@@ -2222,6 +2222,78 @@ function StyleEditor({ set, onChange }: { set: StyleSet; onChange: (s: StyleSet)
   );
 }
 
+/**
+ * A question about a permission (permissions.ts in the main process): who wants what, what that means, the details folded
+ * away. The safe answer has the focus, and Enter and Escape give it; the risky button wakes up after a moment and never
+ * answers to Enter, so a key pressed while typing elsewhere cannot allow anything.
+ */
+/**
+ * The switch for programs: its state is what the main process says (where the system password guards it, the app's own
+ * setting alone cannot turn it on), with a line on how it is guarded here.
+ */
+function ProgramsSwitch({ ctl }: { ctl: Controller }): JSX.Element {
+  const [st, setSt] = useState<PermissionStatus | null>(null);
+  const load = (): void => void ctl.permissionStatus().then(setSt).catch(() => undefined);
+  useEffect(load, [ctl.settings.value.automationShell]);
+  const guard = !st ? '' : st.problem ? `Off: the permissions file cannot be trusted (${st.problem}).` : `${st.gate === 'password' ? 'Turning this on takes your password.' : 'Turning this on asks you first.'} ${st.sandbox ? 'Programs run in a sandbox: they can change this workspace’s pages, and nothing else.' : 'There is no sandbox on this computer (install bubblewrap), so each program needs full access.'}`;
+  return (
+    <Switch
+      label="Let automations run programs"
+      hint={`Off by default. Each program still waits for your OK. ${guard}`}
+      checked={st?.shellOn ?? ctl.settings.value.automationShell}
+      onChange={(v) => {
+        ctl.setPreferences({ automationShell: v });
+        setTimeout(load, 300);
+      }}
+    />
+  );
+}
+
+export function PermissionHost({ ctl }: { ctl: Controller }): JSX.Element | null {
+  const q = ctl.permissionQuestion.value;
+  if (!q) return null;
+  return <PermissionDialog key={q.id} ctl={ctl} id={q.id} p={q.prompt} />;
+}
+
+function PermissionDialog({ ctl, id, p }: { ctl: Controller; id: string; p: PermissionPrompt }): JSX.Element {
+  const safe = useRef<HTMLButtonElement>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    safe.current?.focus();
+    const t = setTimeout(() => setReady(true), 1000);
+    return () => clearTimeout(t);
+  }, []);
+  const answer = (a: 'safe' | 'risky'): void => ctl.answerPermission(id, a);
+  return (
+    <div class="permission-layer">
+      <Modal title={p.title} onClose={() => answer('safe')}>
+        <div class={`permission-body${p.danger ? ' danger' : ''}`}>
+          <p class="dialog-body">{p.line}</p>
+          {p.details && (
+            <details class="permission-details">
+              <summary>Show details</summary>
+              <pre>{p.details}</pre>
+            </details>
+          )}
+          <div class="dialog-actions">
+            <button ref={safe} class="pill-button suggested" onClick={() => answer('safe')}>{p.safe}</button>
+            <button
+              class={`pill-button ${p.danger ? 'destructive' : ''}`}
+              disabled={!ready}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+              onClick={() => answer('risky')}
+            >
+              {p.risky}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
 export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
   const d = ctl.dialog.value;
   if (!d) return null;
@@ -2611,6 +2683,11 @@ function ImportDialog({ ctl, what }: { ctl: Controller; what: 'plugin' | 'style'
         ))}
       </fieldset>}
       {r.problem && <p class="pref-error" role="alert">{r.problem}</p>}
+      {r.update && r.update.gains.length > 0 && (
+        <p class="pref-error" role="alert">
+          <strong>New in this version:</strong> {r.update.gains.map((g) => g.text).join('; ')}. The old version could not.
+        </p>
+      )}
       {r.adds.length > 0 && (
         <>
           <h3 class="look-h">It adds</h3>
@@ -2630,7 +2707,7 @@ function ImportDialog({ ctl, what }: { ctl: Controller; what: 'plugin' | 'style'
       <div class="dialog-actions">
         <button type="button" class="pill-button" onClick={back}>Back</button>
         <button type="button" class="pill-button" onClick={() => ctl.closeDialog()}>Cancel</button>
-        <button type="button" class="pill-button suggested" disabled={busy || r.problem !== null} onClick={() => void install()}>{r.update ? 'Update' : 'Install'}</button>
+        <button type="button" class={`pill-button ${r.update && r.update.gains.length > 0 ? 'destructive' : 'suggested'}`} disabled={busy || r.problem !== null} onClick={() => void install()}>{r.update ? (r.update.gains.length > 0 ? 'Update and allow' : 'Update') : 'Install'}</button>
       </div>
     </Modal>
   );

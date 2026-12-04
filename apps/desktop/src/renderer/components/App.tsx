@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Controller } from '../controller';
-import { DialogHost } from './Dialogs';
+import { DialogHost, PermissionHost } from './Dialogs';
 import { EditorPane } from './EditorPane';
 import { narrow, sidebarFit, viewportWidth } from '../layout';
 import { HeaderBar } from './HeaderBar';
@@ -229,6 +229,7 @@ export function App({ ctl }: { ctl: Controller }): JSX.Element {
       <FileMenuHost ctl={ctl} />
       <Toasts ctl={ctl} />
       <DialogHost ctl={ctl} />
+      <PermissionHost ctl={ctl} />
     </div>
   );
 }

@@ -229,6 +229,16 @@ declare module '@cave-notes/core-automation' {
   export function coerceAnswers(ask: unknown[], answers: Record<string, unknown> | null | undefined): Record<string, unknown>;
   export function previewAnswers(ask: unknown[], answers: Record<string, unknown> | null | undefined): Record<string, unknown>;
   export function parseAutomations(text: string): { rules: Array<Record<string, any>>; settings: Record<string, unknown>; warnings: string[]; errors: string[] };
+  export function canonicalRule(raw: unknown): string;
+  export function stableJson(v: unknown): string;
+  export function describeSource(source: string): string;
+  export function pluginOfSource(source: string): string | null;
+  /** Where a request comes from: the rule's file (stamped by the loader), the rule as written, and whether the person started the run. */
+  export interface RuleOrigin {
+    source: string;
+    canonical: string;
+    interactive: boolean;
+  }
   export interface AutomationPageInfo {
     path: string;
     title: string;
@@ -244,6 +254,11 @@ declare module '@cave-notes/core-automation' {
     env: Record<string, string>;
     page: string;
     template: { command: string | null; argv: string[] | null; cwd: string | null; env: Record<string, unknown> };
+    /** contained: in the sandbox; full: with everything the person's account can do (needs their password) */
+    access: 'contained' | 'full';
+    source: string;
+    canonical: string;
+    interactive: boolean;
   }
   export interface JsSpec {
     ruleId: string;
@@ -251,6 +266,9 @@ declare module '@cave-notes/core-automation' {
     input: unknown;
     timeoutMs: number;
     page: string;
+    source: string;
+    canonical: string;
+    interactive: boolean;
   }
   /** What running a script gives back: its value and log lines, an error, or a refusal from the host. */
   export type JsResult = { ok: true; value: unknown; logs: string[] } | { ok: false; error: string; denied?: undefined } | { denied: true; reason: string; ok?: undefined };
@@ -280,6 +298,7 @@ declare module '@cave-notes/core-automation' {
     absolutePath(path: string): string;
     resolvePage(ref: string, fromPath: string): Promise<string | null>;
     readText(path: string): Promise<{ text: string; hash: string } | null>;
+    templateText?(name: string, from: string, title: string): Promise<string | null>;
     writeText(path: string, text: string, baseHash?: string): Promise<{ ok: boolean }>;
     setProperties(path: string, changes: Record<string, unknown>): Promise<{ changed: boolean }>;
     createPage(spec: { parent: string | null; name: string; content: string | null; path?: string }): Promise<{ path: string; created: boolean }>;
@@ -289,7 +308,7 @@ declare module '@cave-notes/core-automation' {
     onRun?(entry: LogEntry): void;
     shell(spec: ShellSpec): Promise<ShellResult>;
     js?(spec: JsSpec): Promise<JsResult>;
-    installAutomations?(spec: { ruleId: string; owner: string; file: string; content: string | null; remove: boolean; page: string }): Promise<{ changed?: boolean; created?: boolean; detail?: string; error?: string; denied?: boolean; reason?: string }>;
+    installAutomations?(spec: { ruleId: string; owner: string; file: string; content: string | null; remove: boolean; page: string; source: string; interactive: boolean }): Promise<{ changed?: boolean; created?: boolean; detail?: string; error?: string; denied?: boolean; reason?: string }>;
     loadState(): Promise<unknown>;
     saveState(state: unknown): Promise<void>;
     readDevices(): Promise<DeviceFile[]>;
@@ -320,6 +339,8 @@ declare module '@cave-notes/core-automation' {
   export function parseAutomations(text: string): { rules: Array<Record<string, unknown>>; warnings: string[]; errors: string[] };
   export class AutomationEngine {
     deviceName: string;
+    /** the rules as read (each with where it is written, `source`, and its text in a fixed form, `canonical`) */
+    rules: Array<{ id: string; name: string; source: string; canonical: string; enabled: boolean; usesShell: boolean }>;
     constructor(o: { host: AutomationHost; deviceId: string; deviceName?: string; log?: (level: string, msg: string) => void });
     load(text: string | null): Promise<{ rules: number; problems: Array<{ level: string; message: string }> }>;
     reload(text: string | null): Promise<{ rules: number; problems: Array<{ level: string; message: string }> }>;
@@ -359,6 +380,8 @@ declare module '@cave-notes/core-index/config' {
     owners: Record<string, string[]>;
     warnings: string[];
     invalid: boolean;
+    /** the settings file (relative to the folder) each entry of a list section came from */
+    itemSource: WeakMap<object, string>;
     /** the app's layer (plugins and styles of the app config folder), when `baseDir` was given; never written to */
     base?: Omit<WorkspaceConfig, 'dir' | 'base'>;
   }

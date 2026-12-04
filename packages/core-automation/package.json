@@ -11,10 +11,15 @@
   },
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "harden": "node --test --test-concurrency=1 \"harden/*.harden.js\"",
+    "harden:zones": "TZ=America/New_York npm run harden && TZ=Pacific/Auckland npm run harden && TZ=UTC npm run harden"
   },
   "dependencies": {
     "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0"
   },
   "license": "MIT"
 }

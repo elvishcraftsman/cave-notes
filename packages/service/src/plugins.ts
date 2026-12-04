@@ -425,6 +425,51 @@ function whenText(t: Record<string, unknown> | string): string {
   }
 }
 
+/** The programs the `run_shell` actions of a rule start: the first word of each command (or argv[0]). */
+function programsOf(node: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(node)) for (const x of node) programsOf(x, out);
+  else if (isMap(node)) {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === 'run_shell' && isMap(v)) {
+        const first = Array.isArray(v.argv) ? String(v.argv[0] ?? '') : typeof v.command === 'string' ? (v.command.trim().split(/\s+/)[0] ?? '') : '';
+        if (first) out.add(first.split('/').pop()!.slice(0, 40));
+      }
+      programsOf(v, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * What a new version can do that the installed one (its `automations` folder now) cannot: the abilities that matter for
+ * safety (programs, JavaScript, adding automations). An update that gains one asks again in plain words.
+ */
+export async function abilitiesGained(can: Capability[], installedAutomations: string): Promise<Array<{ kind: string; text: string }>> {
+  const had = new Set<string>();
+  let names: string[] = [];
+  try {
+    names = (await fs.readdir(installedAutomations)).filter((n) => /\.ya?ml$/i.test(n));
+  } catch {
+    /* none */
+  }
+  for (const n of names) {
+    let doc: unknown;
+    try {
+      doc = YAML.parse(text(await fs.readFile(path.join(installedAutomations, n))));
+    } catch {
+      continue;
+    }
+    for (const r of isMap(doc) && Array.isArray(doc.rules) ? doc.rules : []) {
+      if (!isMap(r)) continue;
+      const a = actionNames(r.do ?? r.actions);
+      if (a.has('run_shell')) had.add('runs-shell');
+      if (a.has('run_js')) had.add('runs-js');
+      if (a.has('install_automations')) had.add('installs-automations');
+    }
+  }
+  return can.filter((c) => ['runs-shell', 'runs-js', 'installs-automations'].includes(c.kind) && !had.has(c.kind)).map((c) => ({ kind: c.kind, text: c.text }));
+}
+
 /** What the content of a plugin can do, worked out from the content and from nothing else. */
 export function capabilitiesOf(pkg: PluginPackage, scope: PluginScope, values: Record<string, unknown>, ctx: { jsAllowed?: boolean } = {}): Capability[] {
   const out: Capability[] = [];
@@ -433,6 +478,7 @@ export function capabilitiesOf(pkg: PluginPackage, scope: PluginScope, values: R
   let js = false;
   let shell = false;
   let installs = false;
+  const programs = new Set<string>();
   for (const rel of pkg.manifest.automations) {
     let doc: unknown;
     try {
@@ -447,7 +493,10 @@ export function capabilitiesOf(pkg: PluginPackage, scope: PluginScope, values: R
       const names = actionNames(r.do ?? r.actions);
       if ([...names].some((n) => FILE_CHANGING.has(n))) changes.push(label);
       if (names.has('run_js')) js = true;
-      if (names.has('run_shell')) shell = true;
+      if (names.has('run_shell')) {
+        shell = true;
+        for (const p of programsOf(r.do ?? r.actions)) programs.add(p);
+      }
       if (names.has('install_automations')) installs = true;
       const triggers = list(r.on ?? r.trigger) as Array<Record<string, unknown> | string>;
       const selfStarting = triggers.filter((t) => {
@@ -460,7 +509,7 @@ export function capabilitiesOf(pkg: PluginPackage, scope: PluginScope, values: R
   if (changes.length > 0) out.push({ kind: 'changes-pages', text: `Changes pages: ${changes.join(', ')}` });
   if (own.length > 0) out.push({ kind: 'runs-on-its-own', text: `Runs on its own: ${own.join('; ')}` });
   if (js) out.push({ kind: 'runs-js', text: ctx.jsAllowed === false ? 'Runs JavaScript (needs “Let automations run JavaScript” in Preferences, which is off)' : 'Runs JavaScript' });
-  if (shell) out.push({ kind: 'runs-shell', text: 'Runs programs on this computer', warn: true });
+  if (shell) out.push({ kind: 'runs-shell', text: `Runs programs on this computer${programs.size > 0 ? `: ${[...programs].sort().join(', ')}` : ''}`, warn: true });
   if (installs) out.push({ kind: 'installs-automations', text: 'Installs further automations' });
   if (pkg.manifest.definitions.length > 0) out.push({ kind: 'changes-definitions', text: 'Adds to how your pages are described (attributes, saved searches, relations)' });
   if (scope === 'shared') out.push({ kind: 'shared', text: 'Shared with every workspace that opens this one', warn: true });

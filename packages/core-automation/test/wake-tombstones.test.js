@@ -273,3 +273,22 @@ test('the tombstones setting is checked', () => {
   }
   assert.equal(parseAutomations('settings: { wake_delay: 5min }\nrules: []').settings.wakeDelayMs, 300_000);
 });
+
+test('a change that sync brings in right after waking, before the first tick, waits for sync too (found by the hardening run)', async () => {
+  const world = new World(new Date(2026, 10, 13, 8, 0));
+  const ws = new FakeWorkspace(world, { 'Tasks/A.md': task() });
+  otherComputer(world);
+  const { engine } = await makeEngine(world, ws, `
+rules:
+  - id: stamp
+    where: type:task
+    on: { change: complete, to: true }
+    do: [ { set_property: { completed_at: "\${today}" } } ]
+`, { id: 'desktop' });
+  await engine.tick();
+  world.advance(5 * 3600_000); // asleep; on waking, the watcher reports a page sync has just brought in, before any tick
+  ws.set('Tasks/A.md', task().replace('complete: false', 'complete: true'));
+  await changedAs(engine, 'external', 'Tasks/A.md');
+  assert.equal(front(ws, 'Tasks/A.md').completed_at, undefined, 'not acted on at once');
+  assert.ok(engine.holdUntil > world.t);
+});

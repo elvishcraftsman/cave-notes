@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   conflictMerge: 'ask',
   automationShell: false,
   automationJs: false,
-  automationJsAsk: true,
+  automationJsAsk: false,
   automationBackground: false,
   deviceName: '',
   openExternal: 'tab',
@@ -261,7 +261,7 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   if (!['ask', 'auto', 'never'].includes(v.conflictMerge)) v.conflictMerge = 'ask';
   v.automationShell = raw.automationShell === true;
   v.automationJs = raw.automationJs === true;
-  v.automationJsAsk = raw.automationJsAsk !== false;
+  v.automationJsAsk = raw.automationJsAsk === true; // off unless the person asked to see each script (they run in a sandbox)
   v.automationBackground = raw.automationBackground === true;
   v.spellcheck = raw.spellcheck !== false;
   v.fixCapitals = raw.fixCapitals !== false;

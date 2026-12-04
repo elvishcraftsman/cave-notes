@@ -178,11 +178,30 @@ export function previewAnswers(ask, answers) {
   return values;
 }
 
+/** JSON with the keys of every object in order: the same rule gives the same text however its YAML was written. */
+export function stableJson(v) {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (isMap(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+/**
+ * A rule as text, for permissions: everything its author wrote, in a fixed form. A permission given to a rule is given to
+ * exactly this; a change anywhere in the rule (its trigger, its `where`, an action) asks again.
+ */
+export function canonicalRule(raw) {
+  if (!isMap(raw)) return stableJson(raw);
+  const { __source: _s, __conflict: _c, ...rest } = raw;
+  return stableJson(rest);
+}
+
 function normalizeRule(raw, index, seen) {
   if (!isMap(raw)) throw new Error('a rule is a mapping with id, on and do');
   const id = typeof raw.id === 'string' ? raw.id.trim() : '';
   if (!/^[A-Za-z0-9][\w.-]{0,63}$/.test(id)) throw new Error('every rule needs an "id" of letters, digits, - _ . (it names the rule in the log)');
   if (seen.has(id)) throw new Error(`the id "${id}" is used twice`);
+  // set by the loader: the same id in two files (neither runs, or one would take the other's place and permissions)
+  if (typeof raw.__conflict === 'string') throw new Error(`the id "${id}" is also used in ${describeSource(raw.__conflict)}, so neither runs; give one of them another id`);
   const onRaw = raw.on ?? raw.trigger;
   if (onRaw === undefined) throw new Error('the rule has no "on:" trigger');
   const list = Array.isArray(onRaw) ? onRaw : [onRaw];
@@ -246,8 +265,39 @@ function normalizeRule(raw, index, seen) {
     usesShell: shell,
     warnings,
     index,
-    definition: ruleDefinition(raw),
+    definition: ruleDefinition(canonicalShown(raw)),
+    // where the rule is written (set by the loader, never by the rule): "workspace:<file>", "app:<file>", "shared", or "unknown"
+    source: typeof raw.__source === 'string' ? raw.__source : 'unknown',
+    canonical: canonicalRule(raw),
   };
+}
+
+/** The rule as its author wrote it, without what the loader added. */
+function canonicalShown(raw) {
+  if (!isMap(raw)) return raw;
+  const { __source: _s, __conflict: _c, ...rest } = raw;
+  return rest;
+}
+
+/**
+ * Where a rule is written, in words: the plugin it belongs to, or the settings file. `source` is what the loader stamped:
+ * `workspace:plugins/Invoice Maker/automations/main.yaml`, `app:plugins/x.yaml`, `workspace:automations.yaml`, `shared`.
+ */
+export function describeSource(source) {
+  const s = String(source ?? '');
+  if (s === 'shared') return 'rules shared by another workspace';
+  const m = /^(workspace|app):(.*)$/.exec(s);
+  if (!m) return 'an unknown file';
+  const plugin = pluginOfSource(s);
+  if (plugin) return `the plugin “${plugin}”${m[1] === 'app' ? ' (installed for every workspace)' : ''}`;
+  return `${m[1] === 'app' ? 'the app’s settings file' : '.cave-notes/'}${m[1] === 'app' ? ` ${m[2]}` : m[2]}`;
+}
+
+/** The plugin a rule belongs to, by its source: an installed plugin's folder, or a single plugin file; null for the main folder. */
+export function pluginOfSource(source) {
+  const m = /^(?:workspace|app):plugins\/([^/]+)(?:\/|$)/.exec(String(source ?? ''));
+  if (!m) return null;
+  return m[1].replace(/\.ya?ml$/i, '');
 }
 
 /** The rule as it was written, as YAML text (for showing it to the person). */

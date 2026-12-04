@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { World, FakeWorkspace, makeEngine, changed } from './helpers.js';
+import { World, FakeWorkspace, makeEngine, changed, changedAs } from './helpers.js';
 
 const page = (v) => `---\nkind: task\nvalue: ${v}\n---\n# T\n`;
 
@@ -66,4 +66,36 @@ rules:
   }
   assert.equal(host.logs.filter((l) => l.status === 'failed').length, 30);
   assert.ok(host.logs.some((l) => /failed on this page 30 times/.test(l.detail)));
+});
+
+test('a run that waited its turn is held to the same limit when its turn comes (found by the hardening run)', async () => {
+  const rules = `
+settings: { sync_delay: 5min }
+rules:
+  - id: copy
+    where: kind:task
+    on: [ { change: value }, { change: other } ]
+    do:
+      - set_property: { copied: "\${this.value}-\${this.other}" }
+      - notify: copied
+`;
+  const w = new World();
+  const ws = new FakeWorkspace(w, { 'T.md': `---\nkind: task\nvalue: v0\nother: o0\n---\n# T\n` });
+  w.devices.set('laptop', { id: 'laptop', name: 'laptop', seen: w.t, fired: {} }); // another computer is on: a change from outside waits
+  const { engine, host } = await makeEngine(w, ws, rules, { id: 'desktop' });
+  const set = (k, v) => ws.set('T.md', ws.text('T.md').replace(new RegExp(`${k}: .*`), `${k}: ${v}`));
+  set('other', 'o1');
+  await changedAs(engine, 'external', 'T.md'); // waits its turn (5 minutes)
+  for (let i = 1; i <= 6; i++) {
+    w.advance(40_000); // apart enough that the person's edits are not taken for the rule's own (30 s)
+    set('value', `v${i}`);
+    await changedAs(engine, 'local', 'T.md'); // the person's own edits run at once
+    await engine.tick();
+  }
+  for (let i = 0; i < 4; i++) {
+    w.advance(30_000);
+    await engine.tick();
+  }
+  assert.equal(host.logs.filter((l) => l.status === 'done').length, 6);
+  assert.ok(host.logs.some((l) => /6 times in 10 minutes/.test(l.detail)));
 });

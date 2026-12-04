@@ -334,13 +334,15 @@ rules:
       expect(req).toMatchObject({ ruleId: 'setup', file: 'extra.yaml', remove: false, created: true });
       expect(req.summary).toMatchObject({ js: true, shell: false, installs: false });
       expect(req.summary.rules.map((r) => r.id)).toEqual(['from-extra']);
-      expect(req.content).toContain('# installed by "demo"');
+      // the owner is where the installing rule is written (its settings file), with the name it gave: no rule can claim another's
+      expect(req.content).toContain('# installed by "automations.yaml/demo"');
+      expect(req).toMatchObject({ source: 'workspace:automations.yaml', interactive: true });
       expect(await exists('.cave-notes/plugins/extra.yaml')).toBe(false); // nothing is written before the answer
       await svc.automationRulesResult(req.id, { allowed: true });
       const res = await run;
       expect(res.status).toBe('done');
       const file = await read('.cave-notes/plugins/extra.yaml');
-      expect(file.split('\n')[0]).toBe('# installed by "demo"');
+      expect(file.split('\n')[0]).toBe('# installed by "automations.yaml/demo"');
       expect(file).toContain('- id: from-extra');
       expect(await exists('N/Made.md')).toBe(true);
 

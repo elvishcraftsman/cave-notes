@@ -145,9 +145,14 @@ defAction('create_page', {
   async run(ctx, a) {
     let content = a.content;
     if (content === null && a.template) {
-      const t = await ctx.api.readText(await ctx.api.resolvePage(String(a.template), ctx.page.path) ?? '');
-      if (!t) throw new Error(`template page "${a.template}" was not found`);
-      content = t.text;
+      // a template first (the workspace's, a plugin's, hidden ones included, or the app's), as New Page finds it; then any page
+      const made = ctx.api.templateText ? await ctx.api.templateText(String(a.template), ctx.page.path, String(a.name)) : null;
+      if (made !== null && made !== undefined) content = made;
+      else {
+        const t = await ctx.api.readText(await ctx.api.resolvePage(String(a.template), ctx.page.path) ?? '');
+        if (!t) throw new Error(`template page "${a.template}" was not found`);
+        content = t.text;
+      }
     }
     const r = await ctx.api.createPage({ parent: a.in === null ? null : String(a.in), name: String(a.name), content: content === null ? null : String(content) });
     ctx.vars.created = { path: r.path, title: String(a.name), existed: !r.created };
@@ -160,6 +165,24 @@ defAction('create_page', {
 });
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
+const lf = (t) => t.replace(/\r\n/g, '\n');
+
+/** The line numbers (from 0) inside fenced code blocks, the fence lines included: what looks like a task or heading there is code. */
+export function codeLines(lines) {
+  const out = new Set();
+  let fence = null; // the open fence: its character and length
+  lines.forEach((l, i) => {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+    if (fence) {
+      out.add(i);
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && /^ {0,3}(`{3,}|~{3,})\s*$/.test(l)) fence = null;
+    } else if (m) {
+      out.add(i);
+      fence = m[1];
+    }
+  });
+  return out;
+}
 
 /** Insert text at the end of a page, or at the end of one of its sections. List items join the list above them. */
 export function insertText(text, add, heading = null) {
@@ -173,12 +196,13 @@ export function insertText(text, add, heading = null) {
     return `${body}${eol}${joins(last) ? '' : eol}${block}${eol}`;
   }
   const lines = text.split(/\r?\n/);
-  const at = lines.findIndex((l) => new RegExp(`^#{1,6}\\s+${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*#*\\s*$`, 'i').test(l));
+  const code = codeLines(lines);
+  const at = lines.findIndex((l, i) => !code.has(i) && new RegExp(`^#{1,6}\\s+${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*#*\\s*$`, 'i').test(l));
   if (at < 0) return `${text.replace(/\s+$/, '')}${eol}${eol}## ${heading}${eol}${eol}${block}${eol}`;
   const level = /^#+/.exec(lines[at])[0].length;
   let end = lines.length;
   for (let i = at + 1; i < lines.length; i++) {
-    const m = /^(#{1,6})\s/.exec(lines[i]);
+    const m = code.has(i) ? null : /^(#{1,6})\s/.exec(lines[i]);
     if (m && m[1].length <= level) {
       end = i;
       break;
@@ -207,7 +231,8 @@ defAction('append_to_page', {
     }
     const cur = await ctx.api.readText(path);
     if (!cur) throw new Error(`page "${path}" has no file`);
-    if (cur.text.includes(String(a.text).trim())) return { status: 'skipped', detail: 'text already there' };
+    // compared with \n line endings on both sides: the text is written with the page's own (\r\n on some pages)
+    if (lf(cur.text).includes(lf(String(a.text)).trim())) return { status: 'skipped', detail: 'text already there' };
     const next = insertText(cur.text, String(a.text), a.heading === null ? null : String(a.heading));
     const w = await ctx.api.writeText(path, next, cur.hash);
     if (!w.ok) throw new Error(`${path} changed while the rule ran; nothing was written (it will be tried again on the next change)`);
@@ -269,9 +294,10 @@ defAction('transform_text', {
 /** The unfinished tasks of a text: each `- [ ]` line with the indented lines beneath it. */
 export function findOpenTasks(text) {
   const lines = text.split(/\r?\n/);
+  const code = codeLines(lines); // a task in a code block is an example, not a task
   const out = [];
   for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*)[-*+]\s+\[ \]\s+\S/.exec(lines[i]);
+    const m = code.has(i) ? null : /^(\s*)[-*+]\s+\[ \]\s+\S/.exec(lines[i]);
     if (!m) continue;
     const indent = m[1].length;
     let j = i + 1;
@@ -306,18 +332,48 @@ defAction('copy_tasks', {
     }
     const dst = await ctx.api.readText(to);
     if (!dst) throw new Error(`"${to}" has no file`);
-    const fresh = tasks.filter((t) => !dst.text.includes(t.lines[0].trim()));
-    if (fresh.length > 0) {
-      const block = fresh.map((t) => t.lines.join('\n')).join('\n');
-      const w = await ctx.api.writeText(to, insertText(dst.text, block, a.heading === null ? null : String(a.heading)), dst.hash);
+    let text = dst.text;
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const OPEN = /^\s*[-*+]\s+\[ \]\s/;
+    const indentOf = (l) => /^\s*/.exec(l)[0].length;
+    // a task the target already has may still lack some of its open sub-tasks: they go in under it there
+    let merged = 0;
+    for (const t of tasks) {
+      if (!text.includes(t.lines[0].trim())) continue;
+      const missing = [];
+      for (let j = 1; j < t.lines.length; j++) {
+        if (!OPEN.test(t.lines[j])) continue;
+        let k = j + 1;
+        while (k < t.lines.length && indentOf(t.lines[k]) > indentOf(t.lines[j])) k++;
+        if (!text.includes(t.lines[j].trim())) missing.push(...t.lines.slice(j, k));
+        j = k - 1;
+      }
+      if (missing.length === 0) continue;
+      const ls = text.split(/\r?\n/);
+      const code = codeLines(ls);
+      const at = ls.findIndex((l, i) => !code.has(i) && l.trim() === t.lines[0].trim());
+      if (at < 0) continue; // the task's text is there, but not as a task line of its own: leave it be
+      let end = at + 1;
+      while (end < ls.length && ls[end].trim() !== '' && indentOf(ls[end]) > indentOf(ls[at])) end++;
+      ls.splice(end, 0, ...missing);
+      text = ls.join(eol);
+      merged += missing.filter((l) => OPEN.test(l)).length;
+    }
+    const fresh = tasks.filter((t) => !text.includes(t.lines[0].trim()));
+    if (fresh.length > 0) text = insertText(text, fresh.map((t) => t.lines.join('\n')).join('\n'), a.heading === null ? null : String(a.heading));
+    if (text !== dst.text) {
+      const w = await ctx.api.writeText(to, text, dst.hash);
       if (!w.ok) throw new Error(`${to} changed while the rule ran; nothing was written`);
     }
     if (a.mode === 'move') {
       const lines = src.text.split(/\r?\n/);
-      for (const t of tasks) lines[t.start] = lines[t.start].replace('[ ]', '[>]');
-      await ctx.api.writeText(from, lines.join(src.text.includes('\r\n') ? '\r\n' : '\n'), src.hash);
+      // every open task or sub-task that is in the target now is marked moved here (one that did not get there stays open)
+      for (const t of tasks) for (let i = t.start; i < t.end; i++) if (OPEN.test(lines[i]) && text.includes(lines[i].trim())) lines[i] = lines[i].replace('[ ]', '[>]');
+      const next = lines.join(src.text.includes('\r\n') ? '\r\n' : '\n');
+      if (next !== src.text) await ctx.api.writeText(from, next, src.hash);
     }
-    return fresh.length > 0 ? `carried ${fresh.length} task(s) to ${to}` : { status: 'skipped', detail: 'tasks already there' };
+    if (fresh.length === 0 && merged === 0) return { status: 'skipped', detail: 'tasks already there' };
+    return `carried ${fresh.length + merged} task(s) to ${to}`;
   },
 });
 
@@ -512,11 +568,18 @@ defAction('run_shell', {
     const hasArgv = Array.isArray(a.argv) && a.argv.length > 0;
     if (hasCmd === hasArgv) bad('run_shell needs exactly one of "command" (a shell command line) or "argv" (a program and its arguments)');
     if (hasArgv && !a.argv.every((x) => typeof x === 'string' || typeof x === 'number')) bad('argv must be a list of text');
+    // the program itself is written in the rule: a value from a page can fill in an argument, never choose what runs
+    if (hasArgv && /\$\{/.test(String(a.argv[0]))) bad('argv: the program (the first item) must be written out, not taken from a page with ${...}');
     let timeout = a.timeout ?? 30_000;
     if (typeof timeout === 'string') timeout = parseDuration(timeout).n * ({ s: 1000, min: 60_000, h: 3_600_000 }[parseDuration(timeout).unit] ?? bad('timeout: use ms, or s, min, h'));
     if (typeof timeout !== 'number' || !(timeout > 0)) bad('timeout must be a positive number of milliseconds');
     if (a.env !== undefined && !isMap(a.env)) bad('env must be a mapping');
+    // contained (the default): the program runs in a sandbox that can change the workspace's pages and nothing else of yours.
+    // full: it can do anything you can; that needs your password.
+    const access = a.access ?? 'contained';
+    if (access !== 'contained' && access !== 'full') bad('access is contained (the default) or full');
     const out = {
+      access,
       command: hasCmd ? a.command : null,
       argv: hasArgv ? a.argv.map(String) : null,
       cwd: a.cwd ?? null,
@@ -531,6 +594,7 @@ defAction('run_shell', {
   async run(ctx, a) {
     const raw = ctx.rawArgs ?? a;
     const spec = {
+      access: a.access,
       command: a.command,
       argv: a.argv,
       cwd: a.cwd,

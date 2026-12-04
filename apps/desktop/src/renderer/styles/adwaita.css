@@ -1470,3 +1470,15 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .slide-item.active .slide-card { border-color: var(--accent-bg, #3584e4); box-shadow: 0 0 0 1px var(--accent-bg, #3584e4); }
 .slide-card-title { font-weight: 700; font-size: 0.95em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slide-card-body { font-size: 0.8em; opacity: 0.75; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+
+/* ---- permissions (see permissions.ts in the main process) ---- */
+/* red messages: something the person should know about what automations may do; kept red in the history too */
+.toast.alert { background: var(--destructive-bg); }
+.toast.alert .toast-action { color: #fff; text-decoration: underline; }
+.activity-row.alert .pref-label { color: var(--destructive-color, var(--destructive-bg)); font-weight: 600; }
+/* a permission question lies above any other dialog */
+.permission-layer .backdrop { z-index: 80; }
+.permission-body.danger .dialog-body { color: var(--destructive-color, var(--destructive-bg)); font-weight: 600; }
+.permission-details { margin: 4px 0 8px; }
+.permission-details summary { cursor: pointer; opacity: 0.8; }
+.permission-details pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--mono-font, monospace); font-size: 0.85em; background: var(--card-bg, rgba(127, 127, 127, 0.1)); padding: 8px 10px; border-radius: 8px; }

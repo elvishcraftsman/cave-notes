@@ -82,6 +82,24 @@ describe('installing a plugin package', () => {
     expect((await svc.templatesFor(null)).templates.map((t) => t.name)).toContain('Till Count');
   });
 
+  it('an automation makes pages from the plugin’s hidden template', async () => {
+    const files = pack({
+      'plugin.yaml': 'plugin:\n  id: rec\n  name: Rec\n  version: 1.0.0\n  description: Records.\nautomations:\n  - automations/rec.yaml\ntemplates:\n  - path: templates/Record.md\n    hidden: true\n',
+      'automations/rec.yaml': 'rules:\n  - id: rec\n    on: button\n    do:\n      - create_page: { name: "R1", in: Home, template: Record, properties: { n: 3 } }\n',
+      'templates/Record.md': '---\nkind: record\n---\n# {{title}}\n\nA record.\n',
+    });
+    expect(await svc.pluginInstall({ files, scope: 'workspace' })).toMatchObject({ ok: true });
+    // not offered to people, but found by the automation
+    expect((await svc.templatesFor(null)).templates.map((t) => t.name)).not.toContain('Record');
+    for (let i = 0; i < 100 && (await svc.automationButtonAsk('rec', 'Home.md').catch(() => null)) === null; i++) await new Promise((r) => setTimeout(r, 25));
+    const res = await svc.automationButton('rec', 'Home.md', {});
+    expect(res.status, JSON.stringify(res)).toBe('done');
+    const made = await fs.readFile(path.join(root, 'Home/R1.md'), 'utf8');
+    expect(made).toContain('kind: record');
+    expect(made).toContain('# R1');
+    expect(made).not.toContain('hidden');
+  });
+
   it('installs for the whole app, where every workspace sees its automations', async () => {
     const r = await svc.pluginInstall({ files: FILES, scope: 'app' });
     expect(r.ok).toBe(true);

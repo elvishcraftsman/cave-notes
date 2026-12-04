@@ -56,7 +56,7 @@ export function codeBlocks(state: EditorState, range?: { from: number; to: numbe
     to: range?.to,
     enter: (n) => {
       if (n.name === 'FencedCode') {
-        const info = /^\s*(?:```|~~~)\s*([^\s`]*)(.*)$/.exec(state.doc.lineAt(n.from).text);
+        const info = /^\s*(?:`{3,}|~{3,})\s*([^\s`]*)(.*)$/.exec(state.doc.lineAt(n.from).text);
         const lang = (info?.[1] ?? '').toLowerCase();
         // a shell block opens a terminal unless it says `no-terminal` after the language (then it runs quietly, output in a panel)
         const quiet = /(^|\s)no-?terminal(\s|$)/i.test(info?.[2] ?? '');

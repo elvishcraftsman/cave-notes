@@ -162,6 +162,24 @@ export interface EditorOptions {
 /** True in the state of a document shown as plain text (a YAML settings file): no Markdown preview, outline or title. */
 export const plainMode = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
 
+/**
+ * True in the state of a page shown before its workspace is open (see `load`'s `early`): the Markdown is drawn, but nothing
+ * the workspace draws or answers (```view and diagram blocks, embeds, images, link colours, `[[` suggestions, drops).
+ */
+export const earlyMode = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
+
+/** The options with every part that needs the workspace taken away (see `earlyMode`). */
+function withoutWorkspace(o: EditorOptions): EditorOptions {
+  const {
+    viewBlock: _viewBlock, embed: _embed, codeRun: _codeRun, onExportTable: _onExportTable, linkStatus: _linkStatus, resolveAsset: _resolveAsset,
+    wikilinkCompletions: _wikilinkCompletions, createLinkedPage: _createLinkedPage, schemaAttributes: _schemaAttributes, savedQueryNames: _savedQueryNames,
+    viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onDropPage: _onDropPage, onDropFile: _onDropFile,
+    onRunAutomation: _onRunAutomation, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
+    ...rest
+  } = o;
+  return rest;
+}
+
 const plainTheme = EditorView.theme({
   '.cm-content': { fontFamily: 'var(--mono-font, monospace)', fontSize: 'var(--mono-font-size, 0.9em)' },
 });
@@ -238,6 +256,8 @@ export class NoteEditor {
   /** the last report to `onSelection` was for a non-empty selection */
   private hadSelection = false;
   private readonly plainExtensions: Extension;
+  /** made the first time a page is shown before its workspace is open */
+  private earlyExtensions: Extension | null = null;
   private outlineLists = false;
   private readonly listCompartment = new Compartment();
   /** `cm-wrapcode` on the editor's element. Set through CodeMirror (not with classList): it rewrites that element's class on every focus change, which used to switch wrapping off again. */
@@ -262,7 +282,7 @@ export class NoteEditor {
     this.tuneAndroidInput(this.view);
     // a drag over the empty part of the pane (below a short page, beside the text) is a drop target too: the handlers on the
     // text itself only see what is over the text
-    const outside = (e: Event): boolean => !this.view.contentDOM.contains(e.target as Node | null);
+    const outside = (e: Event): boolean => !this.view.contentDOM.contains(e.target as Node | null) && !this.view.state.facet(earlyMode);
     this.hostDrag = (e: DragEvent): void => {
       if (outside(e)) this.dragOver(e, this.view);
     };
@@ -337,12 +357,13 @@ export class NoteEditor {
     return true;
   }
 
-  private buildExtensions(): Extension {
-    const o = this.opts;
+  private buildExtensions(early = false): Extension {
+    const o = early ? withoutWorkspace(this.opts) : this.opts;
     const ctrlClass = (on: boolean, view: EditorView): void => {
       view.dom.classList.toggle('cm-ctrl-held', on);
     };
     return [
+      early ? earlyMode.of(true) : [],
       history(),
       drawSelection(),
       replaceWrappingMark(o.smartQuotes !== false), // a lone quote or bracket that is selected is replaced, not wrapped
@@ -369,8 +390,8 @@ export class NoteEditor {
             e.preventDefault();
             return true;
           },
-          dragover: (e, view) => this.dragOver(e, view),
-          drop: (e, view) => this.dropped(e, view),
+          dragover: (e, view) => !early && this.dragOver(e, view),
+          drop: (e, view) => !early && this.dropped(e, view),
         }),
       ),
       o.formatMenu === false ? [] : formatMenu({ onSelection: o.selectionMenu !== false, ...(o.spell ? { spell: o.spell } : {}), ...(o.thesaurus ? { thesaurus: o.thesaurus } : {}), ...(o.savedViews ? { savedViews: o.savedViews } : {}) }),
@@ -610,8 +631,17 @@ export class NoteEditor {
     ];
   }
 
-  /** A fresh editor state (own undo history) for a document. Keep it to restore the page later. `plain`: show it as plain text. */
-  createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false): EditorState {
+  /**
+   * A fresh editor state (own undo history) for a document. Keep it to restore the page later. `plain`: show it as plain text.
+   * `early`: a Markdown page shown before its workspace is open (see `earlyMode`).
+   */
+  createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false, early = false): EditorState {
+    if (early && !plain && !canvas && !viewFile) {
+      this.earlyExtensions ??= this.buildExtensions(true);
+      // read-only here is only the moment the workspace takes over: no typing, but it looks the same (no full render, no link clicks)
+      const ext = readOnly ? [this.earlyExtensions, EditorState.readOnly.of(true), EditorView.editable.of(false)] : this.earlyExtensions;
+      return EditorState.create({ doc, extensions: ext });
+    }
     // a file that is not a canvas (not JSON, say) stays text: drawing on it would overwrite what someone wrote
     const asCanvas = canvas && !!this.opts.canvas && parseCanvas(doc).ok;
     const asViewFile = viewFile && !!this.opts.viewFile;
@@ -694,11 +724,14 @@ export class NoteEditor {
     });
   }
 
-  /** Show a document in a fresh state; `plain` shows it as plain text, as a settings file is shown. */
-  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean } = {}): void {
-    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true));
-    // footnotes that are out of order are put in order when a page is opened
-    const fixes = opts.plain || opts.readOnly || opts.viewFile ? [] : openingFixes(text);
+  /**
+   * Show a document in a fresh state; `plain` shows it as plain text, as a settings file is shown. `early`: a Markdown page
+   * whose workspace is not open yet, drawn without the parts the workspace draws (see `earlyMode`).
+   */
+  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean; early?: boolean } = {}): void {
+    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true));
+    // footnotes that are out of order are put in order when a page is opened (not before the workspace is open: that would be a change to save)
+    const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early ? [] : openingFixes(text);
     if (fixes.length > 0) this.applyChanges(fixes);
     this.titleTouched = false;
   }

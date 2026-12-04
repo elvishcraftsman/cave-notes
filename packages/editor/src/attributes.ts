@@ -80,7 +80,8 @@ class AttributeBarWidget extends WidgetType {
     return o.has === this.has && o.help === this.help;
   }
   override get estimatedHeight(): number {
-    return this.help ? 330 : 26;
+    // the floating bar (on a page with attributes) takes no height of its own
+    return this.help ? 330 : this.has ? 0 : 26;
   }
   override toDOM(view: EditorView): HTMLElement {
     // with attributes the bar takes no height of its own: its buttons float at the right end of the first attribute line

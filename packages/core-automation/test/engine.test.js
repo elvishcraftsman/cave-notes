@@ -372,16 +372,19 @@ test('two computers: the first acts, the second looks again and finds it done', 
   const desktop = await makeEngine(world, ws, RECUR, { id: 'desktop' });
   world.advance(15_000);
   ws.set('Tasks/Water.md', task('done'));
+  // where the change was made is not known (a change from elsewhere, as far as either can tell): both wait their turn
   await changed(laptop.engine, 'Tasks/Water.md');
-  assert.ok(ws.has('Tasks/Water plants 2026-10-22.md'));
-
-  world.advance(3000); // the change reaches the desktop (already carrying the laptop's edits)
+  world.advance(3000);
   await changed(desktop.engine, 'Tasks/Water.md');
-  assert.equal(desktop.engine.state.pending.length, 1); // it waits its turn
-  world.advance(30_000);
-  await desktop.engine.tick();
+  assert.equal(laptop.engine.state.pending.length, 1);
   assert.equal(desktop.engine.state.pending.length, 1);
-  world.advance(40_000);
+  world.advance(60_000); // the laptop's turn (first in order)
+  await laptop.engine.tick();
+  await desktop.engine.tick();
+  assert.ok(ws.has('Tasks/Water plants 2026-10-22.md'));
+  assert.equal(desktop.engine.state.pending.length, 1);
+  world.advance(60_000); // the desktop's turn
+  await laptop.engine.tick();
   await desktop.engine.tick();
   assert.equal(desktop.engine.state.pending.length, 0);
   assert.equal(ws.paths().length, 2); // still one new task
@@ -406,6 +409,10 @@ test('two computers who both act while offline still make one new task', async (
   ws.set('Tasks/Water.md', task('done'));
   await changed(laptop.engine, 'Tasks/Water.md');
   await changed(desktop.engine, 'Tasks/Water.md');
+  // 15 quiet minutes look like waking up: both let sync catch up for wake_delay first, then both act, alone
+  world.advance(3 * MIN);
+  await laptop.engine.tick();
+  await desktop.engine.tick();
   assert.equal(ws.paths().length, 2);
   assert.equal(ws.front('Tasks/Water.md').completed_at, '2026-10-15');
 });
@@ -707,4 +714,51 @@ rules:
   relocate(ws, 'Tasks/A.md', 'Elsewhere/A.md');
   await engine.onChanges([{ path: 'Tasks/A.md', kind: 'deleted' }, { path: 'Elsewhere/A.md', kind: 'created' }], [{ from: 'Tasks/A.md', to: 'Elsewhere/A.md' }]);
   assert.equal(host.notifications.length, before);
+});
+
+test('append_to_page finds its text already there on a page with \\r\\n line endings (found by the hardening run)', async () => {
+  const world = new World();
+  const ws = new FakeWorkspace(world, { 'P.md': '# P\r\n\r\nSome text.\r\n' });
+  const { engine } = await makeEngine(world, ws, `
+rules:
+  - id: r
+    on: button
+    do: [ { append_to_page: { text: "two\\nlines" } } ]
+`);
+  await engine.runNow('r', { dry: false, path: 'P.md' });
+  const once = ws.text('P.md');
+  assert.equal(once, '# P\r\n\r\nSome text.\r\n\r\ntwo\r\nlines\r\n');
+  const [second] = await engine.runNow('r', { dry: false, path: 'P.md' });
+  assert.equal(second.status, 'skipped');
+  assert.equal(ws.text('P.md'), once);
+});
+
+test('copy_tasks with mode: move marks the sub-tasks that went along as moved too (found by the hardening run)', async () => {
+  const world = new World();
+  const ws = new FakeWorkspace(world, { 'Src.md': '- [ ] call Bob\n  - [ ] buy soil\n- [x] done\n', 'Dst.md': '' });
+  const { engine } = await makeEngine(world, ws, `
+rules:
+  - id: r
+    on: button
+    do: [ { copy_tasks: { from: Src, to: Dst, mode: move } } ]
+`);
+  await engine.runNow('r', { dry: false, path: 'Src.md' });
+  assert.equal(ws.text('Src.md'), '- [>] call Bob\n  - [>] buy soil\n- [x] done\n');
+  assert.equal(ws.text('Dst.md'), '- [ ] call Bob\n  - [ ] buy soil\n');
+  await engine.runNow('r', { dry: false, path: 'Src.md' });
+  assert.equal(ws.text('Src.md'), '- [>] call Bob\n  - [>] buy soil\n- [x] done\n', 'a second run finds nothing to do');
+});
+
+test('copy_tasks brings the open sub-tasks a task in the target lacks, under it there (found by the hardening run)', async () => {
+  const world = new World();
+  const ws = new FakeWorkspace(world, { 'Src.md': '- [ ] Notes\n  - [ ] buy soil\n', 'Dst.md': '# Dst\n\n- [ ] Notes\n- [ ] other\n' });
+  const { engine } = await makeEngine(world, ws, `
+rules:
+  - id: r
+    on: button
+    do: [ { copy_tasks: { from: Src, to: Dst, mode: move } } ]
+`);
+  await engine.runNow('r', { dry: false, path: 'Src.md' });
+  assert.equal(ws.text('Dst.md'), '# Dst\n\n- [ ] Notes\n  - [ ] buy soil\n- [ ] other\n');
+  assert.equal(ws.text('Src.md'), '- [>] Notes\n  - [>] buy soil\n');
 });

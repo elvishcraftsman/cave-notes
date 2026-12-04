@@ -526,6 +526,8 @@ export interface WorkerApi {
   automationShellResult(id: string, result: { code: number; stdout?: string; stderr?: string; timedOut?: boolean; denied?: boolean; reason?: string }): Promise<void>;
   /** (main process only) the name of this computer changed. */
   automationSetDevice(name: string): Promise<void>;
+  /** (main process only) The person allowed what a rule was waiting for (a program, a script, new rules): run it again for its page now. */
+  automationRetry(ruleId: string, page: string | null): Promise<void>;
   /** The day weeks start on changed (0 = Sunday): `$now.week` and views follow. */
   setFirstDay(day: number): Promise<void>;
   /** Index the pages of one folder that the index does not know yet (or knows in an older state), ahead of the full scan. */
@@ -938,6 +940,18 @@ export interface MainApi {
   stopScript(): Promise<void>;
   /** Forget which commands automations may run and which workspaces may run scripts (Preferences). */
   forgetScriptApprovals(): Promise<void>;
+  /** The answer to a question the main process asked in this window (`permission:ask`). */
+  permissionAnswer(id: string, answer: 'safe' | 'risky'): Promise<void>;
+  /** Review on a red message: the main process asks the question of the request that waits. */
+  permissionReview(id: string): Promise<void>;
+  /** Red messages that came while no window showed the workspace. */
+  permissionsPending(root: string): Promise<Array<{ text: string; review?: string }>>;
+  /** Whether automations may run programs, and how that is guarded on this computer. */
+  permissionStatus(): Promise<PermissionStatus>;
+  /** The person installed or updated a plugin, having seen what it can do: its commands are approved as it is now. */
+  approvePlugin(root: string, scope: 'workspace' | 'app' | 'shared', folder: string): Promise<void>;
+  /** Script blocks the person wrote (they are in a page the person just saved): running them asks nothing. */
+  noteScripts(root: string, codes: string[]): Promise<void>;
   /** Show a file or folder of an open workspace in the system file manager. Returns an error message, or '' when done. */
   revealPath(absPath: string): Promise<string>;
   /** The icon the system shows for a file inside an open workspace, as a data address (null if there is none). */
@@ -971,15 +985,38 @@ export interface MainApi {
 }
 
 /** Events carry the root of the workspace they come from as a second argument (see RawBridge.on). */
+/** How running programs is guarded here: the system password (a root-owned permissions file) or the app's own questions. */
+export interface PermissionStatus {
+  shellOn: boolean;
+  gate: 'password' | 'app';
+  /** programs run in a sandbox (bubblewrap) */
+  sandbox: boolean;
+  /** the permissions file is there but cannot be trusted (programs are off until that is fixed) */
+  problem: string | null;
+}
+
+/** A question as a window shows it (main process: permissions.ts). */
+export interface PermissionPrompt {
+  title: string;
+  line: string;
+  details?: string;
+  safe: string;
+  risky: string;
+  danger: boolean;
+  password: boolean;
+}
+
 export interface WorkerEvents {
   /** (main process only) an automation wants a system notification. */
   'automation:notify': { title: string; body: string; path: string | null };
   /** (main process only) an automation wants to run a shell command. The answer comes back through `automationShellResult`. */
-  'automation:shell': { id: string; root: string; spec: { ruleId: string; command: string | null; argv: string[] | null; cwd: string | null; timeoutMs: number; env: Record<string, string>; page: string; template: { command: string | null; argv: string[] | null; cwd: string | null; env: Record<string, unknown> } } };
+  'automation:shell': { id: string; root: string; spec: { ruleId: string; command: string | null; argv: string[] | null; cwd: string | null; timeoutMs: number; env: Record<string, string>; page: string; template: { command: string | null; argv: string[] | null; cwd: string | null; env: Record<string, unknown> }; access: 'contained' | 'full'; source: string; canonical: string; interactive: boolean } };
   /** (main process only) a rule wants to put a file of automations into the workspace (or take it away). The answer comes back through `automationRulesResult`. */
-  'automation:rules': { id: string; root: string; ruleId: string; file: string; remove: boolean; created: boolean; summary: { rules: Array<{ id: string; name: string }>; js: boolean; shell: boolean; installs: boolean }; content: string };
+  'automation:rules': { id: string; root: string; ruleId: string; file: string; remove: boolean; created: boolean; summary: { rules: Array<{ id: string; name: string }>; js: boolean; shell: boolean; installs: boolean }; content: string; source: string; interactive: boolean };
   /** (main process only) an automation wants to run a script. The answer comes back through `automationJsResult`. */
-  'automation:js': { id: string; root: string; ruleId: string; code: string; page: string };
+  'automation:js': { id: string; root: string; ruleId: string; code: string; page: string; source: string; canonical: string; interactive: boolean };
+  /** (main process only) rules that can run programs or change automations came in or changed (not by the person installing a plugin just now). */
+  'automation:powerful': { root: string; rules: Array<{ id: string; source: string; shell: boolean; installs: boolean }> };
   /** An automation rule ran (not a dry run) and did something, or failed. Shown as a message. */
   'automation:ran': { rule: string; path: string | null; status: 'done' | 'failed'; detail: string; steps: Array<{ action: string; status: string; detail: string }> };
   /** (main process only) whether this workspace has automations, and whether some of them depend on the clock. */
@@ -1006,6 +1043,10 @@ export interface WindowEvents {
   'window:adopt-tab': { root: string; path: string | null; single?: boolean };
   /** A file was handed to the running app (command line, "open with"). */
   'window:open-file': { path: string };
+  /** The main process asks a question about a permission (answer with `permissionAnswer`). */
+  'permission:ask': { id: string; prompt: PermissionPrompt };
+  /** A red message: something about permissions the person should know; `review` opens the question of a waiting request. */
+  'permission:notice': { text: string; review?: string };
 }
 
 export interface MenuEvents {
@@ -1090,7 +1131,7 @@ export interface RawBridge {
 
 export const MAIN_METHODS = [
   'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'checkForLaterUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
-  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
+  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
 export const WORKER_METHODS = [
@@ -1182,6 +1223,8 @@ export type PluginPreview =
         added: string[];
         removed: string[];
         left: string[];
+        /** what the new version can do that the installed one cannot (running programs, JavaScript, adding automations) */
+        gains: Array<{ kind: string; text: string }>;
       } | null;
     }
   | { ok: false; errors: string[] };
@@ -1220,7 +1263,7 @@ export interface PluginResult {
 
 export const EVENT_NAMES = [
   'tree:changed', 'page:changed', 'index:updated', 'index:status', 'page:moved', 'sync:conflicts', 'sync:merged', 'automation:ran',
-  'settings:changed', 'window:adopt-tab', 'window:open-file',
+  'settings:changed', 'window:adopt-tab', 'window:open-file', 'permission:ask', 'permission:notice',
   'menu:open-folder', 'menu:new-page', 'menu:toggle-left', 'menu:toggle-right', 'menu:toggle-theme', 'menu:export',
   'menu:undo-move', 'menu:preferences', 'menu:new-tab', 'menu:close-tab', 'menu:next-tab', 'menu:prev-tab', 'menu:shortcuts', 'menu:documentation', 'menu:logs', 'menu:about', 'app:before-close', 'app:update',
 ] as const satisfies ReadonlyArray<keyof EventMap>;
