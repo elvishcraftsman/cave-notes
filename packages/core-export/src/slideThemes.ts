@@ -8,7 +8,39 @@ import { SLIDE_KINDS, layoutName, type SlideKind } from './slides';
  * region) is for anything more, and is only used by the preview, the PDF and the HTML.
  */
 
-export interface Region {
+/** A length on a slide: `em` (of the text's size, so it shrinks with the text) or `pt` (fixed). */
+export interface SlideLength {
+  n: number;
+  unit: 'em' | 'pt';
+}
+
+/**
+ * How text is spaced: the same settings as an export style's `body:` (and `list:`), so they carry over to PowerPoint and
+ * OpenDocument too. On a theme they are the defaults of every box; on a region they are that box's own.
+ */
+export interface TextSpacing {
+  /** line spacing, as a multiple of the type size (`1.5` is one and a half lines) */
+  lineHeight?: number;
+  /** the gap below each paragraph, list and quotation */
+  spaceAfter?: SlideLength;
+  /** how far the first line of each paragraph is pushed in */
+  firstLineIndent?: SlideLength;
+  /** the gap between the items of a list (`list: { spacing }`) */
+  itemSpacing?: SlideLength;
+  /** how far each level of a list is moved in; the bullet hangs in that space (`list: { indent }`) */
+  listIndent?: SlideLength;
+}
+
+/** What a theme uses for anything it does not set. */
+export const DEFAULT_SPACING: Required<TextSpacing> = {
+  lineHeight: 1.25,
+  spaceAfter: { n: 1.875, unit: 'em' },
+  firstLineIndent: { n: 0, unit: 'em' },
+  itemSpacing: { n: 0.4, unit: 'em' },
+  listIndent: { n: 1.3, unit: 'em' },
+};
+
+export interface Region extends TextSpacing {
   /** x, y, width, height in percent of the slide */
   at: [number, number, number, number];
   /** which kinds of block go here; by default what the region's name says (`title`, `subtitle`, `body`, `left`, `right`, `image`, `images`, `caption`) */
@@ -45,7 +77,7 @@ export interface Layout {
   css?: string;
 }
 
-export interface SlideTheme {
+export interface SlideTheme extends TextSpacing {
   name: string;
   size: '16:9' | '4:3';
   background: string;
@@ -154,6 +186,64 @@ const color = (v: unknown): string | undefined => (typeof v === 'string' && HEX.
 const text = (v: unknown, max = 80): string | undefined => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : undefined);
 const css = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.slice(0, 20000).replace(/<\/style/gi, '') : undefined);
 
+/** `0.8em`, `12pt`, or a bare number (points, as in an export style). Anything else is left out. */
+export function slideLength(v: unknown, maxEm = 10): SlideLength | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return { n: Math.max(0, Math.min(maxEm * 12, v)), unit: 'pt' };
+  if (typeof v !== 'string') return undefined;
+  const m = /^\s*(-?\d+(?:\.\d+)?|\.\d+)\s*(em|pt)?\s*$/i.exec(v);
+  if (!m) return undefined;
+  const unit = (m[2]?.toLowerCase() ?? 'pt') as SlideLength['unit'];
+  const n = Number(m[1]);
+  return { n: Math.max(0, Math.min(unit === 'em' ? maxEm : maxEm * 12, n)), unit };
+}
+
+const lengthCss = (l: SlideLength): string => `${Math.round(l.n * 1000) / 1000}${l.unit}`;
+const lengthYaml = (l: SlideLength): string | number => (l.unit === 'pt' ? l.n : lengthCss(l));
+
+/** The spacing settings of a theme or a region, read from its YAML (`lineHeight`, `spaceAfter`, `firstLineIndent`, `list: { spacing, indent }`). */
+function cleanSpacing(r: Record<string, unknown>): TextSpacing {
+  const out: TextSpacing = {};
+  const lh = num(r.lineHeight, 0.8, 4);
+  if (lh !== undefined) out.lineHeight = lh;
+  const after = slideLength(r.spaceAfter);
+  if (after) out.spaceAfter = after;
+  const first = slideLength(r.firstLineIndent);
+  if (first) out.firstLineIndent = first;
+  const list = r.list && typeof r.list === 'object' && !Array.isArray(r.list) ? (r.list as Record<string, unknown>) : {};
+  const item = slideLength(list.spacing);
+  if (item) out.itemSpacing = item;
+  const ind = slideLength(list.indent);
+  if (ind) out.listIndent = ind;
+  return out;
+}
+
+/** The spacing as YAML again (for `themeToYaml`). */
+function spacingYaml(s: TextSpacing): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (s.lineHeight !== undefined) out.lineHeight = s.lineHeight;
+  if (s.spaceAfter) out.spaceAfter = lengthYaml(s.spaceAfter);
+  if (s.firstLineIndent) out.firstLineIndent = lengthYaml(s.firstLineIndent);
+  if (s.itemSpacing || s.listIndent) out.list = { ...(s.itemSpacing ? { spacing: lengthYaml(s.itemSpacing) } : {}), ...(s.listIndent ? { indent: lengthYaml(s.listIndent) } : {}) };
+  return out;
+}
+
+/** The CSS custom properties for spacing that is set (`--lh`, `--para`, `--indent`, `--item`, `--list`), as declarations. */
+export function spacingVars(s: TextSpacing): string[] {
+  const out: string[] = [];
+  if (s.lineHeight !== undefined) out.push(`--lh:${s.lineHeight}`);
+  if (s.spaceAfter) out.push(`--para:${lengthCss(s.spaceAfter)}`);
+  if (s.firstLineIndent) out.push(`--indent:${lengthCss(s.firstLineIndent)}`);
+  if (s.itemSpacing) out.push(`--item:${lengthCss(s.itemSpacing)}`);
+  if (s.listIndent) out.push(`--list:${lengthCss(s.listIndent)}`);
+  return out;
+}
+
+/** The spacing a box really has: its own settings, then its theme's, then the defaults. */
+export function spacingOf(theme: SlideTheme, region?: Region): Required<TextSpacing> {
+  const pick = <K extends keyof TextSpacing>(k: K): Required<TextSpacing>[K] => (region?.[k] ?? theme[k] ?? DEFAULT_SPACING[k]) as Required<TextSpacing>[K];
+  return { lineHeight: pick('lineHeight'), spaceAfter: pick('spaceAfter'), firstLineIndent: pick('firstLineIndent'), itemSpacing: pick('itemSpacing'), listIndent: pick('listIndent') };
+}
+
 function cleanRegion(raw: unknown, base?: Region): Region | null {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
   if (!r) return null;
@@ -181,12 +271,17 @@ function cleanRegion(raw: unknown, base?: Region): Region | null {
   set('anchor', r.anchor === 'left' || r.anchor === 'right' ? r.anchor : undefined);
   set('grid', typeof r.grid === 'boolean' ? r.grid : undefined);
   set('css', css(r.css));
+  Object.assign(out, cleanSpacing(r));
   return out;
 }
 
 /** Check a theme written in YAML, on top of `base` (another theme, by `base:` or the Clean theme). Anything wrong is left out. */
 export function cleanTheme(name: string, raw: unknown, base: SlideTheme = BUILTIN_THEMES[0]!): SlideTheme {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  // `body:` as in an export style: its font, size, colour and spacing are the theme's (a setting written at the top wins)
+  const body = r.body && typeof r.body === 'object' && !Array.isArray(r.body) ? (r.body as Record<string, unknown>) : {};
+  const spacing: TextSpacing = { ...cleanSpacing({ ...body, firstLineIndent: body.firstLineIndent ?? body.indent, list: r.list }), ...cleanSpacing(r) };
+  const keep = (k: keyof TextSpacing): TextSpacing => (spacing[k] !== undefined ? { [k]: spacing[k] } : base[k] !== undefined ? { [k]: base[k] } : {});
   const layouts: Record<string, Layout> = {};
   for (const [k, l] of Object.entries(base.layouts)) layouts[k] = { ...l, regions: { ...l.regions } };
   if (r.layouts && typeof r.layouts === 'object' && !Array.isArray(r.layouts)) {
@@ -215,14 +310,19 @@ export function cleanTheme(name: string, raw: unknown, base: SlideTheme = BUILTI
     name,
     size: r.size === '4:3' ? '4:3' : r.size === '16:9' ? '16:9' : base.size,
     background: color(r.background) ?? base.background,
-    color: color(r.color) ?? base.color,
-    font: text(r.font) ?? base.font,
+    color: color(r.color) ?? color(body.color) ?? base.color,
+    font: text(r.font) ?? text(body.font) ?? base.font,
     headingFont: text(r.headingFont) ?? text(r.font) ?? base.headingFont,
-    sizePt: num(r.fontSize ?? r.sizePt, 8, 120) ?? base.sizePt,
+    sizePt: num(r.fontSize ?? r.sizePt, 8, 120) ?? num(typeof body.size === 'string' ? parseFloat(body.size) : body.size, 8, 120) ?? base.sizePt,
     accent: color(r.accent) ?? base.accent,
     imageWidth: num(r.imageWidth, 20, 100) ?? base.imageWidth,
     layouts,
     css: css(r.css) ?? base.css,
+    ...keep('lineHeight'),
+    ...keep('spaceAfter'),
+    ...keep('firstLineIndent'),
+    ...keep('itemSpacing'),
+    ...keep('listIndent'),
   };
 }
 
@@ -242,9 +342,9 @@ export function themesFromConfig(raw: unknown): SlideTheme[] {
 /** A built-in theme as YAML, to start your own from. */
 export function themeToYaml(t: SlideTheme): string {
   const layouts = Object.fromEntries(
-    Object.entries(t.layouts).map(([k, l]) => [k, { regions: Object.fromEntries(Object.entries(l.regions).map(([n, r]) => [n, { ...r, ...(r.sizePt ? { size: r.sizePt, sizePt: undefined } : {}) }])) }]),
+    Object.entries(t.layouts).map(([k, l]) => [k, { regions: Object.fromEntries(Object.entries(l.regions).map(([n, r]) => [n, { ...r, ...(r.sizePt ? { size: r.sizePt, sizePt: undefined } : {}), lineHeight: undefined, spaceAfter: undefined, firstLineIndent: undefined, itemSpacing: undefined, listIndent: undefined, ...spacingYaml(r) }])) }]),
   );
-  const doc = new YAML.Document({ [t.name]: { size: t.size, background: t.background, color: t.color, font: t.font, headingFont: t.headingFont, accent: t.accent, imageWidth: t.imageWidth, ...(t.css.trim() ? { css: t.css } : {}), layouts } });
+  const doc = new YAML.Document({ [t.name]: { size: t.size, background: t.background, color: t.color, font: t.font, headingFont: t.headingFont, accent: t.accent, imageWidth: t.imageWidth, ...spacingYaml(t), ...(t.css.trim() ? { css: t.css } : {}), layouts } });
   // the boxes `at: [x, y, w, h]` and `holds: [...]` on one line each
   YAML.visit(doc, { Pair(_, pair) { if (YAML.isScalar(pair.key) && (pair.key.value === 'at' || pair.key.value === 'holds') && YAML.isSeq(pair.value)) pair.value.flow = true; } });
   return doc.toString({ lineWidth: 0 });

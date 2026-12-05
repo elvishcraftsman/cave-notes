@@ -185,7 +185,7 @@ presentation-rules:
 
 ## Themes
 
-A theme is colours, fonts and a set of layouts. The built-in themes have wide margins (10% of the slide at the sides and the top) and large text (52 pt for the body on a 13.3 in slide), with 1.5 lines between paragraphs and the same small gap between all items of a list, at any level; a theme can change them (`--para` and `--item` in its `css:`, or the sizes of its regions). Four come with the app: **Clean**, **Midnight**, **Paper** and **Bold**. They are kept in a plugin that comes with the app, **Presentation themes**, as an ordinary `presentation-themes:` file (`styles/presentation-themes.yaml`) in the app's config folder, so you can read them there and change them, and a theme of the same name in a workspace wins over it. A theme's title is always larger than its text: text never grows past 80% of the size the title shrank to, and headings inside the text are larger and bold. Write your own under `presentation-themes:`, starting from one of them with `base:`:
+A theme is colours, fonts and a set of layouts. The built-in themes have wide margins (10% of the slide at the sides and the top) and large text (52 pt for the body on a 13.3 in slide), with 1.5 lines between paragraphs and the same small gap between all items of a list, at any level; a theme can change them (see [Spacing](#spacing), below). Four come with the app: **Clean**, **Midnight**, **Paper** and **Bold**. They are kept in a plugin that comes with the app, **Presentation themes**, as an ordinary `presentation-themes:` file (`styles/presentation-themes.yaml`) in the app's config folder, so you can read them there and change them, and a theme of the same name in a workspace wins over it. A theme's title is always larger than its text: text never grows past 80% of the size the title shrank to, and headings inside the text are larger and bold. Write your own under `presentation-themes:`, starting from one of them with `base:`:
 
 ```yaml
 presentation-themes:
@@ -200,7 +200,57 @@ presentation-themes:
           body: { size: 32 }          # change one box, keep the rest
 ```
 
-Theme settings: `size` (`16:9` or `4:3`), `background`, `color`, `font`, `headingFont`, `fontSize`, `accent`, `css`, and `layouts`. Anything you leave out comes from the base theme.
+Theme settings: `size` (`16:9` or `4:3`), `background`, `color`, `font`, `headingFont`, `fontSize`, `accent`, `imageWidth`, the spacing settings (`lineHeight`, `spaceAfter`, `firstLineIndent` and `list:`, below), `body:`, `css`, and `layouts`. Anything you leave out comes from the base theme.
+
+### Spacing
+
+A theme spaces its text with the same settings an [export style](export-styles.md) uses for its body text and lists, and they mean the same things:
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `lineHeight` | Line spacing, as a multiple of the type size: `1.5` is one and a half lines, `2` is double. | `1.25` |
+| `spaceAfter` | The gap **below each paragraph**, list, quotation, table or code block, before whatever comes next. | `1.875em` (1.5 lines) |
+| `firstLineIndent` | How far the **first line** of each paragraph is pushed in. Not used in lists, quotations, tables, titles, subtitles or captions. | `0` |
+| `list: { spacing }` | The gap **between the items** of a list, at every level. | `0.4em` |
+| `list: { indent }` | How far each level of a list is moved in; the bullet or number hangs in that space. | `1.3em` |
+
+```yaml
+presentation-themes:
+  Airy:
+    base: Clean
+    lineHeight: 1.4
+    spaceAfter: 0.8em
+    list: { spacing: 0.5em, indent: 1.5em }
+```
+
+**Units.** On a slide the text shrinks to fit its box, so a gap written in **`em`** (times the text's size) is the one to use: it shrinks with the text and keeps the slide in proportion. A length in **`pt`**, or a bare number, is points, as it is in an export style, and stays that size however small the text gets. `cm`, `mm` and `in` are not used on slides. `lineHeight` is a plain number, as in an export style.
+
+**The `body:` of an export style.** A theme also reads a `body:` entry written as an export style writes it, so you can copy one across. Its `font`, `size`, `color`, `lineHeight`, `spaceAfter` and `firstLineIndent` (or `indent`) become the theme's; `justify` and `indentAfterHeading` are not used on slides (use `align: justify` on a region for justified text). A setting written at the top of the theme wins over the same one in `body:`.
+
+```yaml
+presentation-themes:
+  Lecture:
+    base: Paper
+    body: { font: Libre Baskerville, size: 44pt, lineHeight: 1.35, spaceAfter: 0.6em }
+    list: { spacing: 0.3em }
+```
+
+**One box at a time.** Every region (below) takes the same five settings, for its own text only, over the theme's:
+
+```yaml
+    layouts:
+      title-content:
+        regions:
+          body: { lineHeight: 1.15, spaceAfter: 0.4em, list: { spacing: 0.2em } }
+```
+
+**How they differ from an export style.** A slide is not a page, so a few things work differently:
+
+- There is no `before`/`after` for each heading level: the headings in a slide's text take the gap that `spaceAfter` gives them, and the `title` and `subtitle` are boxes of their own, placed with `at:`.
+- An export style's lengths in `cm` or `in` have no meaning on a slide, whose size is fixed; use `em` or `pt`.
+- When text is made smaller to fit its box (`fit: shrink`), the spacing is part of the reckoning: wider spacing gives smaller text, and tighter spacing larger.
+
+These settings carry over to PowerPoint and OpenDocument presentations when those exports come (as line spacing, space after a paragraph, first-line and list indents), so they are not CSS and the preview does not warn about them. If you set the same things in `css:`, through the variables the slides use (`--lh`, `--para`, `--indent`, `--item` and `--list`), the CSS wins in the preview, the PDF and the HTML.
 
 ### Writing your own layout
 
@@ -220,7 +270,7 @@ presentation-themes:
 
 Use it with `:::: {layout=trio}` or from a rule. A region takes the blocks it **holds**: by default what its name says (`title`, `subtitle`, `body`, `left`, `right`, `image`, `images`, `caption`), or what you list in `holds:`. `side: left` or `right` makes it take blocks of that side.
 
-Region settings: `at`, `holds`, `side`, `font`, `size` (pt), `color`, `bold`, `italic`, `align` (`left`, `center`, `right`, `justify`), `valign` (`top`, `middle`, `bottom`), `background`, `padding` (percent of the slide's width), `fit` (`shrink`, the default for text, makes text smaller until it fits; or `none`), `grid` (arrange several images to fill the box) and `css`. A region set to `null` is taken away from a layout you start from.
+Region settings: `at`, `holds`, `side`, `font`, `size` (pt), `color`, `bold`, `italic`, `align` (`left`, `center`, `right`, `justify`), `valign` (`top`, `middle`, `bottom`), `background`, `padding` (percent of the slide's width), `fit` (`shrink`, the default for text, makes text smaller until it fits; or `none`), `grid` (arrange several images to fill the box), the [spacing](#spacing) settings `lineHeight`, `spaceAfter`, `firstLineIndent` and `list:`, and `css`. A region set to `null` is taken away from a layout you start from.
 
 ### CSS, and what will carry over
 
