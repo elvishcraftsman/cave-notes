@@ -21,7 +21,7 @@ export async function exportPage(markdown: string, format: 'docx' | 'odt' | 'htm
 export { editorCss, namedDecls, namedList } from './named';
 export { SLIDE_KINDS, DEFAULT_RULES, buildSlides, chooseLayout, cleanRules, layoutName, ruleMatches, hasSlideBlocks, setSlideLayout, slideBlocks, splitSlides, type LayoutRule, type Slide, type SlideBlockRange, type SlideMode, type SlideBackground, type SlideBlock, type SlideKind } from './slides';
 export * from './slideImages';
-export { BUILTIN_THEMES, DEFAULT_SPACING, SLIDE_PT, cleanTheme, slideLength, spacingOf, themeToYaml, themeWarnings, themesFromConfig, type Layout, type Region, type SlideLength, type SlideTheme, type TextSpacing } from './slideThemes';
-export { gridCells, fitSize, placeSlide, renderSlidesHtml, slideCss, type PlacedSlide, type RenderOptions } from './slidesHtml';
+export { BUILTIN_THEMES, DEFAULT_HEADINGS, DEFAULT_SPACING, SLIDE_PT, cleanTheme, headingEm, headingOf, slideLength, spacingOf, themeToYaml, themeWarnings, themesFromConfig, type HeadingLevel, type HeadingStyle, type Layout, type Region, type SlideLength, type SlideTheme, type TextSpacing } from './slideThemes';
+export { gridCells, fitSize, themeHeadingFit, type HeadingFit, placeSlide, renderSlidesHtml, slideCss, type PlacedSlide, type RenderOptions } from './slidesHtml';
 export { paginate, sheetPrintCss, applyPageBreaks, pageMetrics, pagedCss, countWords, cmToPx } from './paginate';
 export { cellDate, cellNumber, tableToCsv, tableToOds, tableToXlsx, typedCell, type Cell } from './tableExport';

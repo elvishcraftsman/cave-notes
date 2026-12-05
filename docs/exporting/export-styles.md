@@ -56,7 +56,7 @@ All three are **vertical gaps** (a length; a bare number counts in points) and t
 
 So `after` and `spaceAfter` are the same kind of gap on different things: `spaceAfter` is the one for body text (there is no `body.before`), and `after` is a heading's (or a named style's) own. Word and OpenDocument add the gap below one block to the gap above the next; HTML and PDF let the two gaps share the space (the larger one wins), so a heading with a large `before` right under a paragraph with a large `spaceAfter` can sit a little tighter in a PDF.
 
-Presentation themes use the same `lineHeight`, `spaceAfter`, `firstLineIndent` and `list: { indent }` for slides, and read an export style's `body:` line as it is; see [Spacing in Presentations](presentations.md#spacing) for what differs on a slide.
+Presentation themes read the same `body:`, `h1` … `h6` and `list:` entries, so you can copy them from an export style into a theme; see [Body text, headings and spacing](presentations.md#body-text-headings-and-spacing) for what differs on a slide.
 
 ### Page and text
 

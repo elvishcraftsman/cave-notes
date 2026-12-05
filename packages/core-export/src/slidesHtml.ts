@@ -1,6 +1,6 @@
 import { type Block, type DiagramImage, type Inline } from './doc';
 import { blocksHtml, escapeHtml as esc } from './html';
-import { DEFAULT_SPACING, SLIDE_PT, type Layout, type Region, type SlideLength, type SlideTheme, type TextSpacing, defaultHolds, spacingOf, spacingVars } from './slideThemes';
+import { DEFAULT_HEADINGS, DEFAULT_SPACING, HEADING_LEVELS, SLIDE_PT, type HeadingLevel, type Layout, type Region, type SlideLength, type SlideTheme, type TextSpacing, defaultHolds, headingEm, headingOf, spacingOf, spacingVars } from './slideThemes';
 import { type LayoutRule, type Slide, type SlideBlock, type SlideMode, buildSlides, chooseLayout } from './slides';
 import { type ImageAttrs, cropFractions, cropStyle, fitImage, isCropped, shownAspect, slidePx } from './slideImages';
 
@@ -112,53 +112,85 @@ export function placeSlide(slide: Slide, theme: SlideTheme, rules: LayoutRule[] 
 
 const inlineLen = (l: Inline[]): number => l.reduce((n, i) => n + i.text.length, 0);
 
-/** A rough count of what the blocks take in a box `cpl` characters wide: lines of text, gaps between blocks, and gaps between list items. */
-interface Measure {
-  lines: number;
-  /** blocks with the paragraph gap (`spaceAfter`) under them: paragraphs, headings, lists, quotations, code, tables */
-  blocks: number;
-  /** gaps between the items of lists */
-  itemGaps: number;
+/** How a heading takes room, for the estimate: its size in `em` of the text, its line height, and its gaps. */
+export interface HeadingFit {
+  size: number;
+  lineHeight: number;
+  before: SlideLength;
+  after: SlideLength;
 }
 
-function measure(blocks: Block[], cpl: number, inItem = false, m: Measure = { lines: 0, blocks: 0, itemGaps: 0 }): Measure {
-  for (const b of blocks) {
-    if (!inItem && b.t !== 'div') m.blocks += 1;
-    switch (b.t) {
-      case 'heading':
-      case 'para': m.lines += Math.max(1, Math.ceil(inlineLen(b.inlines) / cpl)); break;
-      case 'list':
-        m.itemGaps += Math.max(0, b.items.length - 1);
-        for (const it of b.items) measure(it.blocks, Math.max(6, cpl - 3), true, m);
-        break;
-      case 'code': m.lines += b.text.split('\n').length * 0.8; break;
-      case 'table': m.lines += (b.rows.length + 1) * 0.85; break;
-      case 'quote': measure(b.blocks, cpl - 2, true, m); break;
-      case 'div': measure(b.blocks, cpl, inItem, m); break;
-      case 'image':
-      case 'diagram': m.lines += 8; break;
-      default: break;
-    }
-  }
-  return m;
-}
+/** The headings of the defaults (what `fitSize` uses when it is not told). */
+const defaultHeadingFit = (level: number): HeadingFit => {
+  const h = DEFAULT_HEADINGS[Math.max(1, Math.min(6, level)) as HeadingLevel];
+  return { size: h.size.n, lineHeight: h.lineHeight, before: h.before, after: h.after };
+};
+
+/** The headings of a theme, for a box of body text. */
+export const themeHeadingFit = (theme: SlideTheme) => (level: number): HeadingFit => {
+  const h = headingOf(theme, level);
+  return { size: headingEm(theme, level), lineHeight: h.lineHeight, before: h.before, after: h.after };
+};
 
 const inEm = (l: SlideLength, sizePt: number): number => (l.unit === 'em' ? l.n : l.n / sizePt);
 
 /**
- * The text size at which the blocks fit a box (a box of `wPt` × `hPt`), from `sizePt` down to at most 40% of it. The
- * height is estimated from the box's spacing (line height, the gap after each block and between list items), as the
- * slide's CSS lays it out; the last block's gap is not counted.
+ * A rough height, in `em` of the text at `s` points, of the blocks in a box `cpl` characters wide: lines of text at their
+ * line heights, the gap after each block (a heading's own `before` and `after`), and the gaps between list items. The
+ * gap after the last block is not counted.
  */
-export function fitSize(blocks: Block[], wPt: number, hPt: number, sizePt: number, spacing: TextSpacing = {}): number {
+function heightEm(blocks: Block[], cpl: number, s: number, sp: Required<TextSpacing>, hf: (level: number) => HeadingFit, inItem = false): number {
+  let em = 0;
+  let lastGap = 0;
+  for (const b of blocks) {
+    let gap = inItem ? 0 : inEm(sp.spaceAfter, s);
+    switch (b.t) {
+      case 'heading': {
+        const h = hf(b.level);
+        em += (inItem ? 0 : inEm(h.before, s * h.size) * h.size) + Math.max(1, Math.ceil((inlineLen(b.inlines) * h.size) / cpl)) * h.size * h.lineHeight;
+        gap = inEm(h.after, s * h.size) * h.size;
+        break;
+      }
+      case 'para': em += Math.max(1, Math.ceil(inlineLen(b.inlines) / cpl)) * sp.lineHeight; break;
+      case 'list':
+        em += Math.max(0, b.items.length - 1) * inEm(sp.itemSpacing, s);
+        for (const it of b.items) em += heightEm(it.blocks, Math.max(6, cpl - 3), s, sp, hf, true);
+        break;
+      case 'code': em += b.text.split('\n').length * 0.8 * sp.lineHeight; break;
+      case 'table': em += (b.rows.length + 1) * 0.85 * sp.lineHeight; break;
+      case 'quote': em += heightEm(b.blocks, cpl - 2, s, sp, hf, true); break;
+      case 'div': em += heightEm(b.blocks, cpl, s, sp, hf, inItem); gap = 0; break;
+      case 'image':
+      case 'diagram': em += 8 * sp.lineHeight; break;
+      default: gap = 0; break;
+    }
+    em += gap;
+    lastGap = gap;
+  }
+  return em - lastGap;
+}
+
+/**
+ * The text size at which the blocks fit a box (a box of `wPt` × `hPt`), from `sizePt` down to at most 40% of it, as the
+ * slide's CSS lays the text out with the box's spacing and headings.
+ */
+export function fitSize(blocks: Block[], wPt: number, hPt: number, sizePt: number, spacing: TextSpacing = {}, headings: (level: number) => HeadingFit = defaultHeadingFit): number {
   const sp = { ...DEFAULT_SPACING, ...Object.fromEntries(Object.entries(spacing).filter(([, v]) => v !== undefined)) } as Required<TextSpacing>;
   for (let f = 1; f >= 0.4; f -= 0.05) {
     const s = sizePt * f;
-    const m = measure(blocks, Math.max(8, wPt / (s * 0.5)));
-    const em = m.lines * sp.lineHeight + Math.max(0, m.blocks - 1) * inEm(sp.spaceAfter, s) + m.itemGaps * inEm(sp.itemSpacing, s);
-    if (em * s * 1.05 <= hPt) return Math.round(s * 10) / 10;
+    if (heightEm(blocks, Math.max(8, wPt / (s * 0.5)), s, sp, headings) * s * 1.05 <= hPt) return Math.round(s * 10) / 10;
   }
   return Math.round(sizePt * 0.4 * 10) / 10;
+}
+
+/** The boxes whose headings are their whole text, at the box's own size (not the `h1` … `h6` of the text). */
+const PLAIN_HEADINGS = new Set(['title', 'subtitle', 'caption']);
+
+/** How a box's headings take room: a title box's at its own size and line height, a text box's as the theme says. */
+function headingFitFor(name: string, r: Region, theme: SlideTheme): (level: number) => HeadingFit {
+  if (!PLAIN_HEADINGS.has(name)) return themeHeadingFit(theme);
+  const zero: SlideLength = { n: 0, unit: 'em' };
+  return () => ({ size: 1, lineHeight: r.lineHeight ?? 1.15, before: zero, after: zero });
 }
 
 /** Cells (in percent of the box) for images of the given shapes (width ÷ height), so that together they fill as much of the box as possible. */
@@ -209,6 +241,7 @@ function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, lette
   if (r.align) style.push(`text-align:${r.align}`);
   if (r.background) style.push(`background:${r.background}`);
   style.push(...spacingVars(r));
+  if (r.lineHeight !== undefined) style.push(`--tlh:${r.lineHeight}`);
   const pad = r.padding ?? 0.8;
   style.push(`padding:${pct(pad)}`);
   const images = blocks.filter((b): b is Extract<Block, { t: 'image' }> => b.t === 'image');
@@ -238,7 +271,7 @@ function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, lette
     return `<div class="r r-${pr.name} images" style="${style.join(';')}${r.css ? `;${r.css}` : ''}">${inner}</div>`;
   }
   const size = r.sizePt ?? theme.sizePt;
-  const fit0 = r.fit === 'none' ? size : fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size, spacingOf(theme, r));
+  const fit0 = r.fit === 'none' ? size : fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size, spacingOf(theme, r), headingFitFor(pr.name, r, theme));
   // the title shrinks to fit its box, and must stay the bigger: text under it never goes past 80% of it
   const fitted = pr.name === 'title' || pr.name === 'subtitle' || pr.name === 'caption' ? fit0 : Math.min(fit0, cap);
   style.push(`font-size:${fitted}pt`);
@@ -262,7 +295,7 @@ function titleCap(p: PlacedSlide, theme: SlideTheme): number {
   const pad = t.region.padding ?? 0.8;
   const blocks = t.blocks.flatMap((b) => b.blocks);
   const size = t.region.sizePt ?? theme.sizePt;
-  return fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size, spacingOf(theme, t.region)) * 0.8;
+  return fitSize(blocks, (w / 100) * dims.w * (1 - (pad * 2) / 100), (h / 100) * dims.h * (1 - ((pad * 2 * dims.w) / dims.h) / 100), size, spacingOf(theme, t.region), headingFitFor('title', t.region, theme)) * 0.8;
 }
 
 export function slideHtml(p: PlacedSlide, theme: SlideTheme, o: RenderOptions, presenter = false): string {
@@ -278,6 +311,28 @@ export function slideHtml(p: PlacedSlide, theme: SlideTheme, o: RenderOptions, p
  * The stylesheet of a theme. With `scope` (a class selector such as `.deck`), every rule is limited to what is inside that
  * element, so the slides can be shown inside another page without changing it.
  */
+/** The rules for the headings inside the text (`h1` … `h6`), from the theme. */
+function headingCss(theme: SlideTheme, q: string): string {
+  const inText = `${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption)`;
+  const css = (l: SlideLength): string => `${Math.round(l.n * 1000) / 1000}${l.unit}`;
+  const rules = HEADING_LEVELS.map((l) => {
+    const h = headingOf(theme, l);
+    const decl = [
+      `font-size: ${Math.round(headingEm(theme, l) * 1000) / 1000}em`,
+      `font-weight: ${h.bold ? 700 : 400}`,
+      `font-style: ${h.italic ? 'italic' : 'normal'}`,
+      `line-height: ${h.lineHeight}`,
+      `margin: ${css(h.before)} 0 ${css(h.after)}`,
+      ...(h.font ? [`font-family: ${family(h.font)}`] : []),
+      ...(h.color ? [`color: ${h.color}`] : []),
+    ];
+    return `${inText} h${l} { ${decl.join('; ')} }`;
+  });
+  // a heading at the top of its box has no gap above it
+  rules.push(`${inText} > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0 }`);
+  return rules.join('\n');
+}
+
 /** The spacing a theme sets itself (not a region's). */
 const themeSpacing = (t: SlideTheme): TextSpacing => Object.fromEntries((['lineHeight', 'spaceAfter', 'firstLineIndent', 'itemSpacing', 'listIndent'] as const).filter((k) => t[k] !== undefined).map((k) => [k, t[k]]));
 
@@ -289,18 +344,15 @@ ${q}* { box-sizing: border-box }
 ${q}.slide { ${spacingVars({ ...DEFAULT_SPACING, ...themeSpacing(theme) }).join('; ')}; position: relative; width: ${w}pt; height: ${h}pt; overflow: hidden; background: ${theme.background}; color: ${theme.color}; font-family: ${family(theme.font)}; font-size: ${theme.sizePt}pt; line-height: var(--lh) }
 ${q}.r { position: absolute; display: flex; flex-direction: column; overflow: hidden; line-height: var(--lh) }
 ${q}.r.images { display: block }
-${q}.r h1, ${q}.r h2, ${q}.r h3, ${q}.r h4, ${q}.r h5, ${q}.r h6 { margin: 0; font: inherit; line-height: 1.15 }
-${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; margin-bottom: 0.4em }
-${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) h1 { font-size: 1.4em }
-${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) h2 { font-size: 1.25em }
-${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption) h3 { font-size: 1.12em }
+${q}.r h1, ${q}.r h2, ${q}.r h3, ${q}.r h4, ${q}.r h5, ${q}.r h6 { margin: 0; font: inherit; line-height: var(--tlh, 1.15) }
+${headingCss(theme, q)}
 ${q}.r p { margin: 0 0 var(--para); text-indent: var(--indent) }
 ${q}.r li p, ${q}.r blockquote p, ${q}.r td p, ${q}.r th p, ${q}.r.r-title p, ${q}.r.r-subtitle p, ${q}.r.r-caption p, ${q}.r.r-quote p { text-indent: 0 }
 ${q}.r ul, ${q}.r ol { margin: 0 0 var(--para); padding-left: var(--list) }
 ${q}.r li { margin: 0 0 var(--item) }
 ${q}.r li > ul, ${q}.r li > ol { margin: var(--item) 0 0 }
 ${q}.r li:last-child { margin-bottom: 0 }
-${q}.r li > p { margin: 0 }
+${q}.r li > p { margin: 0 }${theme.justify ? `\n${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption):not(.r-quote) { text-align: justify }` : ''}
 ${q}.nref { display: inline-block; width: 0; position: relative; overflow: visible }
 ${q}.nref sup { position: absolute; left: 0.05em; top: -0.75em; font-size: 0.45em; font-weight: 700; color: #c64600; white-space: nowrap }
 ${q}.r pre { margin: 0; font-size: 0.8em; white-space: pre-wrap }

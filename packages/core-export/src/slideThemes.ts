@@ -40,6 +40,39 @@ export const DEFAULT_SPACING: Required<TextSpacing> = {
   listIndent: { n: 1.3, unit: 'em' },
 };
 
+/**
+ * A heading inside a slide's text (not the slide's title, which is a box of its own): the same settings as an export
+ * style's `h1` … `h6`. `size` in `em` is times the text's size; in `pt` it is the size at the theme's `fontSize`, and
+ * shrinks with the text as an `em` size does. `before` and `after` in `em` are times the heading's own size.
+ */
+export interface HeadingStyle {
+  font?: string;
+  size?: SlideLength;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  lineHeight?: number;
+  before?: SlideLength;
+  after?: SlideLength;
+}
+
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** How headings inside the text look when a theme does not say. */
+export const DEFAULT_HEADINGS: Record<HeadingLevel, Required<Omit<HeadingStyle, 'font' | 'color'>>> = {
+  1: { size: { n: 1.4, unit: 'em' }, bold: true, italic: false, lineHeight: 1.15, before: { n: 0, unit: 'em' }, after: { n: 0.4, unit: 'em' } },
+  2: { size: { n: 1.25, unit: 'em' }, bold: true, italic: false, lineHeight: 1.15, before: { n: 0, unit: 'em' }, after: { n: 0.4, unit: 'em' } },
+  3: { size: { n: 1.12, unit: 'em' }, bold: true, italic: false, lineHeight: 1.15, before: { n: 0, unit: 'em' }, after: { n: 0.4, unit: 'em' } },
+  4: { size: { n: 1, unit: 'em' }, bold: true, italic: false, lineHeight: 1.15, before: { n: 0, unit: 'em' }, after: { n: 0.4, unit: 'em' } },
+  5: { size: { n: 1, unit: 'em' }, bold: true, italic: false, lineHeight: 1.15, before: { n: 0, unit: 'em' }, after: { n: 0.4, unit: 'em' } },
+  6: { size: { n: 1, unit: 'em' }, bold: true, italic: false, lineHeight: 1.15, before: { n: 0, unit: 'em' }, after: { n: 0.4, unit: 'em' } },
+};
+
+export const HEADING_LEVELS: HeadingLevel[] = [1, 2, 3, 4, 5, 6];
+
+/** The names of the boxes a theme can style for all its layouts at once (`title:`, `subtitle:`, `caption:`). */
+export const THEME_WIDE_REGIONS = ['title', 'subtitle', 'caption'] as const;
+
 export interface Region extends TextSpacing {
   /** x, y, width, height in percent of the slide */
   at: [number, number, number, number];
@@ -91,6 +124,10 @@ export interface SlideTheme extends TextSpacing {
   layouts: Record<string, Layout>;
   /** extra CSS (a whole stylesheet; the slides are `.slide`, with `.layout-NAME`, and boxes are `.r.r-NAME`) */
   css: string;
+  /** headings inside the text (`h1` … `h6`); what a level leaves out is in `DEFAULT_HEADINGS` */
+  headings?: Partial<Record<HeadingLevel, HeadingStyle>>;
+  /** text in the boxes that hold body text is spread to both edges (`body: { justify: true }`) */
+  justify?: boolean;
 }
 
 /** The slide size in points (1/72 in): 16:9 is PowerPoint's 13.333 × 7.5 in. */
@@ -244,6 +281,52 @@ export function spacingOf(theme: SlideTheme, region?: Region): Required<TextSpac
   return { lineHeight: pick('lineHeight'), spaceAfter: pick('spaceAfter'), firstLineIndent: pick('firstLineIndent'), itemSpacing: pick('itemSpacing'), listIndent: pick('listIndent') };
 }
 
+/** A heading level's settings from YAML (`h2: { size: 1.2em, color: "#7a1f1f", after: 0.3em }`). */
+function cleanHeading(raw: unknown): HeadingStyle {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out: HeadingStyle = {};
+  const f = text(r.font);
+  if (f) out.font = f;
+  const size = slideLength(r.size);
+  if (size && size.n > 0) out.size = size;
+  const c = color(r.color);
+  if (c) out.color = c;
+  if (typeof r.bold === 'boolean') out.bold = r.bold;
+  if (typeof r.italic === 'boolean') out.italic = r.italic;
+  const lh = num(r.lineHeight, 0.8, 4);
+  if (lh !== undefined) out.lineHeight = lh;
+  const before = slideLength(r.before);
+  if (before) out.before = before;
+  const after = slideLength(r.after);
+  if (after) out.after = after;
+  return out;
+}
+
+function headingYaml(h: HeadingStyle): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (h.font) out.font = h.font;
+  if (h.size) out.size = lengthYaml(h.size);
+  if (h.color) out.color = h.color;
+  if (h.bold !== undefined) out.bold = h.bold;
+  if (h.italic !== undefined) out.italic = h.italic;
+  if (h.lineHeight !== undefined) out.lineHeight = h.lineHeight;
+  if (h.before) out.before = lengthYaml(h.before);
+  if (h.after) out.after = lengthYaml(h.after);
+  return out;
+}
+
+/** A heading level as it really looks in a theme: the theme's settings over the defaults. */
+export function headingOf(theme: SlideTheme, level: number): HeadingStyle & Required<Omit<HeadingStyle, 'font' | 'color'>> {
+  const l = Math.max(1, Math.min(6, level)) as HeadingLevel;
+  return { ...DEFAULT_HEADINGS[l], ...(theme.headings?.[l] ?? {}) };
+}
+
+/** The size of a heading level in `em` of the text: a size in points is taken at the theme's `fontSize`. */
+export function headingEm(theme: SlideTheme, level: number): number {
+  const s = headingOf(theme, level).size;
+  return s.unit === 'em' ? s.n : s.n / theme.sizePt;
+}
+
 function cleanRegion(raw: unknown, base?: Region): Region | null {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
   if (!r) return null;
@@ -284,6 +367,24 @@ export function cleanTheme(name: string, raw: unknown, base: SlideTheme = BUILTI
   const keep = (k: keyof TextSpacing): TextSpacing => (spacing[k] !== undefined ? { [k]: spacing[k] } : base[k] !== undefined ? { [k]: base[k] } : {});
   const layouts: Record<string, Layout> = {};
   for (const [k, l] of Object.entries(base.layouts)) layouts[k] = { ...l, regions: { ...l.regions } };
+  // `title:`, `subtitle:` and `caption:` at the top style that box in every layout (a layout's own setting for it still wins)
+  for (const name of THEME_WIDE_REGIONS) {
+    const raw0 = r[name];
+    if (!raw0 || typeof raw0 !== 'object' || Array.isArray(raw0)) continue;
+    const { at: _at, holds: _h, side: _s, anchor: _a, grid: _g, ...settings } = raw0 as Record<string, unknown>;
+    for (const l of Object.values(layouts)) {
+      const prev = l.regions[name];
+      if (!prev) continue;
+      const next = cleanRegion(settings, prev);
+      if (next) l.regions[name] = next;
+    }
+  }
+  const headings: Partial<Record<HeadingLevel, HeadingStyle>> = {};
+  for (const l of HEADING_LEVELS) {
+    const merged = { ...(base.headings?.[l] ?? {}), ...cleanHeading(r[`h${l}`]) };
+    if (Object.keys(merged).length) headings[l] = merged;
+  }
+  const justify = typeof body.justify === 'boolean' ? body.justify : typeof r.justify === 'boolean' ? r.justify : base.justify;
   if (r.layouts && typeof r.layouts === 'object' && !Array.isArray(r.layouts)) {
     for (const [written, lraw] of Object.entries(r.layouts as Record<string, unknown>)) {
       if (!NAME.test(written) || !lraw || typeof lraw !== 'object') continue;
@@ -323,6 +424,8 @@ export function cleanTheme(name: string, raw: unknown, base: SlideTheme = BUILTI
     ...keep('firstLineIndent'),
     ...keep('itemSpacing'),
     ...keep('listIndent'),
+    ...(Object.keys(headings).length ? { headings } : {}),
+    ...(justify !== undefined ? { justify } : {}),
   };
 }
 
@@ -344,7 +447,7 @@ export function themeToYaml(t: SlideTheme): string {
   const layouts = Object.fromEntries(
     Object.entries(t.layouts).map(([k, l]) => [k, { regions: Object.fromEntries(Object.entries(l.regions).map(([n, r]) => [n, { ...r, ...(r.sizePt ? { size: r.sizePt, sizePt: undefined } : {}), lineHeight: undefined, spaceAfter: undefined, firstLineIndent: undefined, itemSpacing: undefined, listIndent: undefined, ...spacingYaml(r) }])) }]),
   );
-  const doc = new YAML.Document({ [t.name]: { size: t.size, background: t.background, color: t.color, font: t.font, headingFont: t.headingFont, accent: t.accent, imageWidth: t.imageWidth, ...spacingYaml(t), ...(t.css.trim() ? { css: t.css } : {}), layouts } });
+  const doc = new YAML.Document({ [t.name]: { size: t.size, background: t.background, color: t.color, font: t.font, headingFont: t.headingFont, accent: t.accent, imageWidth: t.imageWidth, ...spacingYaml(t), ...(t.justify !== undefined ? { justify: t.justify } : {}), ...Object.fromEntries(HEADING_LEVELS.filter((l) => t.headings?.[l] && Object.keys(t.headings[l]!).length).map((l) => [`h${l}`, headingYaml(t.headings![l]!)])), ...(t.css.trim() ? { css: t.css } : {}), layouts } });
   // the boxes `at: [x, y, w, h]` and `holds: [...]` on one line each
   YAML.visit(doc, { Pair(_, pair) { if (YAML.isScalar(pair.key) && (pair.key.value === 'at' || pair.key.value === 'holds') && YAML.isSeq(pair.value)) pair.value.flow = true; } });
   return doc.toString({ lineWidth: 0 });
