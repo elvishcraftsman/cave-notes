@@ -936,9 +936,11 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
             <span class="pref-label">Show the slides on</span>
             <select value={s.presentScreen} onChange={(e) => ctl.setPreferences({ presentScreen: (e.currentTarget as HTMLSelectElement).value })}>
               <option value="auto">Automatic (another screen if there is one)</option>
+              <option value="ask">Ask each time</option>
               {displays.map((d, i) => <option key={d.id} value={d.id}>{`Screen ${i + 1}: ${d.width}×${d.height}${d.hasApp ? ' (this window)' : ''}${d.primary ? ', main' : ''}`}</option>)}
             </select>
           </label>
+          {s.presentScreen === 'ask' && <p class="pref-hint">Each time you present, the app lists the screens by their names and sizes for you to pick one. With only one screen it does not ask.</p>}
           <Switch label="Show a presenter window" checked={s.presenterWindow} onChange={(v) => ctl.setPreferences({ presenterWindow: v })} hint="A window for you with the slide being shown, the next one, your notes (footnotes labelled [^note]) and a clock. The two follow each other." />
           <label class="pref-field">
             <span class="pref-label">Presenter window on</span>

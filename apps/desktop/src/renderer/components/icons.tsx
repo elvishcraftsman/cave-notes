@@ -93,6 +93,21 @@ export function searchIcons(query: string): string[] {
 
 export const isIconName = (n: string | null | undefined): n is string => !!n && (n in LUCIDE || n in PATHS);
 
+/**
+ * The shapes of a Lucide icon, each its own path. The icons are kept as one string with their shapes joined by spaces, and a
+ * shape that starts with a relative move (`m7 21 …`) means "from 7, 21" only at the start of a path: drawn as one path it
+ * would start from where the shape before it ended, and land somewhere else.
+ */
+const shapesCache = new Map<string, string[]>();
+export function lucideShapes(name: string): string[] {
+  let s = shapesCache.get(name);
+  if (!s) {
+    s = (LUCIDE[name] ?? '').split(/\s+(?=[mM])/);
+    shapesCache.set(name, s);
+  }
+  return s;
+}
+
 /** An icon a workspace wears on its tab (any name isIconName accepts). */
 export function WorkspaceIcon({ name, size = 16, class: cls, style }: { name: string; size?: number; class?: string; style?: JSX.CSSProperties }): JSX.Element {
   const lucide = name in LUCIDE;
@@ -110,7 +125,7 @@ export function WorkspaceIcon({ name, size = 16, class: cls, style }: { name: st
       aria-hidden="true"
       style={style}
     >
-      <path d={lucide ? LUCIDE[name]! : PATHS[name]} />
+      {lucide ? lucideShapes(name).map((d) => <path d={d} />) : <path d={PATHS[name]} />}
     </svg>
   );
 }
@@ -132,7 +147,7 @@ export function Icon({ name, size = 16, class: cls, style }: { name: IconName; s
       aria-hidden="true"
       style={style}
     >
-      <path d={own ? PATHS[name] : LUCIDE[name]} />
+      {own ? <path d={PATHS[name]} /> : lucideShapes(name).map((d) => <path d={d} />)}
     </svg>
   );
 }

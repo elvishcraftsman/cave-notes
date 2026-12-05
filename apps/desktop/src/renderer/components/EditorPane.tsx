@@ -66,8 +66,8 @@ function AttributeIndicator({ ctl }: { ctl: Controller }): JSX.Element | null {
   if (!cur?.exists) return null;
   return (
     <div class="attribute-indicator">
-      <button class={`automation-button ${open ? 'open' : ''}`} title="Properties of this page" aria-label="Properties of this page" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <WorkspaceIcon name="list" size={15} />
+      <button class={`corner-button ${open ? 'open' : ''}`} title="Properties of this page" aria-label="Properties of this page" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <WorkspaceIcon name="list" size={16} />
       </button>
       {open && (
         <div class="automation-popover attribute-popover" role="dialog" aria-label="Properties of this page">
@@ -126,8 +126,8 @@ function AutomationIndicator({ ctl }: { ctl: Controller }): JSX.Element | null {
   const label = hits.length === 1 ? `Automation rule “${hits[0]!.name}” applies to this page` : `${hits.length} automation rules apply to this page`;
   return (
     <div class="automation-indicator">
-      <button class={`automation-button ${open ? 'open' : ''}`} title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <WorkspaceIcon name="zap" size={15} />
+      <button class={`corner-button ${open ? 'open' : ''}`} title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <WorkspaceIcon name="zap" size={16} />
         {hits.length > 1 && <span class="automation-count">{hits.length}</span>}
       </button>
       {open && (
@@ -294,13 +294,13 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
   return (
     <div class={`editor-pane ${showEditor && cur?.exists ? 'has-attributes' : ''} ${showEditor && ctl.automationHits.value.hits.length > 0 && ctl.automationHits.value.path === cur?.path ? 'has-automation' : ''} ${showEditor && ctl.children.value.length > 0 ? 'has-children' : ''} ${ctl.settings.value.childrenDocked ? 'bar-docked' : ''} ${ctl.typingMode() ? 'typing' : ''} ${cur && !cur.exists ? 'no-page' : ''}`}>
       {!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft && (
-        <button class="icon-button editor-menu-button" title="Show the page sidebar (F9)" aria-label="Show the page sidebar" onClick={() => ctl.toggleLeft()}>
+        <button class="corner-button editor-menu-button" title="Show the page sidebar (F9)" aria-label="Show the page sidebar" onClick={() => ctl.toggleLeft()}>
           <Icon name="menu" />
         </button>
       )}
       {showEditor && !!cur?.exists && !ctl.quick.value && ctl.isMarkdownPage(cur.path) && (
         <button
-          class={`icon-button source-view-button ${ctl.sourceView.value ? 'active' : ''} ${!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft ? 'beside-menu' : ''}`}
+          class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''} ${!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft ? 'beside-menu' : ''}`}
           title={ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source'}
           aria-label={ctl.sourceView.value ? 'Show the page' : 'Show the Markdown source'}
           aria-pressed={ctl.sourceView.value}

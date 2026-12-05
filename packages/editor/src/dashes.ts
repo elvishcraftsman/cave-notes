@@ -10,7 +10,9 @@ import { plainContext } from './smartQuotes';
  * Undo straight afterwards gives the hyphens back, the same way smart quotes do.
  *
  * Left alone: code, frontmatter, HTML, link destinations (see plainContext), table rows, and a dash that starts
- * a line (a "---" there is a horizontal rule or the frontmatter fence, and "--" can underline a heading).
+ * a line while it is being typed (a "---" there is a horizontal rule, the frontmatter fence or a slide break, and "--" can
+ * underline a heading). Text typed straight after such a run ("---Cyprian", or "-- " and then a word) shows it is none
+ * of those, and then the run becomes its dash after all: two hyphens an en dash, three an em dash.
  */
 
 export const EN_DASH = '\u2013';
@@ -44,10 +46,44 @@ export function dashAction(state: EditorState, pos: number): 'en' | 'em' | null 
   return 'en';
 }
 
+/**
+ * When `ch` is typed at `pos`: if the line so far (after any indent and `>` quote markers) is two or three hyphens, and
+ * perhaps one space, and `ch` is text (not a hyphen or a space), the hyphens to turn into a dash. Null otherwise.
+ */
+export function lineStartDash(state: EditorState, pos: number, ch: string): { from: number; to: number; dash: string } | null {
+  if (!ch || /^[\s\-–—]/.test(ch)) return null;
+  const line = state.doc.lineAt(pos);
+  const before = state.doc.sliceString(line.from, pos);
+  const m = /^([ \t>]*)(-{2,3})( ?)$/.exec(before);
+  if (!m) return null;
+  if (inTable(state, pos, line.text)) return null;
+  const from = line.from + m[1]!.length;
+  if (plainContext(state, pos, before)) return null;
+  return { from, to: from + m[2]!.length, dash: m[2]!.length === 3 ? EM_DASH : EN_DASH };
+}
+
 export function dashes(): Extension {
   return Prec.high(
     EditorView.inputHandler.of((view, from, to, text) => {
-      if (text !== '-' || view.composing) return false;
+      if (view.composing) return false;
+      if (text !== '-') {
+        // text after a run of hyphens that starts the line: the run was a dash after all
+        const main = view.state.selection.main;
+        if (from !== main.from || to !== main.to || !main.empty || view.state.selection.ranges.length !== 1) return false;
+        const hit = lineStartDash(view.state, from, text);
+        if (!hit) return false;
+        const end = from + text.length;
+        view.dispatch({ changes: { from, insert: text }, selection: EditorSelection.single(end), userEvent: 'input.type', scrollIntoView: true });
+        const shift = hit.dash.length - (hit.to - hit.from);
+        view.dispatch({
+          changes: { from: hit.from, to: hit.to, insert: hit.dash },
+          selection: EditorSelection.single(end + shift),
+          userEvent: 'input.type',
+          scrollIntoView: true,
+          annotations: isolateHistory.of('full'),
+        });
+        return true;
+      }
       const main = view.state.selection.main;
       if (from !== main.from || to !== main.to || !main.empty) return false;
       if (view.state.selection.ranges.length !== 1) return false;

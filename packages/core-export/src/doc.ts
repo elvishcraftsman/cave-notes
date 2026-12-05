@@ -219,6 +219,11 @@ export function divSpec(spec: string): { classes: string[]; attrs: Record<string
       } else if (m[2]) attrs[m[2]] = m[3] ?? m[4] ?? '';
     }
   } else for (const w of t.split(/\s+/)) if (/^[A-Za-z][\w-]*$/.test(w)) classes.push(w);
+  // `{align=right}` is `align-right`, and `{side=right}` is `column-right` (a slide's right column)
+  const align = attrs.align?.toLowerCase();
+  if (align === 'left' || align === 'right' || align === 'center' || align === 'justify') classes.push(`align-${align}`);
+  const side = attrs.side?.toLowerCase();
+  if (side === 'left' || side === 'right') classes.push(`column-${side}`);
   return { classes, attrs };
 }
 

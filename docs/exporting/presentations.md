@@ -110,6 +110,26 @@ Things we know.
 :::
 ```
 
+**A column, or an alignment.** In an export, `right` is a paragraph style that right-aligns text; on a slide it means the right-hand column. So a plain `left` or `right` block does whichever the slide can: it goes into that side's column when the slide's layout has one (as `compare` does), and otherwise its text stays where it is and is aligned to that side. A page therefore reads the same as slides and as a Word or PDF file. To say exactly which you mean, use one of these:
+
+| Block | On a slide | In an export |
+|---|---|---|
+| `::: right`, `::: left` | That side's column if the layout has one; otherwise aligned to that side | Right-aligned (`right`); nothing (`left`) |
+| `::: column-right`, `::: column-left` (or `::: {side=right}`) | Always that side's column. A layout without one puts the text with the rest, as it is | Ordinary text |
+| `::: align-right`, `::: align-left`, `::: align-center`, `::: align-justify` (or `::: {align=right}`) | Always aligned, never a column, and the layout is chosen as if the block were not there | Aligned the same way |
+| `::: center` | Centred | Centred |
+| `::: noindent` | No first-line indent | No first-line indent |
+
+Only a `left`/`right` or `column-…` block counts as a side when a layout is chosen (`sides:` in the rules, below). Several names combine, and an `align-…` one wins over the alignment a `left` or `right` would give: `::: right align-center` is the right column when there is one and centred text when there is not.
+
+```markdown
+Does he think that he has Christ, … he dares to set up another altar
+
+::: align-right
+—Cyprian
+:::
+```
+
 A single image can say its side with `{.left}` or `{.right}` after it: `![The map](map.png){.right}`. `{.portrait}` and `{.landscape}` set its shape when it cannot be told from the file.
 
 ## Notes for the presenter
@@ -128,7 +148,7 @@ Notes never show on the slides the audience sees. In the presenter window each o
 
 ## Presenting, screens and the presenter window
 
-**Preferences, Presentations** chooses the screen the slides are shown on (*Automatic* takes a screen other than the one the app is on, when there is one) and, if you switch on **Show a presenter window**, the screen of that window (by default the one with the app). The presenter window shows the slide being shown, the next one, your notes for this slide and a clock. The two windows follow each other: change slides in either. `Esc` in either ends the show. With one screen only, the slides fill it and the presenter window is behind them (`Alt+Tab` reaches it).
+**Preferences, Presentations** chooses the screen the slides are shown on (*Automatic* takes a screen other than the one the app is on, when there is one; *Ask each time* lists the screens by their names and sizes each time you present, with a box to keep the one you pick) and, if you switch on **Show a presenter window**, the screen of that window (by default the one with the app). The presenter window shows the slide being shown, the next one, your notes for this slide and a clock. The two windows follow each other: change slides in either. `Esc` in either ends the show. With one screen only, the slides fill it and the presenter window is behind them (`Alt+Tab` reaches it).
 
 ## Layouts
 

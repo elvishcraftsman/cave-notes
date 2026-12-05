@@ -99,8 +99,15 @@ export const layoutName = (name: string): string => LAYOUT_ALIASES[name] ?? name
 
 export interface SlideBlock {
   kind: SlideKind;
-  /** from a `left` / `right` block, or `{.left}` after an image */
+  /** from a `left` / `right` (or `column-left` / `column-right`) block, or `{.left}` after an image */
   side?: 'left' | 'right';
+  /**
+   * The side came from a plain `left` or `right` block, which means "that column if the layout has one, otherwise that
+   * alignment" (as `right` means in an export). A `column-…` block only ever means the column.
+   */
+  sideAligns?: boolean;
+  /** paragraph styles the slide shows for the text: `align-left` … `align-justify`, `noindent` */
+  styles?: string[];
   blocks: Block[];
   /** a picture's pixel size, when the page could measure it */
   natural?: { w: number; h: number };
@@ -245,12 +252,32 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
   let haveTitle = false;
   let haveSub = false;
   const attributions = new Set<Block>();
-  const walk = (list: Block[], side?: 'left' | 'right', forceCaption = false): void => {
+  interface Ctx {
+    side?: 'left' | 'right';
+    sideAligns?: boolean;
+    align?: string;
+    noindent?: boolean;
+  }
+  const extra = (c: Ctx): Partial<SlideBlock> => {
+    const styles = [...(c.align ? [`align-${c.align}`] : []), ...(c.noindent ? ['noindent'] : [])];
+    return { ...(c.side ? { side: c.side } : {}), ...(c.side && c.sideAligns ? { sideAligns: true } : {}), ...(styles.length ? { styles } : {}) };
+  };
+  const walk = (list: Block[], ctx: Ctx = {}, forceCaption = false): void => {
+    const side = ctx.side;
     list.forEach((b, i) => {
       const prev = list[i - 1];
       if (b.t === 'div') {
-        const s = b.classes.includes('left') ? 'left' : b.classes.includes('right') ? 'right' : side;
-        walk(b.blocks, s, forceCaption || b.classes.includes('caption'));
+        const c = b.classes;
+        const next: Ctx = { ...ctx };
+        // the last class that says something wins, as with named styles
+        for (const k of c) {
+          if (k === 'column-left' || k === 'column-right') { next.side = k === 'column-left' ? 'left' : 'right'; next.sideAligns = false; }
+          else if (k === 'left' || k === 'right') { next.side = k; next.sideAligns = true; }
+          else if (k === 'center') next.align = 'center';
+          else if (/^align-(left|right|center|justify)$/.test(k)) next.align = k.slice(6);
+          else if (k === 'noindent') next.noindent = true;
+        }
+        walk(b.blocks, next, forceCaption || c.includes('caption'));
         return;
       }
       if (b.t === 'heading' && !side) {
@@ -277,11 +304,11 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
         return;
       }
       if (b.t === 'para' && (forceCaption || (prev?.t === 'image' && isCaptionPara(b)))) {
-        out.push({ kind: 'caption', blocks: [b] });
+        out.push({ kind: 'caption', ...extra({ ...ctx, side: undefined }), blocks: [b] });
         return;
       }
       if (b.t === 'quote' && !side) {
-        out.push({ kind: 'quote', blocks: [b] });
+        out.push({ kind: 'quote', ...extra(ctx), blocks: [b] });
         return;
       }
       if (prev?.t === 'quote' && !side && isAttribution(b)) {
@@ -290,7 +317,7 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
         return;
       }
       if (b.t === 'hr' || b.t === 'pagebreak') return; // (a slide is a page already)
-      out.push({ kind: side === 'left' ? 'text-left' : side === 'right' ? 'text-right' : 'text', ...(side ? { side } : {}), blocks: [b] });
+      out.push({ kind: side === 'left' ? 'text-left' : side === 'right' ? 'text-right' : 'text', ...extra(ctx), blocks: [b] });
     });
   };
   walk(blocks);
@@ -303,7 +330,7 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
   const merged: SlideBlock[] = [];
   for (const b of out) {
     const last = merged[merged.length - 1];
-    if (last && last.kind === b.kind && last.side === b.side && (b.kind === 'text' || b.kind === 'text-left' || b.kind === 'text-right')) last.blocks.push(...b.blocks);
+    if (last && last.kind === b.kind && last.side === b.side && !!last.sideAligns === !!b.sideAligns && (last.styles ?? []).join(' ') === (b.styles ?? []).join(' ') && (b.kind === 'text' || b.kind === 'text-left' || b.kind === 'text-right')) last.blocks.push(...b.blocks);
     else merged.push({ ...b, blocks: [...b.blocks] });
   }
   return merged;

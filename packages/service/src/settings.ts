@@ -224,7 +224,7 @@ export function portableSettings(raw: unknown): Partial<Settings> {
   if (Array.isArray(r.disabledPlugins)) out.disabledPlugins = cleanDisabledPlugins(r.disabledPlugins);
   if (Array.isArray(r.mutedToasts)) out.mutedToasts = cleanDisabledPlugins(r.mutedToasts);
   if (Array.isArray(r.disabledAutomations)) out.disabledAutomations = cleanDisabledPlugins(r.disabledAutomations);
-  if (typeof r.presentScreen === 'string') out.presentScreen = /^(auto|\d{1,12})$/.test(r.presentScreen) ? r.presentScreen : 'auto';
+  if (typeof r.presentScreen === 'string') out.presentScreen = /^(auto|ask|\d{1,12})$/.test(r.presentScreen) ? r.presentScreen : 'auto';
   if (typeof r.presenterScreen === 'string') out.presenterScreen = /^(auto|\d{1,12})$/.test(r.presenterScreen) ? r.presenterScreen : 'auto';
   if (typeof r.presenterWindow === 'boolean') out.presenterWindow = r.presenterWindow;
   if (typeof r.tableWordLimit === 'number' && Number.isInteger(r.tableWordLimit) && r.tableWordLimit >= 4 && r.tableWordLimit <= 200) out.tableWordLimit = r.tableWordLimit;
@@ -280,7 +280,7 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   v.keepPreviousVersions = typeof raw.keepPreviousVersions === 'number' && Number.isFinite(raw.keepPreviousVersions) ? Math.max(0, Math.min(3, Math.round(raw.keepPreviousVersions))) : 1;
   v.developerMode = raw.developerMode === true;
   v.customCss = raw.customCss !== false;
-  v.presentScreen = typeof raw.presentScreen === 'string' && /^(auto|\d{1,12})$/.test(raw.presentScreen) ? raw.presentScreen : 'auto';
+  v.presentScreen = typeof raw.presentScreen === 'string' && /^(auto|ask|\d{1,12})$/.test(raw.presentScreen) ? raw.presentScreen : 'auto';
   v.presenterScreen = typeof raw.presenterScreen === 'string' && /^(auto|\d{1,12})$/.test(raw.presenterScreen) ? raw.presenterScreen : 'auto';
   v.presenterWindow = raw.presenterWindow === true;
   v.deviceName = typeof raw.deviceName === 'string' ? raw.deviceName.trim().slice(0, 40) : '';

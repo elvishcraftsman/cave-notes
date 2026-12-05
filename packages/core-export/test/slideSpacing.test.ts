@@ -170,7 +170,7 @@ describe('headings and body for the whole theme', () => {
     const t = cleanTheme('T', { body: { justify: true } });
     expect(t.justify).toBe(true);
     expect(slideCss(t)).toMatch(/:not\(\.r-quote\) \{ text-align: justify \}/);
-    expect(slideCss(clean)).not.toContain('text-align: justify');
+    expect(slideCss(clean)).not.toMatch(/:not\(\.r-quote\) \{ text-align: justify \}/);
   });
 
   it('writes headings and justify back as YAML', () => {

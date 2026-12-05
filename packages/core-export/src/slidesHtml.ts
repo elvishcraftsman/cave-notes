@@ -100,8 +100,11 @@ export function placeSlide(slide: Slide, theme: SlideTheme, rules: LayoutRule[] 
   const dropped: SlideBlock[] = [];
   for (const b of slide.blocks) {
     const cands = regions.filter((r) => holds(r).includes(b.kind));
-    const target = (b.side ? cands.find((r) => r.region.side === b.side) : undefined) ?? cands.find((r) => !r.region.side) ?? cands[0];
-    if (target) target.blocks.push(b);
+    const column = b.side ? cands.find((r) => r.region.side === b.side) : undefined;
+    const target = column ?? cands.find((r) => !r.region.side) ?? cands[0];
+    // a plain `left` or `right` block with no column of that side in the layout: its text is aligned to that side instead
+    const aligned = b.side && b.sideAligns && target && target.region.side !== b.side && !(b.styles ?? []).some((x) => x.startsWith('align-'));
+    if (target) target.blocks.push(aligned ? { ...b, styles: [...(b.styles ?? []), `align-${b.side}`] } : b);
     else dropped.push(b);
   }
   const imageFit = anchorImage(regions, theme);
@@ -232,7 +235,8 @@ function regionHtml(pr: PlacedRegion, theme: SlideTheme, o: RenderOptions, lette
   const r = pr.region;
   const dims = SLIDE_PT[theme.size];
   const [x, y, w, h] = r.at;
-  const blocks = pr.blocks.flatMap((b) => b.blocks);
+  // text with paragraph styles (`align-right`, `noindent`) is wrapped in a block that carries them
+  const blocks = pr.blocks.flatMap((b): Block[] => (b.styles?.length ? [{ t: 'div', classes: b.styles, blocks: b.blocks }] : b.blocks));
   const style: string[] = [`left:${pct(x)}`, `top:${pct(y)}`, `width:${pct(w)}`, `height:${pct(h)}`];
   if (r.font) style.push(`font-family:${family(r.font)}`);
   if (r.color) style.push(`color:${r.color}`);
@@ -352,12 +356,17 @@ ${q}.r ul, ${q}.r ol { margin: 0 0 var(--para); padding-left: var(--list) }
 ${q}.r li { margin: 0 0 var(--item) }
 ${q}.r li > ul, ${q}.r li > ol { margin: var(--item) 0 0 }
 ${q}.r li:last-child { margin-bottom: 0 }
-${q}.r li > p { margin: 0 }${theme.justify ? `\n${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption):not(.r-quote) { text-align: justify }` : ''}
+${q}.r li > p { margin: 0 }
+${q}.r .cn-align-left { text-align: left }
+${q}.r .cn-align-center { text-align: center }
+${q}.r .cn-align-right { text-align: right }
+${q}.r .cn-align-justify { text-align: justify }
+${q}.r :is(.cn-align-center, .cn-align-right, .cn-noindent) p { text-indent: 0 }${theme.justify ? `\n${q}.r:not(.r-title):not(.r-subtitle):not(.r-caption):not(.r-quote) { text-align: justify }` : ''}
 ${q}.nref { display: inline-block; width: 0; position: relative; overflow: visible }
 ${q}.nref sup { position: absolute; left: 0.05em; top: -0.75em; font-size: 0.45em; font-weight: 700; color: #c64600; white-space: nowrap }
 ${q}.r pre { margin: 0; font-size: 0.8em; white-space: pre-wrap }
 ${q}.r blockquote { margin: 0 0 var(--para); padding-left: 0.8em; border-left: 0.2em solid ${theme.accent}; font-style: italic }
-${q}.r.r-quote blockquote { margin: 0; padding: 0; border: 0 }
+${q}.r.r-quote blockquote { margin: 0; padding: 0; border: 0; font-style: inherit }
 ${q}.r.r-quote blockquote > :last-child { margin-bottom: 0 }
 ${q}.r table { border-collapse: collapse; font-size: 0.85em }
 ${q}.r td, ${q}.r th { border: 1px solid ${theme.accent}55; padding: 0.15em 0.5em }

@@ -45,6 +45,11 @@ export const BUILTIN_NAMED: Record<string, NamedStyle> = {
   noindent: { firstLineIndentCm: 0 },
   center: { align: 'center', firstLineIndentCm: 0 },
   right: { align: 'right', firstLineIndentCm: 0 },
+  // alignment only: on a slide these never move text into a column (`left` and `right` there can)
+  'align-left': { align: 'left' },
+  'align-center': { align: 'center', firstLineIndentCm: 0 },
+  'align-right': { align: 'right', firstLineIndentCm: 0 },
+  'align-justify': { align: 'justify' },
 };
 
 /** The named styles a block asks for, put together in the order of its classes. */

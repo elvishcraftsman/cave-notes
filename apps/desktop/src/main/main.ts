@@ -282,6 +282,13 @@ async function startPresentation(req: { html: string; presenterHtml: string | nu
           return false;
         });
       if (!asked) win.setFullScreen(true); // on the screen the compositor picked
+      else {
+        // In a page's own full screen Chromium keeps Escape for itself, to leave full screen: neither the page nor
+        // 'before-input-event' sees it. So leaving that full screen (by Escape, or any other way) ends the show.
+        win.webContents.once('leave-html-full-screen', () => {
+          if (!win.isDestroyed()) win.close();
+        });
+      }
     } else if (full) win.setFullScreen(true);
     win.focus();
     return win;

@@ -3248,6 +3248,21 @@ export class Controller {
     }
   }
 
+  /**
+   * Read the open workspace's look (its themes, layout rules, styles) from its settings files again. It is read when the
+   * workspace opens; a theme edited since (in the app or elsewhere) is picked up here. Unchanged, nothing is redrawn.
+   */
+  async refreshLook(): Promise<void> {
+    const sess = this.active;
+    if (!sess) return;
+    const look = await sess.ws.getAppearance().catch(() => null);
+    if (!look || this.active !== sess) return;
+    const before = this.looks.value[sess.root];
+    if (before && JSON.stringify(before) === JSON.stringify(look)) return;
+    this.looks.value = { ...this.looks.value, [sess.root]: look };
+    this.rememberIcon(sess.root, look);
+  }
+
   /** The themes of this workspace: the built-in ones, then its own (`presentation-themes:`). */
   presentationThemes(): SlideTheme[] {
     const look = this.active ? this.looks.value[this.active.root] : undefined;
@@ -3348,6 +3363,7 @@ export class Controller {
   /** The open page as a presentation: its HTML, how each slide was laid out, and what in the theme will not carry over to other formats. */
   async buildPresentation(start = 0, forFile = false, markdownOverride?: string): Promise<{ html: string; presenter: string; placed: PlacedSlide[]; slides: string[]; css: string; theme: SlideTheme; warnings: string[] }> {
     const md = markdownOverride ?? this.editorRef?.text() ?? '';
+    await this.refreshLook(); // the themes as their files say now, not as they were when the workspace opened
     const themes = this.presentationThemes();
     const want = (this.presentationTheme.value ?? '').toLowerCase();
     const theme = themes.find((t) => t.name.toLowerCase() === want) ?? themes[0]!;
@@ -3374,14 +3390,36 @@ export class Controller {
     return this.main.getDisplays();
   }
 
+  /**
+   * The screen to show the slides on: the one the settings name, or (with "Ask each time") the one picked now, by the
+   * monitor's name and size. With one screen there is nothing to ask. Null when the question was cancelled.
+   */
+  private async presentationScreen(setting: string): Promise<string | null> {
+    if (setting !== 'ask') return setting;
+    const displays = await this.listDisplays().catch(() => []);
+    if (displays.length < 2) return 'auto';
+    return this.choose({
+      title: 'Show the slides on which screen?',
+      body: 'The slides fill the screen you pick. Esc ends the presentation.',
+      options: displays.map((d, i) => ({
+        label: d.label && !/^Screen \d+$/.test(d.label) ? `${d.label}` : `Screen ${i + 1}`,
+        detail: [`${d.width} × ${d.height}`, ...(d.hasApp ? ['the screen with this window'] : []), ...(d.primary ? ['main screen'] : [])].join(' · '),
+        value: d.id,
+      })),
+      remember: { label: 'Always use this screen (Preferences, Presentations)', values: displays.map((d) => d.id), apply: (v) => this.setPreferences({ presentScreen: v }) },
+    });
+  }
+
   /** Show the presentation full screen in its own window, with the presenter's window if the settings ask for it. */
   async startPresenting(start = 0): Promise<void> {
     if (!this.current.value) return;
     const s = this.settings.value;
     const built = await this.buildPresentation(start);
     this.closeDialog();
+    const screen = await this.presentationScreen(s.presentScreen);
+    if (screen === null) return;
     try {
-      await this.main.presentStart({ html: built.html, presenterHtml: s.presenterWindow ? built.presenter : null, screen: s.presentScreen, presenterScreen: s.presenterScreen });
+      await this.main.presentStart({ html: built.html, presenterHtml: s.presenterWindow ? built.presenter : null, screen, presenterScreen: s.presenterScreen });
     } catch (e) {
       this.toast(explain(e));
     }

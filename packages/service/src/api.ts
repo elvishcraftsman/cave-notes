@@ -792,6 +792,7 @@ export interface Settings {
   /** apply the custom CSS files (see docs/the-app/developer-mode-and-themes.md); turning this off is the quick way to get the plain look back */
   customCss: boolean;
   /** the screen a presentation is shown on: `auto` (a screen other than the one with the app, if there is one) or a screen's id */
+  /** `auto`, `ask` (pick a screen each time), or a screen's id */
   presentScreen: string;
   /** also open a presenter window (the next slide and the notes) */
   presenterWindow: boolean;

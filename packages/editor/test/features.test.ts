@@ -278,6 +278,51 @@ suite('dashes', () => {
     expect(fence.ed.text()).toBe('```\nx--');
   });
 
+  it('makes a dash of hyphens that start a line once text follows them', () => {
+    const em = make('');
+    type(em.ed, '---Cyprian');
+    expect(em.ed.text()).toBe('\u2014Cyprian');
+    const en = make('');
+    type(en.ed, '--x');
+    expect(en.ed.text()).toBe('\u2013x');
+    const spaced = make('');
+    type(spaced.ed, '--- So');
+    expect(spaced.ed.text()).toBe('\u2014 So');
+    const quoted = make('> ');
+    quoted.ed.view.dispatch({ selection: { anchor: 2 } });
+    type(quoted.ed, '---A');
+    expect(quoted.ed.text()).toBe('> \u2014A');
+  });
+
+  it('gives the hyphens back on undo, keeping the text', async () => {
+    const { undo } = await import('@codemirror/commands');
+    const { ed } = make('');
+    type(ed, '---C');
+    expect(ed.text()).toBe('\u2014C');
+    undo(ed.view);
+    expect(ed.text()).toBe('---C');
+  });
+
+  it('leaves a rule, a longer run, a list item and front matter as they are', () => {
+    const rule = make('');
+    type(rule.ed, '--- ');
+    expect(rule.ed.text()).toBe('--- ');
+    const four = make('');
+    type(four.ed, '----x');
+    expect(four.ed.text()).toBe('----x');
+    const item = make('');
+    type(item.ed, '- x');
+    expect(item.ed.text()).toBe('- x');
+    const front = make('---\ntitle: a\n---\n');
+    front.ed.view.dispatch({ selection: { anchor: 3 } });
+    type(front.ed, 'x');
+    expect(front.ed.text()).toBe('---x\ntitle: a\n---\n');
+    const code = make('```\n');
+    code.ed.view.dispatch({ selection: { anchor: 4 } });
+    type(code.ed, '---x');
+    expect(code.ed.text()).toBe('```\n---x');
+  });
+
   it('works after a list marker', () => {
     const { ed } = make('- a');
     ed.view.dispatch({ selection: { anchor: 3 } });
