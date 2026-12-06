@@ -133,6 +133,11 @@ interface Session {
   expandedTimer: ReturnType<typeof setTimeout> | null;
 }
 
+/** How far a tab's page text can be zoomed, and the steps of the zoom buttons. */
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
 const EMPTY_LOOK: WorkspaceAppearance = { color: null, icon: null, fontStyle: null, fontSizes: { sans: null, serif: null, mono: null } };
 
 /** Text size (px) of each typeface when none is chosen: Libertinus Serif sets a little smaller than the interface font, so it gets a little more; code is a touch smaller than the page text. */
@@ -171,6 +176,11 @@ export class Controller {
   });
   // ---- tabs and workspaces
   readonly tabs = signal<Tab[]>([]);
+  /**
+   * How far each tab's page text is zoomed (1 is 100%), by tab id. Kept only while the tab is open: a closed or reopened
+   * tab, and every tab after a restart, starts at 100%.
+   */
+  readonly tabZoom = signal<Record<string, number>>({});
   readonly activeTabId = signal<string | null>(null);
   /**
    * The page that was open, shown while its workspace is still opening (a phone takes seconds for that). Its Markdown is drawn
@@ -908,6 +918,45 @@ export class Controller {
     document.documentElement.dataset.theme = theme;
   }
 
+  /** The zoom of the open tab's page text (1 is 100%). */
+  get zoom(): number {
+    const id = this.activeTabId.value;
+    return (id && this.tabZoom.value[id]) || 1;
+  }
+
+  /**
+   * Zoom the open tab's page text to `z` (from 50% to 300%), keeping the line at the top of the screen where it is. Only
+   * this tab changes, and only while it is open.
+   */
+  setZoom(z: number): void {
+    const id = this.activeTabId.value;
+    if (!id) return;
+    const next = Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)) * 100) / 100;
+    if (next === this.zoom) return;
+    const ed = this.editorRef;
+    const snap = ed?.scrollSnapshot();
+    const all = { ...this.tabZoom.value };
+    if (next === 1) delete all[id];
+    else all[id] = next;
+    this.tabZoom.value = all; // applyTypography sets the new size
+    if (ed && snap) {
+      // the lines are measured again at the new size, and the page put back at the same line
+      ed.view.requestMeasure();
+      requestAnimationFrame(() => {
+        if (!ed.view.dom.isConnected) return;
+        ed.view.requestMeasure();
+        ed.restoreScroll(snap);
+      });
+    }
+  }
+
+  /** Zoom one step in (`1`) or out (`-1`), through the usual steps (… 90%, 100%, 110%, 125% …). */
+  zoomStep(dir: 1 | -1): void {
+    const z = this.zoom;
+    const next = dir > 0 ? ZOOM_STEPS.find((x) => x > z + 0.001) : [...ZOOM_STEPS].reverse().find((x) => x < z - 0.001);
+    this.setZoom(next ?? (dir > 0 ? ZOOM_MAX : ZOOM_MIN));
+  }
+
   /** The typeface and size of page text for a workspace: its own choice where it has one, else the app's default. */
   typographyOf(root: string | null | undefined): { style: FontStyle; size: number; mono: number | null } {
     const look = root ? this.looks.value[root] : undefined;
@@ -921,11 +970,13 @@ export class Controller {
   private applyTypography(): void {
     const tab = this.tabs.value.find((t) => t.id === this.activeTabId.value);
     const { style, size, mono } = this.typographyOf(tab?.root);
+    const zoom = (tab && this.tabZoom.value[tab.id]) || 1;
     const el = document.documentElement;
     el.dataset.serif = style === 'serif' ? 'on' : 'off';
-    el.style.setProperty('--editor-font-size', `${size}px`);
+    el.style.setProperty('--editor-font-size', `${Math.round(size * zoom * 100) / 100}px`);
+    el.style.setProperty('--tab-zoom', String(zoom));
     if (mono === null) el.style.removeProperty('--mono-font-size');
-    else el.style.setProperty('--mono-font-size', `${mono}px`);
+    else el.style.setProperty('--mono-font-size', `${Math.round(mono * zoom * 100) / 100}px`);
     el.style.setProperty('--vb-word-max', String(this.settings.value.tableWordLimit ?? 22));
     // the workspace's named paragraph styles (`::: name` blocks) and its own CSS
     const look = tab?.root ? this.looks.value[tab.root] : undefined;
@@ -2388,6 +2439,10 @@ export class Controller {
     const tabs = this.tabs.value;
     const i = tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
+    if (id in this.tabZoom.value) {
+      const { [id]: _gone, ...rest } = this.tabZoom.value;
+      this.tabZoom.value = rest;
+    }
     const gone = tabs[i]!;
     this.navs.delete(id);
     this.tabSearchPane.delete(id);

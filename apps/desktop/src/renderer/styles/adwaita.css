@@ -1382,8 +1382,15 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .corner-button:hover, .corner-button:focus-visible, .corner-button.open { opacity: 1; background: var(--hover-bg); }
 .corner-button.open, .corner-button:active { background: var(--active-bg); }
 .corner-button.active { opacity: .9; color: var(--accent-color); }
-.editor-menu-button, .source-view-button { position: absolute; top: 6px; left: 6px; z-index: 5; }
-.source-view-button.beside-menu { left: 38px; }
+.editor-corner-left { position: absolute; top: 6px; left: 6px; z-index: 5; display: flex; align-items: center; gap: 4px; pointer-events: none; }
+.editor-corner-left > *, .zoom-controls > * { pointer-events: auto; }
+.zoom-controls { display: flex; align-items: center; gap: 2px; }
+.zoom-controls .corner-button:disabled { opacity: .25; cursor: default; background: color-mix(in srgb, var(--view-bg) 80%, transparent); }
+.corner-button.zoom-level { min-width: 46px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.corner-button.zoom-level.zoomed { opacity: .9; color: var(--accent-color); }
+/* a zoomed tab's text column grows with its text, so the lines break as they did (until the window is too narrow) */
+.editor-host .cm-editor .cm-content { max-width: calc(48rem * var(--tab-zoom, 1)); }
+.editor-pane.text-under-corner .editor-host .cm-editor .cm-content { padding-top: 40px; }
 
 /* a view file: the view fills the editor area, with its toolbar fixed and the records scrolling under it */
 .vb-file > .view-block { height: 100%; display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; background: none; }

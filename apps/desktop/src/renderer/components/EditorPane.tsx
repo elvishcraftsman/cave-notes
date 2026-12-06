@@ -154,6 +154,23 @@ function AutomationIndicator({ ctl }: { ctl: Controller }): JSX.Element | null {
 
 export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+
+  // Pinching a touchpad reaches a page as the wheel with Ctrl held, as Ctrl and a mouse wheel do: both zoom this tab
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent): void => {
+      if (!e.ctrlKey || e.defaultPrevented) return;
+      e.preventDefault();
+      const dy = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 40 : e.deltaY;
+      // a mouse wheel's notch is a step; a pinch comes in small amounts, and zooms smoothly
+      if (Math.abs(dy) >= 40 && Number.isInteger(dy)) ctl.zoomStep(dy < 0 ? 1 : -1);
+      else ctl.setZoom(ctl.zoom * Math.exp(-dy / 100));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [ctl]);
 
   useEffect(() => {
     const el = host.current;
@@ -240,6 +257,12 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       holder.style.setProperty('--scrollbar-w', `${Math.max(0, bar)}px`);
       const gap = scroller.getBoundingClientRect().right - bar - ed.view.contentDOM.getBoundingClientRect().right;
       holder.classList.toggle('text-near-edge', gap < 40);
+      // the buttons at the top left (sidebar, source, zoom) lie over the text when it starts close to the left edge: the
+      // first line is then moved down below them
+      const corner = holder.querySelector<HTMLElement>('.editor-corner-left')?.getBoundingClientRect();
+      const content = ed.view.contentDOM;
+      const textLeft = content.getBoundingClientRect().left + (parseFloat(getComputedStyle(content).paddingLeft) || 0);
+      holder.classList.toggle('text-under-corner', !!corner && corner.width > 0 && textLeft < corner.right + 6);
     };
     // the children bar lies over the bottom of the editor: tell the editor, so typing scrolls the text above the bar
     const pane = el.parentElement;
@@ -292,23 +315,38 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
   };
 
   return (
-    <div class={`editor-pane ${showEditor && cur?.exists ? 'has-attributes' : ''} ${showEditor && ctl.automationHits.value.hits.length > 0 && ctl.automationHits.value.path === cur?.path ? 'has-automation' : ''} ${showEditor && ctl.children.value.length > 0 ? 'has-children' : ''} ${ctl.settings.value.childrenDocked ? 'bar-docked' : ''} ${ctl.typingMode() ? 'typing' : ''} ${cur && !cur.exists ? 'no-page' : ''}`}>
-      {!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft && (
-        <button class="corner-button editor-menu-button" title="Show the page sidebar (F9)" aria-label="Show the page sidebar" onClick={() => ctl.toggleLeft()}>
-          <Icon name="menu" />
-        </button>
-      )}
-      {showEditor && !!cur?.exists && !ctl.quick.value && ctl.isMarkdownPage(cur.path) && (
-        <button
-          class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''} ${!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft ? 'beside-menu' : ''}`}
-          title={ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source'}
-          aria-label={ctl.sourceView.value ? 'Show the page' : 'Show the Markdown source'}
-          aria-pressed={ctl.sourceView.value}
-          onClick={() => ctl.toggleSourceView()}
-        >
-          <Icon name={ctl.sourceView.value ? 'page' : 'code'} />
-        </button>
-      )}
+    <div ref={pane} class={`editor-pane ${showEditor && cur?.exists ? 'has-attributes' : ''} ${showEditor && ctl.automationHits.value.hits.length > 0 && ctl.automationHits.value.path === cur?.path ? 'has-automation' : ''} ${showEditor && ctl.children.value.length > 0 ? 'has-children' : ''} ${ctl.settings.value.childrenDocked ? 'bar-docked' : ''} ${ctl.typingMode() ? 'typing' : ''} ${cur && !cur.exists ? 'no-page' : ''}`}>
+      <div class="editor-corner-left">
+        {!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft && (
+          <button class="corner-button editor-menu-button" title="Show the page sidebar (F9)" aria-label="Show the page sidebar" onClick={() => ctl.toggleLeft()}>
+            <Icon name="menu" />
+          </button>
+        )}
+        {showEditor && !!cur?.exists && !ctl.quick.value && ctl.isMarkdownPage(cur.path) && (
+          <button
+            class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''}`}
+            title={ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source'}
+            aria-label={ctl.sourceView.value ? 'Show the page' : 'Show the Markdown source'}
+            aria-pressed={ctl.sourceView.value}
+            onClick={() => ctl.toggleSourceView()}
+          >
+            <Icon name={ctl.sourceView.value ? 'page' : 'code'} />
+          </button>
+        )}
+        {showEditor && (
+          <div class="zoom-controls" role="group" aria-label="Zoom this tab">
+            <button class="corner-button" title="Zoom out (this tab; pinch or Ctrl+wheel too)" aria-label="Zoom out" disabled={ctl.zoom <= 0.5} onClick={() => ctl.zoomStep(-1)}>
+              <WorkspaceIcon name="minus" size={16} />
+            </button>
+            <button class={`corner-button zoom-level ${ctl.zoom !== 1 ? 'zoomed' : ''}`} title="Back to 100%" aria-label={`Zoom ${Math.round(ctl.zoom * 100)}%, back to 100%`} onClick={() => ctl.setZoom(1)}>
+              {Math.round(ctl.zoom * 100)}%
+            </button>
+            <button class="corner-button" title="Zoom in (this tab; pinch or Ctrl+wheel too)" aria-label="Zoom in" disabled={ctl.zoom >= 3} onClick={() => ctl.zoomStep(1)}>
+              <WorkspaceIcon name="plus" size={16} />
+            </button>
+          </div>
+        )}
+      </div>
       {ctl.pagesLoading.value > 0 && (
         <div class="page-spinner" role="status" aria-label="Opening the page">
           <svg class="busy-ring indeterminate" width="36" height="36" viewBox="0 0 56 56" aria-hidden="true">
