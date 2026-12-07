@@ -1503,3 +1503,49 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .hf-run, .hf-edit { font: inherit; font-size: 0.85em; padding: 0.15em 0.6em; border-radius: 6px; border: 1px solid var(--border, rgba(127,127,127,.4)); background: var(--button-bg, transparent); color: inherit; cursor: pointer; }
 .hf-edit { position: absolute; top: -0.2em; right: 0; opacity: 0; transition: opacity 0.15s; }
 .hf-block:hover .hf-edit, .hf-edit:focus-visible { opacity: 0.9; }
+
+/* ---- the presenter pane (while a presentation runs): along the bottom of the page, or in the right-hand sidebar ---- */
+.editor-pane { --presenter-h: clamp(240px, 38vh, 380px); }
+.children-bar.presenting { height: var(--presenter-h); box-shadow: none; }
+.editor-pane.presenting-bottom .editor-host, .editor-pane.presenting-bottom.typing .editor-host { margin-bottom: var(--presenter-h); }
+.editor-pane.typing .children-bar.presenting { display: flex; } /* the presenter stays while typing */
+.children-bar.presenting .children-head { gap: 10px; justify-content: flex-start; }
+.segmented.presenter-tabs { margin: 0; padding: 2px; }
+.segmented.presenter-tabs button { padding: 3px 12px; font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.presenter-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 8px; outline: none; }
+.presenter-controls { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.presenter-pane > .presenter-controls { flex: none; padding: 6px 4px 0; }
+.presenter-count { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 4.5em; text-align: center; font-size: 13px; }
+.presenter-clock { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-variant-numeric: tabular-nums; color: var(--dim-fg); font-size: 13px; }
+.presenter-spacer { flex: 1; }
+.presenter-controls .pill-button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; }
+.presenter-body { display: flex; flex: 1; min-height: 0; gap: 12px; }
+.presenter-strip { position: relative; display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 2px; scrollbar-width: thin; overscroll-behavior: contain; }
+.presenter-slide { position: relative; overflow: hidden; background: #000; border-radius: 6px; }
+.presenter-slide-inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.presenter-thumb { position: relative; flex: none; display: block; padding: 0; border: 3px solid transparent; border-radius: 9px; background: none; cursor: pointer; opacity: .72; transition: opacity .15s ease; }
+.presenter-thumb:hover { opacity: 1; border-color: var(--border); }
+.presenter-thumb.next { opacity: .9; }
+.presenter-thumb.on { opacity: 1; border-color: var(--accent-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 25%, transparent); }
+.presenter-thumb .presenter-slide { border-radius: 6px; }
+.presenter-thumb-n { position: absolute; left: 6px; bottom: 5px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.65); color: #fff; }
+.presenter-thumb.on .presenter-thumb-n { background: var(--accent-bg); color: var(--accent-fg); }
+.presenter-notes { flex: none; overflow: auto; font-size: 15px; line-height: 1.45; padding: 4px 8px; background: var(--card-bg); border-radius: 8px; }
+.presenter-notes ol.letters { margin: 0; padding: 0; list-style: none; }
+.presenter-notes li { margin: 0 0 10px; padding-left: 1.6em; position: relative; }
+.presenter-notes li::before { content: attr(data-l); position: absolute; left: 0; top: 0.1em; font-size: 0.75em; font-weight: 700; color: var(--accent-color); }
+.presenter-notes li > p { margin: 0 0 6px; }
+.presenter-none { color: var(--dim-fg); margin: 0; }
+
+/* at the bottom: the strip runs across, each slide as tall as the strip; the notes at its right */
+.presenter-pane.dock-bottom { padding: 0 14px 8px; }
+.presenter-pane.dock-bottom .presenter-body { flex-direction: row; }
+.presenter-pane.dock-bottom .presenter-strip { flex-direction: row; align-items: stretch; }
+.presenter-pane.dock-bottom .presenter-notes { width: clamp(200px, 28%, 380px); }
+
+/* in the sidebar: the strip runs down, each slide as wide as the sidebar; the notes below it */
+.right-body.presenter-body { display: flex; flex-direction: column; overflow: hidden; padding: 0 8px 8px; }
+.presenter-pane.dock-right .presenter-body { flex-direction: column; }
+.presenter-pane.dock-right .presenter-strip { flex-direction: column; }
+.presenter-pane.dock-right .presenter-notes { height: clamp(110px, 30%, 280px); }
+.presenter-pane.dock-right .presenter-controls { flex-wrap: wrap; row-gap: 4px; }

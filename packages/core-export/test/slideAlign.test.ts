@@ -84,3 +84,16 @@ describe('the quote box', () => {
     expect(slideCss(BUILTIN_THEMES[0]!)).toMatch(/\.r\.r-quote blockquote \{[^}]*font-style: inherit/);
   });
 });
+
+describe('what the presenter pane is given', () => {
+  it('has each slide with its note letters, and each slide’s notes', () => {
+    const md = '# One\n\nText with a note.[^note]\n\n[^note]: Say this first.\n\n# Two\n\nNo notes here.\n';
+    const r = renderSlidesHtml(md, BUILTIN_THEMES[0]!);
+    expect(r.presenterSlides).toHaveLength(r.slides.length);
+    expect(r.notes).toHaveLength(r.slides.length);
+    expect(r.notes[0]).toContain('Say this first.');
+    expect(r.notes[0]).toMatch(/data-l="a"/);
+    expect(r.notes[1]).toBe('');
+    expect(r.presenterSlides[0]).not.toBe(r.slides[0]); // the letter is there only for the presenter
+  });
+});

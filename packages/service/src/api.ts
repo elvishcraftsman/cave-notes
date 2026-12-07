@@ -791,11 +791,17 @@ export interface Settings {
   developerMode: boolean;
   /** apply the custom CSS files (see docs/the-app/developer-mode-and-themes.md); turning this off is the quick way to get the plain look back */
   customCss: boolean;
-  /** the screen a presentation is shown on: `auto` (a screen other than the one with the app, if there is one) or a screen's id */
-  /** `auto`, `ask` (pick a screen each time), or a screen's id */
+  /** the screen a presentation is shown on: `auto` (a screen other than the one with the app, if there is one), `ask` (pick a screen each time), or a screen's id */
   presentScreen: string;
-  /** also open a presenter window (the next slide and the notes) */
+  /** a presenter's view (the slides, the notes, a clock) beside a presentation page's slides */
   presenterWindow: boolean;
+  /**
+   * Where that presenter's view is: its own `window`, or the `pane` in this window. A page that only has a few `::: slide`
+   * blocks always gets the pane.
+   */
+  presenterPlace: 'window' | 'pane';
+  /** where the presenter pane is in the window: along the `bottom` of the editor or in the `right` sidebar */
+  presenterDock: 'bottom' | 'right';
   /** the screen of the presenter window: `auto` (the screen with the app) or a screen's id */
   presenterScreen: string;
   /** the day weeks start on in calendars and in `$now.week` (0 = Sunday ... 6 = Saturday) */
@@ -984,6 +990,10 @@ export interface MainApi {
   getDisplays(): Promise<Array<{ id: string; label: string; primary: boolean; width: number; height: number; hasApp: boolean }>>;
   /** Show a presentation full screen in its own window (and the presenter's window, if asked for). Resolves when it is closed. */
   presentStart(req: { html: string; presenterHtml: string | null; screen: string; presenterScreen: string }): Promise<void>;
+  /** Show slide `index` (from 0) in the running presentation (the presenter pane's choice). */
+  presentGo(index: number): Promise<void>;
+  /** End the running presentation. */
+  presentStop(): Promise<void>;
   exportPresentation(req: { html: string; format: 'pdf' | 'html'; defaultName: string; /** the title of the save dialog (default: Export Presentation) */ title?: string }): Promise<string | null>;
   /**
    * Ask where to save a PDF and make it of several HTML pages printed one after another, each with its own page size (a page
@@ -1053,6 +1063,10 @@ export interface WorkerEvents {
 export interface WindowEvents {
   /** Another window changed these settings. */
   'settings:changed': Partial<Settings>;
+  /** The running presentation shows slide `index` (from 0): its presenter pane follows. */
+  'present:slide': { index: number };
+  /** The running presentation has ended. */
+  'present:ended': undefined;
   /** A tab was dropped on this window from another one. */
   'window:adopt-tab': { root: string; path: string | null; single?: boolean };
   /** A file was handed to the running app (command line, "open with"). */
@@ -1145,7 +1159,7 @@ export interface RawBridge {
 
 export const MAIN_METHODS = [
   'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'checkForLaterUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
-  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'frameUrl', 'htmlScriptsKnown', 'allowHtmlScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'exportPdfParts', 'getDisplays', 'presentStart', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
+  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'frameUrl', 'htmlScriptsKnown', 'allowHtmlScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'exportPdfParts', 'getDisplays', 'presentStart', 'presentGo', 'presentStop', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
 export const WORKER_METHODS = [
@@ -1277,7 +1291,7 @@ export interface PluginResult {
 
 export const EVENT_NAMES = [
   'tree:changed', 'page:changed', 'index:updated', 'index:status', 'page:moved', 'sync:conflicts', 'sync:merged', 'automation:ran',
-  'settings:changed', 'window:adopt-tab', 'window:open-file', 'permission:ask', 'permission:notice',
+  'settings:changed', 'window:adopt-tab', 'window:open-file', 'permission:ask', 'permission:notice', 'present:slide', 'present:ended',
   'menu:open-folder', 'menu:new-page', 'menu:toggle-left', 'menu:toggle-right', 'menu:toggle-theme', 'menu:export',
   'menu:undo-move', 'menu:preferences', 'menu:new-tab', 'menu:close-tab', 'menu:next-tab', 'menu:prev-tab', 'menu:shortcuts', 'menu:documentation', 'menu:logs', 'menu:about', 'app:before-close', 'app:update',
 ] as const satisfies ReadonlyArray<keyof EventMap>;

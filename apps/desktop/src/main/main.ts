@@ -34,12 +34,22 @@ import { BUILTIN_STYLES, stringifyStyleSets, unwrapStyleYaml } from '@cave-notes
 import { readPluginSources } from './pluginSource';
 import { zipFolder } from './zip';
 import { listLogSources, readLogSource, type AutomationLogRef } from './logs';
+import { refOf, resolveRef, runShow, type ScreenRef, type Show } from './present';
 import { configureLog, isLevel, log, logFile, logLevel, rotateLog, setLogLevel, watchEventLoop, type Level } from '../shared/log';
 
 // ---------------------------------------------------------------- start-up flags
 /** `--self-test`: an updater is trying this file before it replaces the one in use (see failsafe.ts). It uses a throw-away data folder and touches nothing of the person's. */
 const SELF_TEST = process.argv.includes('--self-test');
 if (SELF_TEST) app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'cave-notes-selftest-')));
+/**
+ * `--present-show=FILE`: this process only shows a presentation (FILE says what and where) and quits when it ends. The app
+ * starts it, under X11, when the slides must go on another screen and the app is a Wayland client (see startPresentation).
+ * It keeps its own throw-away data folder, so it neither takes the app's single-instance lock nor touches its settings.
+ */
+const PRESENT_FILE = process.argv.find((a) => a.startsWith('--present-show='))?.slice('--present-show='.length) ?? null;
+const REAL_USER_DATA = app.getPath('userData');
+// beside FILE, in the folder the app made for this show and removes when the process has ended (Chromium writes to it to the last)
+if (PRESENT_FILE) app.setPath('userData', fs.mkdirSync(path.join(path.dirname(PRESENT_FILE), 'data'), { recursive: true }) ?? path.join(path.dirname(PRESENT_FILE), 'data'));
 /** `--safe-mode`: start without custom CSS and without automations, to get at the settings that stop the app from working. */
 const SAFE_MODE = process.argv.includes('--safe-mode');
 const STATE_DIR = stateDirOf();
@@ -47,15 +57,15 @@ const STATE_DIR = stateDirOf();
 // ---------------------------------------------------------------- logging
 // One file for the whole app (main, workers, and the windows' console errors): <userData>/logs/cave-notes.log.
 // Level: CAVE_LOG=debug|trace in the environment, or Help > Verbose Logging (remembered by a marker file).
-const LOG_DIR = path.join(app.getPath('userData'), 'logs');
+const LOG_DIR = path.join(REAL_USER_DATA, 'logs');
 const VERBOSE_MARK = path.join(LOG_DIR, 'verbose');
 configureLog({
   file: path.join(LOG_DIR, 'cave-notes.log'),
   level: isLevel(process.env.CAVE_LOG) ? process.env.CAVE_LOG : fs.existsSync(VERBOSE_MARK) ? 'debug' : 'info',
-  tag: 'main',
+  tag: PRESENT_FILE ? 'show' : 'main',
   mirror: true,
 });
-rotateLog();
+if (!PRESENT_FILE) rotateLog();
 process.on('uncaughtException', (e) => log.error('uncaught exception in main', e));
 process.on('unhandledRejection', (e) => log.error('unhandled rejection in main', e));
 
@@ -218,13 +228,9 @@ function inlineAssets(html: string): string {
   });
 }
 
-let presenting: BrowserWindow[] = [];
+/** The presentation that is running (at most one): a new one, or the app quitting, ends it. */
+let currentShow: Show | null = null;
 
-/**
- * Show a presentation full screen on a screen of its own, and (if asked) the presenter's window on another. The windows have
- * no connection to the app: they say what slide they are on by writing `CN:{...}` to their console, which is read here and
- * passed to the other window, and the keys that end the show are caught here too.
- */
 /** Is the app a Wayland client (where windows cannot be placed by their position)? Started with `--ozone-platform=x11` it is not. */
 function onWayland(): boolean {
   if (process.platform !== 'linux') return false;
@@ -233,98 +239,175 @@ function onWayland(): boolean {
   return process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY;
 }
 
+/** What the X11 presentation process is told: the slides and the screens, said so that it can find them (ScreenRef). */
+interface ShowFile {
+  html: string;
+  presenterHtml: string | null;
+  audience: ScreenRef;
+  presenter: ScreenRef;
+}
+
+/**
+ * Show the slides full screen on their screen, and the presenter's window (if asked) on its own, until the show ends.
+ *
+ * A Wayland program cannot say which screen its windows go on: a new window opens where the compositor puts it (the
+ * screen with the app), and full screen is on the window's own screen. (Chromium's full screen on a chosen screen is
+ * not done by Electron there: it showed on the app's screen, and its answer never came.) So when a window must go on
+ * another screen, the show runs in a process of its own under X11 (XWayland), where windows are placed by position as
+ * on any X11 desktop. Without XWayland, or if that process fails, the show runs here, on the app's screen.
+ */
 async function startPresentation(req: { html: string; presenterHtml: string | null; screen: string; presenterScreen: string; appWindow: BrowserWindow | null }): Promise<void> {
-  for (const old of presenting) if (!old.isDestroyed()) old.destroy();
-  presenting = [];
+  currentShow?.stop();
+  currentShow = null;
+  // the app's window follows the show (its presenter pane): which slide is shown, and when the show is over. Only the
+  // newest show speaks: one that a new show replaced ends after the new one has started.
+  const gen = ++showGen;
+  const onSlide = (index: number): void => {
+    if (gen === showGen) sendTo(req.appWindow, 'present:slide', { index });
+  };
+  try {
+    await runPresentation(req, onSlide);
+  } finally {
+    if (gen === showGen) sendTo(req.appWindow, 'present:ended', undefined);
+  }
+}
+
+/** The number of the newest show (see startPresentation). */
+let showGen = 0;
+
+async function runPresentation(req: { html: string; presenterHtml: string | null; screen: string; presenterScreen: string; appWindow: BrowserWindow | null }, onSlide: (index: number) => void): Promise<void> {
   const displays = screen.getAllDisplays();
   const appDisplay = req.appWindow ? screen.getDisplayMatching(req.appWindow.getBounds()) : screen.getPrimaryDisplay();
   const byId = (id: string): Electron.Display | undefined => displays.find((d) => String(d.id) === id);
   // the audience: the chosen screen, else a screen other than the one with the app, else that one
   const audience = byId(req.screen) ?? displays.find((d) => d.id !== appDisplay.id) ?? appDisplay;
-  // the presenter: the chosen screen, else the one with the app (when that is not the audience's)
-  const presenterDisplay = req.presenterHtml ? byId(req.presenterScreen) ?? (appDisplay.id !== audience.id ? appDisplay : undefined) : undefined;
-  const temp: string[] = [];
-  const open = async (html: string, d: Electron.Display | undefined, full: boolean): Promise<BrowserWindow> => {
-    const area = (d ?? audience).bounds;
-    const win = new BrowserWindow({
-      x: full ? area.x : area.x + Math.round(area.width * 0.05),
-      y: full ? area.y : area.y + Math.round(area.height * 0.05),
-      width: full ? area.width : Math.round(area.width * 0.9),
-      height: full ? area.height : Math.round(area.height * 0.9),
-      frame: !full,
-      backgroundColor: '#111111',
-      autoHideMenuBar: true,
-      show: false,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
-    win.setMenuBarVisibility(false);
-    if (full && onWayland()) {
-      // A Wayland program cannot say where its window goes. Chromium can ask for full screen on a chosen screen (the multi-screen
-      // fullscreen request), so the window is let to ask for that, once it has loaded, for the screen that was chosen.
-      const ses = win.webContents.session;
-      ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'window-management'));
-      ses.setPermissionCheckHandler((_wc, permission) => permission === 'window-management');
-    }
-    const file = path.join(os.tmpdir(), `cave-present-${process.pid}-${Date.now()}-${temp.length}.html`);
-    temp.push(file);
-    await fs.promises.writeFile(file, inlineAssets(html));
-    await win.loadFile(file);
-    win.show();
-    if (full && onWayland()) {
-      const { x, y, width, height } = (d ?? audience).bounds;
-      const asked = await win.webContents
-        .executeJavaScript(
-          `(async () => { const all = (await window.getScreenDetails()).screens; const s = all.find((q) => q.availLeft === ${x} && q.availTop === ${y}) || all.find((q) => q.left === ${x} && q.top === ${y} && q.width === ${width} && q.height === ${height}); await document.documentElement.requestFullscreen(s ? { screen: s } : undefined); return !!s; })()`,
-          true,
-        )
-        .catch((err: unknown) => {
-          log.warn('main', `full screen on a chosen screen is not available on Wayland here: ${String(err)}`);
-          return false;
-        });
-      if (!asked) win.setFullScreen(true); // on the screen the compositor picked
-      else {
-        // In a page's own full screen Chromium keeps Escape for itself, to leave full screen: neither the page nor
-        // 'before-input-event' sees it. So leaving that full screen (by Escape, or any other way) ends the show.
-        win.webContents.once('leave-html-full-screen', () => {
-          if (!win.isDestroyed()) win.close();
-        });
+  // the presenter: the chosen screen, else the one with the app (when that is not the audience's), else the audience's
+  const presenter = (req.presenterHtml ? byId(req.presenterScreen) : undefined) ?? (appDisplay.id !== audience.id ? appDisplay : audience);
+  const html = inlineAssets(req.html);
+  const presenterHtml = req.presenterHtml ? inlineAssets(req.presenterHtml) : null;
+  const elsewhere = audience.id !== appDisplay.id || (!!presenterHtml && presenter.id !== appDisplay.id);
+  if (onWayland() && displays.length > 1 && elsewhere) {
+    const file: ShowFile = { html, presenterHtml, audience: refOf(audience, displays), presenter: refOf(presenter, displays) };
+    if (await showInX11Process(file, onSlide)) return;
+    log.warn('main', 'the presentation is shown on the app’s screen: the X11 presentation process did not start');
+  }
+  const show = runShow({ html, presenterHtml, audience, presenter, onSlide });
+  currentShow = show;
+  await show.done;
+  if (currentShow === show) currentShow = null;
+}
+
+/**
+ * Run the show in a process of its own under X11 (see startPresentation). True once it has run (when it ends); false if
+ * it did not get its windows up, in which case it is stopped and the caller shows the presentation itself.
+ */
+async function showInX11Process(file: ShowFile, onSlide: (index: number) => void): Promise<boolean> {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cave-present-'));
+  const json = path.join(dir, 'show.json');
+  await fs.promises.writeFile(json, JSON.stringify(file));
+  const args = [
+    ...(process.defaultApp ? [app.getAppPath()] : []),
+    `--present-show=${json}`,
+    '--ozone-platform=x11',
+    ...(app.commandLine.hasSwitch('no-sandbox') || process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : []),
+  ];
+  const env = { ...process.env, ELECTRON_OZONE_PLATFORM_HINT: 'x11' };
+  return new Promise<boolean>((resolve) => {
+    let shown = false;
+    let settled = false;
+    const settle = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const child = spawn(process.execPath, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const stop = (): void => {
+      if (child.exitCode === null) child.kill();
+    };
+    const done = new Promise<void>((r) => child.once('exit', () => r()));
+    // the app's presenter pane drives the show through the process's input: one `go N` line a slide
+    const go = (n: number): void => {
+      if (child.exitCode === null && child.stdin?.writable) child.stdin.write(`go ${Math.trunc(n)}\n`);
+    };
+    child.stdin?.on('error', () => undefined);
+    const show: Show = { done, stop, go };
+    currentShow = show;
+    // windows up in time, or this way has failed
+    const timer = setTimeout(() => {
+      if (!shown) {
+        log.warn('main', 'the X11 presentation process did not show its windows within 15 s');
+        stop();
+        settle(false);
       }
-    } else if (full) win.setFullScreen(true);
-    win.focus();
-    return win;
-  };
-  const wins: BrowserWindow[] = [await open(req.html, audience, true)];
-  if (req.presenterHtml) wins.push(await open(req.presenterHtml, presenterDisplay ?? appDisplay, false));
-  presenting = wins;
-  const closeAll = (): void => {
-    for (const x of wins) if (!x.isDestroyed()) x.destroy();
-  };
-  await new Promise<void>((resolve) => {
-    let left = wins.length;
-    wins.forEach((win, i) => {
-      win.webContents.on('console-message', (...args: unknown[]) => {
-        const first = args[0] as { message?: unknown } | undefined;
-        const message = typeof first?.message === 'string' ? first.message : String(args[2] ?? '');
-        if (!message.startsWith('CN:')) return;
-        try {
-          const m = JSON.parse(message.slice(3)) as { go?: number; exit?: boolean };
-          if (m.exit) return closeAll();
-          if (typeof m.go === 'number') for (const other of wins) if (other !== win && !other.isDestroyed()) void other.webContents.executeJavaScript(`window.cnGo && window.cnGo(${Math.trunc(m.go)})`).catch(() => undefined);
-        } catch {
-          /* not for us */
+    }, 15000);
+    // what the process says, a line at a time: CN-SHOWN when its windows are up, CN-SLIDE N when the slide changes
+    let out = '';
+    child.stdout?.on('data', (b: Buffer) => {
+      out += b.toString();
+      let nl: number;
+      while ((nl = out.indexOf('\n')) >= 0) {
+        const line = out.slice(0, nl).trim();
+        out = out.slice(nl + 1);
+        if (line === 'CN-SHOWN' && !shown) {
+          shown = true;
+          clearTimeout(timer);
         }
-      });
-      win.webContents.on('before-input-event', (_e, input) => {
-        if (input.type === 'keyDown' && input.key === 'Escape') closeAll();
-      });
-      win.on('closed', () => {
-        if (i === 0) closeAll();
-        if (--left === 0) resolve();
-      });
+        const m = /^CN-SLIDE (\d+)$/.exec(line);
+        if (m) onSlide(Number(m[1]));
+      }
+    });
+    child.stderr?.on('data', (b: Buffer) => {
+      const t = b.toString().trim();
+      if (t) log.debug('main', `presentation process: ${t.slice(0, 500)}`);
+    });
+    child.once('error', (e) => {
+      log.warn('main', `could not start the X11 presentation process: ${e.message}`);
+      settle(false);
+    });
+    child.once('exit', (code) => {
+      if (currentShow === show) currentShow = null;
+      void fs.promises.rm(dir, { recursive: true, force: true });
+      if (!shown) log.warn('main', `the X11 presentation process ended before showing anything (exit ${code})`);
+      settle(shown);
     });
   });
-  presenting = [];
-  for (const f of temp) await fs.promises.rm(f, { force: true });
+}
+
+/** In the presentation process (`--present-show=FILE`): show what FILE says, on the screens it names, and quit at the end. */
+async function runPresentationProcess(file: string): Promise<void> {
+  try {
+    const req = JSON.parse(await fs.promises.readFile(file, 'utf8')) as ShowFile;
+    const displays = screen.getAllDisplays();
+    const audience = resolveRef(req.audience, displays) ?? screen.getPrimaryDisplay();
+    const presenter = resolveRef(req.presenter, displays) ?? audience;
+    log.info('show', `presenting on ${audience.label || audience.id} (${audience.bounds.width}×${audience.bounds.height} at ${audience.bounds.x},${audience.bounds.y}) of ${displays.length} screen(s) under X11${req.presenterHtml ? `; presenter's view on ${presenter.label || presenter.id}` : ''}`);
+    const show = runShow({
+      html: req.html,
+      presenterHtml: req.presenterHtml,
+      audience,
+      presenter,
+      onShown: () => process.stdout.write('CN-SHOWN\n'),
+      onSlide: (n) => process.stdout.write(`CN-SLIDE ${n}\n`),
+    });
+    // the app tells this process which slide to show (its presenter pane): `go N`, a line each
+    let input = '';
+    process.stdin.on('data', (b: Buffer) => {
+      input += b.toString();
+      let nl: number;
+      while ((nl = input.indexOf('\n')) >= 0) {
+        const m = /^go (\d+)$/.exec(input.slice(0, nl).trim());
+        input = input.slice(nl + 1);
+        if (m) show.go(Number(m[1]));
+      }
+    });
+    process.stdin.on('error', () => undefined);
+    await show.done;
+  } catch (e) {
+    log.warn('show', `presentation process: ${String(e)}`);
+  } finally {
+    app.exit(0);
+  }
 }
 
 function workspaceOf(abs: string): string | null {
@@ -1633,6 +1716,12 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     async presentStart(req) {
       await startPresentation({ ...req, appWindow: w ?? null });
     },
+    async presentGo(index) {
+      currentShow?.go(Math.max(0, Math.trunc(Number(index) || 0)));
+    },
+    async presentStop() {
+      currentShow?.stop();
+    },
     async exportPresentation(req) {
       const base = req.defaultName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'presentation';
       const opts = { title: req.title ? String(req.title) : 'Export Presentation', defaultPath: `${base}.${req.format}`, filters: [{ name: req.format === 'pdf' ? 'PDF' : 'HTML page', extensions: [req.format] }] };
@@ -2094,7 +2183,7 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
 
 // ---------------------------------------------------------------- startup
 
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = PRESENT_FILE ? true : app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
 /** Folders and Markdown files named on a command line (relative ones are taken from `cwd`). */
@@ -2239,6 +2328,10 @@ function restartForUpdate(extraArgs: string[] = []): void {
 }
 
 app.whenReady().then(() => {
+  if (PRESENT_FILE) {
+    void runPresentationProcess(PRESENT_FILE);
+    return;
+  }
   if (SELF_TEST) {
     void runAppSelfTest();
     return;
@@ -2371,6 +2464,8 @@ for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
 }
 
 app.on('before-quit', (e?: Electron.Event) => {
+  if (PRESENT_FILE) return;
+  currentShow?.stop();
   log.info(`before-quit (${wins.size} window(s))`);
   // also when no window is left: the last one was closed a moment ago, which is what made the app quit
   if (!quitting) persistWindows(true);
@@ -2389,6 +2484,7 @@ app.on('before-quit', (e?: Electron.Event) => {
   for (const w of workers.values()) w.kill();
 });
 app.on('window-all-closed', () => {
+  if (PRESENT_FILE) return; // the presentation process quits when its show ends
   // Automations that run on a clock keep the app alive in the background, when the person allowed that.
   if (!quitting && settings.get().automationBackground && backgroundRoots().length > 0) {
     log.info(`all windows closed; staying in the background for the automations of ${backgroundRoots().length} workspace(s)`);

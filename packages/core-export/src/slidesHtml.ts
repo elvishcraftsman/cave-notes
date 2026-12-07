@@ -454,15 +454,23 @@ const PRESENTER_JS = `
   show(cur, true);
 })();`;
 
-/** The presenter's window: the slide being shown, the next one, and the notes of this one; its own clock. */
-function presenterHtml(placed: PlacedSlide[], theme: SlideTheme, o: RenderOptions): string {
-  const { w, h } = SLIDE_PT[theme.size];
-  const json = (v: unknown): string => JSON.stringify(v).replace(/</g, '\\u003c');
-  const notes = placed.map((p) =>
+/**
+ * The presenter's notes of each slide (its `[^note]` footnotes), as HTML: a list with each note's letter (`data-l`), the
+ * letter the presenter's copy of the slide shows where the note is. Empty for a slide without notes.
+ */
+export function slideNotesHtml(placed: PlacedSlide[]): string[] {
+  return placed.map((p) =>
     p.slide.notes.length
       ? `<ol class="letters">${p.slide.notes.map((n) => `<li data-l="${esc(n.letter)}">${blocksHtml(n.blocks)}</li>`).join('')}</ol>`
       : '',
   );
+}
+
+/** The presenter's window: the slide being shown, the next one, and the notes of this one; its own clock. */
+function presenterHtml(placed: PlacedSlide[], theme: SlideTheme, o: RenderOptions): string {
+  const { w, h } = SLIDE_PT[theme.size];
+  const json = (v: unknown): string => JSON.stringify(v).replace(/</g, '\\u003c');
+  const notes = slideNotesHtml(placed);
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Presenter: ${esc(o.title ?? 'Presentation')}</title>
 <style>${o.css ?? ''}${slideCss(theme, '.deck')}
@@ -483,7 +491,21 @@ ${PRESENTER_JS.replace('__W__', String(w)).replace('__H__', String(h)).replace('
 }
 
 /** The whole presentation as one HTML page: shown one slide at a time (arrow keys, click), printed one slide to a page. */
-export function renderSlidesHtml(markdown: string, theme: SlideTheme, o: RenderOptions = {}): { html: string; presenter: string; placed: PlacedSlide[]; slides: string[] } {
+export function renderSlidesHtml(
+  markdown: string,
+  theme: SlideTheme,
+  o: RenderOptions = {},
+): {
+  html: string;
+  presenter: string;
+  placed: PlacedSlide[];
+  /** each slide, as the audience sees it */
+  slides: string[];
+  /** each slide as the presenter sees it: with the letters of its notes */
+  presenterSlides: string[];
+  /** each slide's notes (slideNotesHtml) */
+  notes: string[];
+} {
   const slides = buildSlides(markdown, { ...(o.imageSize ? { imageSize: o.imageSize } : {}), ...(o.diagrams ? { diagrams: o.diagrams } : {}), ...(o.mode ? { mode: o.mode } : {}) });
   const placed = slides.map((s) => placeSlide(s, theme, o.rules ?? []));
   const { w, h } = SLIDE_PT[theme.size];
@@ -493,5 +515,12 @@ export function renderSlidesHtml(markdown: string, theme: SlideTheme, o: RenderO
 @media print { html, body { background: none; height: auto } .stage { position: static; transform: none !important; width: auto; height: auto } .slide { display: block !important; break-after: page; page-break-after: always } }</style></head>
 <body><div class="stage" style="width:${w}pt;height:${h}pt">${placed.map((p) => slideHtml(p, theme, o)).join('')}</div>
 <script>${DECK_JS.replace('__START__', String(o.start ?? 0))}</script></body></html>`;
-  return { html, presenter: presenterHtml(placed, theme, o), placed, slides: placed.map((p) => slideHtml(p, theme, o)) };
+  return {
+    html,
+    presenter: presenterHtml(placed, theme, o),
+    placed,
+    slides: placed.map((p) => slideHtml(p, theme, o)),
+    presenterSlides: placed.map((p) => slideHtml(p, theme, o, true)),
+    notes: slideNotesHtml(placed),
+  };
 }

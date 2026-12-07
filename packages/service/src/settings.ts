@@ -32,6 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
   customCss: true,
   presentScreen: 'auto',
   presenterWindow: false,
+  presenterPlace: 'window',
+  presenterDock: 'bottom',
   presenterScreen: 'auto',
   firstDayOfWeek: 0,
   tableWordLimit: 22,
@@ -227,6 +229,8 @@ export function portableSettings(raw: unknown): Partial<Settings> {
   if (typeof r.presentScreen === 'string') out.presentScreen = /^(auto|ask|\d{1,12})$/.test(r.presentScreen) ? r.presentScreen : 'auto';
   if (typeof r.presenterScreen === 'string') out.presenterScreen = /^(auto|\d{1,12})$/.test(r.presenterScreen) ? r.presenterScreen : 'auto';
   if (typeof r.presenterWindow === 'boolean') out.presenterWindow = r.presenterWindow;
+  if (r.presenterPlace === 'window' || r.presenterPlace === 'pane') out.presenterPlace = r.presenterPlace;
+  if (r.presenterDock === 'bottom' || r.presenterDock === 'right') out.presenterDock = r.presenterDock;
   if (typeof r.tableWordLimit === 'number' && Number.isInteger(r.tableWordLimit) && r.tableWordLimit >= 4 && r.tableWordLimit <= 200) out.tableWordLimit = r.tableWordLimit;
   for (const k of ['scanFolders', 'scanIgnore', 'ignoreFolders'] as const) {
     if (Array.isArray(r[k])) out[k] = (r[k] as unknown[]).filter((x): x is string => typeof x === 'string' && x.startsWith('/'));
@@ -283,6 +287,8 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   v.presentScreen = typeof raw.presentScreen === 'string' && /^(auto|ask|\d{1,12})$/.test(raw.presentScreen) ? raw.presentScreen : 'auto';
   v.presenterScreen = typeof raw.presenterScreen === 'string' && /^(auto|\d{1,12})$/.test(raw.presenterScreen) ? raw.presenterScreen : 'auto';
   v.presenterWindow = raw.presenterWindow === true;
+  v.presenterPlace = raw.presenterPlace === 'pane' ? 'pane' : 'window';
+  v.presenterDock = raw.presenterDock === 'right' ? 'right' : 'bottom';
   v.deviceName = typeof raw.deviceName === 'string' ? raw.deviceName.trim().slice(0, 40) : '';
   if (v.openExternal !== 'tab' && v.openExternal !== 'window') v.openExternal = 'tab';
   v.defaultWindow = cleanWindow(v.defaultWindow);

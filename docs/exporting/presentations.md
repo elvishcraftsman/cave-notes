@@ -144,11 +144,28 @@ It is a gift[^note], not a wage.
 [^note]: Pause here. Ask who has read Romans 4.
 ```
 
-Notes never show on the slides the audience sees. In the presenter window each one appears as a small superscript letter in the text where it is referred to (**a**, **b**, … **z**, **aa**, **ab**, …, starting again on each slide), without taking up any room, so the lines break exactly as they do on the audience's screen, and its text is listed under the slide. Other footnotes are not shown on slides.
+Notes never show on the slides the audience sees. In the presenter window and the presenter pane each one appears as a small superscript letter in the text where it is referred to (**a**, **b**, … **z**, **aa**, **ab**, …, starting again on each slide), without taking up any room, so the lines break exactly as they do on the audience's screen, and its text is listed under the slide. Other footnotes are not shown on slides.
 
-## Presenting, screens and the presenter window
+## Presenting, screens and the presenter's view
 
-**Preferences, Presentations** chooses the screen the slides are shown on (*Automatic* takes a screen other than the one the app is on, when there is one; *Ask each time* lists the screens by their names and sizes each time you present, with a box to keep the one you pick) and, if you switch on **Show a presenter window**, the screen of that window (by default the one with the app). The presenter window shows the slide being shown, the next one, your notes for this slide and a clock. The two windows follow each other: change slides in either. `Esc` in either ends the show. With one screen only, the slides fill it and the presenter window is behind them (`Alt+Tab` reaches it).
+**Preferences, Presentations** chooses the screen the slides are shown on (*Automatic* takes a screen other than the one the app is on, when there is one; *Ask each time* lists the screens by their names and sizes each time you present, with a box to keep the one you pick). `Esc` in the slides ends the show.
+
+While you present, a **presenter's view** shows you the slide on the screen, your notes for it and a clock, and lets you move the slides. It comes in two forms:
+
+- **The presenter pane**, in this window. A page that only has a few `::: slide` blocks always gets it: the pane opens by itself when you present, and goes when the show ends. For a presentation page, switch on **Presenter's view for presentations** and choose **Show it in: A pane in this window**.
+- **The presenter window**, a window of its own with the slide on the screen, the next one, your notes and a clock: for a presentation page, switch on **Presenter's view for presentations** and choose **Show it in: Its own window**. **Presenter window on** chooses its screen (by default the one with the app). With one screen only, the slides fill it and this window is behind them (`Alt+Tab` reaches it).
+
+### The presenter pane
+
+The pane is along the **bottom of the page** or in the **right-hand sidebar** (**Presenter pane at** in the preferences, or the button in the pane itself, which moves it there and then). At the bottom it is a tab beside the page's sub-pages; in the sidebar, a tab beside the outline and the links. It opens on its own tab, and the other tabs stay a click away while you present.
+
+It shows:
+
+- **The slides**, all in one strip and each as large as the pane allows: across the pane at the bottom of the page, down it in the sidebar. The slide on the screen is highlighted (with the letters of its notes) and comes to the front of the strip, with the next one after it, then the rest. Scroll the strip to look ahead or back (at the bottom the mouse wheel scrolls it sideways); click a slide to show it.
+- **The notes** of the slide on the screen, lettered as on the slide (see [Notes for the presenter](#notes-for-the-presenter)), in a box of their own that scrolls: at the right of the strip at the bottom, below it in the sidebar.
+- **The controls**: back and on (‹ ›), the slide's number, the time since the show started, the button that moves the pane, and **End**, which ends the show.
+
+The pane and the slides follow each other: a slide changed in the slides (keys, a click) shows in the pane, and one picked in the pane shows on the screen. With the keyboard in the pane, the arrow keys, `Page Up`/`Page Down`, `Home` and `End` move the slides too.
 
 ## Layouts
 

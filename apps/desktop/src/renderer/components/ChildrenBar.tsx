@@ -3,6 +3,7 @@ import { frameObserver } from '@cave-notes/editor';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Controller } from '../controller';
 import { Icon } from './icons';
+import { PresenterControls, PresenterPane } from './PresenterPane';
 import { stripExt } from '../paths';
 
 /**
@@ -36,12 +37,37 @@ export function ChildrenBar({ ctl }: { ctl: Controller }): JSX.Element | null {
     for (const f of files) void ctl.ensureFileIcon(f);
   }, [files]);
   const icons = ctl.fileIcons.value;
+  // While a show runs with its pane here, the bar is the presenter's: open, and a tab beside the sub-pages (if any)
+  const presenting = ctl.presenter.value && ctl.presenterDock() === 'bottom' ? ctl.presenter.value : null;
+  const hasPages = kids.length > 0 || hasFiles;
+  const showPresenter = !!presenting && (ctl.presenterTab.value || !hasPages);
+  const tabs = presenting ? (
+    <span class="segmented presenter-tabs" role="tablist" aria-label="Show in this bar">
+      <button role="tab" aria-selected={showPresenter} class={showPresenter ? 'on' : ''} onClick={() => (ctl.presenterTab.value = true)}>Presenter</button>
+      {hasPages && (
+        <button role="tab" aria-selected={!showPresenter} class={!showPresenter ? 'on' : ''} onClick={() => (ctl.presenterTab.value = false)}>
+          {filter === 'all' ? 'Files' : 'Sub-pages'} <span class="count">{kids.length + files.length}</span>
+        </button>
+      )}
+    </span>
+  ) : null;
+  if (presenting && showPresenter) {
+    return (
+      <nav class="children-bar expanded docked presenting" aria-label="Presenter">
+        <div class="children-head">
+          {tabs}
+          <PresenterControls ctl={ctl} p={presenting} />
+        </div>
+        <PresenterPane ctl={ctl} withControls={false} />
+      </nav>
+    );
+  }
   // with "Notes" chosen and only other files in the folder the bar stays, or the switch back to "All" would vanish
-  if (kids.length === 0 && !hasFiles) return null;
+  if (!hasPages) return null;
   return (
     <nav
       ref={bar}
-      class={`children-bar ${expanded ? 'expanded' : ''} ${docked || noPage ? 'docked' : ''} ${over ? 'drop-over' : ''}`}
+      class={`children-bar ${expanded || presenting ? 'expanded' : ''} ${docked || noPage || presenting ? 'docked' : ''} ${presenting ? 'presenting' : ''} ${over ? 'drop-over' : ''}`}
       aria-label="Sub-pages"
       data-expanded={expanded}
       onDragOver={(e) => { const t = e.dataTransfer?.types; if (!t || !(t.includes('Files') || t.includes('application/x-cave-file') || t.includes('application/x-cave-page'))) return; e.preventDefault(); setOver(true); }}
@@ -61,9 +87,11 @@ export function ChildrenBar({ ctl }: { ctl: Controller }): JSX.Element | null {
       }}
     >
       <div class="children-head">
-        <span class="children-label">
-          {filter === 'all' ? 'Files' : 'Sub-pages'} <span class="count">{kids.length + files.length}</span>
-        </span>
+        {tabs ?? (
+          <span class="children-label">
+            {filter === 'all' ? 'Files' : 'Sub-pages'} <span class="count">{kids.length + files.length}</span>
+          </span>
+        )}
         {hasFiles && (
           <span class="segmented children-filter" role="group" aria-label="Show in this bar">
             <button class={filter === 'notes' ? 'on' : ''} aria-pressed={filter === 'notes'} title="Only notes" onClick={() => ctl.setChildrenFilter('notes')}>Notes</button>

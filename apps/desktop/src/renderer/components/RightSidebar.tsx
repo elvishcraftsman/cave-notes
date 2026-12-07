@@ -5,6 +5,7 @@ import type { LinkInfo } from '../../shared/api';
 import { Icon, type IconName } from './icons';
 import { stripExt } from '../paths';
 import { CanvasObjects } from './CanvasPanes';
+import { PresenterPane } from './PresenterPane';
 import { FloatingMenu, MenuItem } from './Overlays';
 import { useState } from 'preact/hooks';
 import type { Annotation } from '@cave-notes/editor';
@@ -15,26 +16,44 @@ const isAutomationButton = (l: { target: string }): boolean => /^automation:/i.t
 export function RightSidebar({ ctl }: { ctl: Controller }): JSX.Element {
   const notes = ctl.annotations.value;
   // the Annotations tab is only there when the page has highlights or comments; with none, the sidebar shows the outline
-  const tab = ctl.settings.value.rightTab === 'annotations' && notes.length === 0 ? 'outline' : ctl.settings.value.rightTab;
+  // while a show runs with its pane here, the Presenter tab is there (and chosen, until another tab is picked)
+  const presenting = !!ctl.presenter.value && ctl.presenterDock() === 'right';
+  const chosen = ctl.settings.value.rightTab === 'annotations' && notes.length === 0 ? 'outline' : ctl.settings.value.rightTab;
+  const tab = presenting && ctl.presenterTab.value ? 'presenter' : chosen;
+  const pick = (t: 'outline' | 'links' | 'annotations'): void => {
+    ctl.presenterTab.value = false;
+    ctl.setRightTab(t);
+  };
   const onCanvas = !!ctl.canvasView.value && /\.canvas$/i.test(ctl.current.value?.path ?? '');
   const linkCount = ctl.links.value.filter((l) => (l.kind !== 'page' || l.target !== '') && !isAutomationButton(l)).length;
   return (
     <div class="right-sidebar">
       <div class="segmented" role="tablist" aria-label="Sidebar view">
-        <button role="tab" aria-selected={tab === 'outline'} class={tab === 'outline' ? 'on' : ''} onClick={() => ctl.setRightTab('outline')}>
+        {presenting && (
+          <button role="tab" aria-selected={tab === 'presenter'} class={tab === 'presenter' ? 'on' : ''} onClick={() => (ctl.presenterTab.value = true)}>
+            Presenter
+          </button>
+        )}
+        <button role="tab" aria-selected={tab === 'outline'} class={tab === 'outline' ? 'on' : ''} onClick={() => pick('outline')}>
           {onCanvas ? 'Objects' : 'Outline'}
         </button>
-        <button role="tab" aria-selected={tab === 'links'} class={tab === 'links' ? 'on' : ''} onClick={() => ctl.setRightTab('links')}>
+        <button role="tab" aria-selected={tab === 'links'} class={tab === 'links' ? 'on' : ''} onClick={() => pick('links')}>
           Links{linkCount + ctl.backlinks.value.length > 0 ? <span class="count">{linkCount + ctl.backlinks.value.length}</span> : null}
         </button>
         {notes.length > 0 && (
-          <button role="tab" aria-selected={tab === 'annotations'} class={tab === 'annotations' ? 'on' : ''} onClick={() => ctl.setRightTab('annotations')}>
+          <button role="tab" aria-selected={tab === 'annotations'} class={tab === 'annotations' ? 'on' : ''} onClick={() => pick('annotations')}>
             Notes<span class="count">{notes.length}</span>
           </button>
         )}
       </div>
-      <div class="right-body">{tab === 'outline' ? <Outline ctl={ctl} /> : tab === 'annotations' ? <Annotations ctl={ctl} /> : <Links ctl={ctl} />}</div>
-      <DocStats ctl={ctl} />
+      {tab === 'presenter' ? (
+        <div class="right-body presenter-body"><PresenterPane ctl={ctl} /></div>
+      ) : (
+        <>
+          <div class="right-body">{tab === 'outline' ? <Outline ctl={ctl} /> : tab === 'annotations' ? <Annotations ctl={ctl} /> : <Links ctl={ctl} />}</div>
+          <DocStats ctl={ctl} />
+        </>
+      )}
     </div>
   );
 }

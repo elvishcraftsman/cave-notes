@@ -133,6 +133,25 @@ interface Session {
   expandedTimer: ReturnType<typeof setTimeout> | null;
 }
 
+/** What the presenter pane shows while a presentation runs. */
+export interface PresenterState {
+  /** each slide as the audience sees it (the strip of slides) */
+  slides: string[];
+  /** each slide as the presenter sees it (with the letters of its notes) */
+  presenterSlides: string[];
+  /** each slide's notes, as HTML ('' when it has none) */
+  notes: string[];
+  /** the theme's CSS, for slides inside a `.deck-scope` */
+  css: string;
+  /** a slide's size, in points */
+  size: { w: number; h: number };
+  /** the slide being shown, from 0 */
+  index: number;
+  /** when the show started (the pane's clock; and which show this is) */
+  startedAt: number;
+  title: string;
+}
+
 /** How far a tab's page text can be zoomed, and the steps of the zoom buttons. */
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
@@ -170,7 +189,7 @@ export interface RelationMemory {
 export class Controller {
   // ---- UI state
   readonly settings = signal<Settings>({
-    theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], disabledAutomations: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
+    theme: 'dark', recent: [], found: [], unlistedWorkspaces: [], scanFolders: [], scanIgnore: [], ignoreFolders: [], scanAuto: true, noteExts: ['.md'], noteCreate: '.md', showNestedWorkspaces: true, hideBareFolders: false, nestedInNewTab: true, childrenFilter: 'all', spellcheck: true, fixCapitals: true, synonyms: true, indexAllWorkspaces: true, dictionary: [], disabledPlugins: [], mutedToasts: [], disabledAutomations: [], updateMode: 'install', updateUrl: '', lastUpdateCheck: 0, keepPreviousVersions: 1, developerMode: false, customCss: true, presentScreen: 'auto', presenterWindow: false, presenterPlace: 'window', presenterDock: 'bottom', presenterScreen: 'auto', firstDayOfWeek: 0, tableWordLimit: 22, globalsEnabled: true,
     lastWorkspace: null, showLeft: true, showRight: true, leftWidth: 280, rightWidth: 300, rightTab: 'outline', childrenDocked: false, bounds: null, maximized: false,
     autoCollapse: true, autoCollapseSeconds: 10, newPageDefault: 'nested', fontStyle: 'sans', fontSizes: { sans: null, serif: null, mono: null }, outlineOrderedLists: true, orderedListStyles: ['I.', 'A.', '1.', 'a.', 'i.', '1)', 'a)', 'i)'], bulletGlyphs: ['\u2022', '\u25E6', '\u25AA'], hierarchicalLists: true, wrapCode: false, wrapSource: true, dropAction: 'move', dropActionOtherDrive: 'same', exportStyles: [], exportStyle: 'Clean', exportFormat: 'docx', defaultAccent: null, defaultWindow: null, conflictMerge: 'ask', automationShell: false, automationJs: false, automationJsAsk: false, automationBackground: false, deviceName: '', openExternal: 'tab', tabs: [], activeTab: 0, windows: [],
   });
@@ -228,6 +247,12 @@ export class Controller {
    * `::: slide` blocks (only they are slides), null when it has none. A page with slides gets the Present button.
    */
   readonly slideMode = signal<SlideMode | null>(null);
+  /** The show the presenter pane follows, while one runs with the pane (see startPresenting). */
+  readonly presenter = signal<PresenterState | null>(null);
+  /** The presenter pane is the chosen tab of its place (the bottom bar, or the sidebar); false once another tab is picked. */
+  readonly presenterTab = signal(true);
+  /** the right sidebar was opened for the presenter pane, and closes again when the show ends */
+  private presenterOpenedRight = false;
   /** the slides of the open presentation, for the outline pane: the line each starts at, its title and the start of its text */
   readonly slideList = signal<Array<{ line: number; title: string; body: string }>>([]);
   /** Words, and (when the page names an `exportStyle`) pages or (in a presentation) slides, of the open page: shown under the outline. */
@@ -847,6 +872,9 @@ export class Controller {
         this.outline.value = ed.outline(); this.annotations.value = ed.annotations();
       }),
       on('settings:changed', (patch) => this.onSettingsChanged(patch)),
+      // the presenter pane follows the show: a slide changed in the slides' window (or the presenter's), or the show ended
+      on('present:slide', ({ index }) => this.onPresentSlide(index)),
+      on('present:ended', () => this.onPresentEnded()),
       on('window:adopt-tab', (t) => void this.adoptTab(t.root, t.path, t.single)),
       on('tree:changed', ({ parents }, root) => void this.onTreeChanged(parents, root)),
       on('page:changed', (e, root) => void this.onPageChanged(e.path, e.hash, root)),
@@ -1616,7 +1644,7 @@ export class Controller {
   }
 
   /** Change one or more preferences (from the preferences dialog). */
-  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'wrapSource' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'disabledAutomations' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterScreen'>>): void {
+  setPreferences(patch: Partial<Pick<Settings, 'autoCollapse' | 'autoCollapseSeconds' | 'newPageDefault' | 'fontStyle' | 'fontSizes' | 'outlineOrderedLists' | 'exportStyles' | 'exportStyle' | 'exportFormat' | 'orderedListStyles' | 'bulletGlyphs' | 'hierarchicalLists' | 'wrapCode' | 'wrapSource' | 'dropAction' | 'dropActionOtherDrive' | 'defaultAccent' | 'defaultWindow' | 'openExternal' | 'showNestedWorkspaces' | 'hideBareFolders' | 'nestedInNewTab' | 'scanAuto' | 'scanFolders' | 'scanIgnore' | 'automationShell' | 'automationJs' | 'automationJsAsk' | 'automationBackground' | 'deviceName' | 'firstDayOfWeek' | 'tableWordLimit' | 'globalsEnabled' | 'spellcheck' | 'synonyms' | 'indexAllWorkspaces' | 'fixCapitals' | 'dictionary' | 'disabledPlugins' | 'mutedToasts' | 'disabledAutomations' | 'updateMode' | 'updateUrl' | 'keepPreviousVersions' | 'developerMode' | 'customCss' | 'presentScreen' | 'presenterWindow' | 'presenterPlace' | 'presenterDock' | 'presenterScreen'>>): void {
     const next = { ...patch };
     if (next.autoCollapseSeconds !== undefined) next.autoCollapseSeconds = Math.max(1, Math.min(3600, Math.round(Number(next.autoCollapseSeconds)) || 10));
     if (next.globalsEnabled !== undefined && next.globalsEnabled !== this.settings.value.globalsEnabled) {
@@ -3416,7 +3444,7 @@ export class Controller {
   }
 
   /** The open page as a presentation: its HTML, how each slide was laid out, and what in the theme will not carry over to other formats. */
-  async buildPresentation(start = 0, forFile = false, markdownOverride?: string): Promise<{ html: string; presenter: string; placed: PlacedSlide[]; slides: string[]; css: string; theme: SlideTheme; warnings: string[] }> {
+  async buildPresentation(start = 0, forFile = false, markdownOverride?: string): Promise<{ html: string; presenter: string; placed: PlacedSlide[]; slides: string[]; presenterSlides: string[]; notes: string[]; css: string; theme: SlideTheme; warnings: string[] }> {
     const md = markdownOverride ?? this.editorRef?.text() ?? '';
     await this.refreshLook(); // the themes as their files say now, not as they were when the workspace opened
     const themes = this.presentationThemes();
@@ -3425,7 +3453,7 @@ export class Controller {
     const sizes = await this.measureImages(md);
     const diagrams = await exportDiagrams(md).catch(() => ({}));
     const look = this.active ? this.looks.value[this.active.root] : undefined;
-    const { html, presenter, placed, slides } = renderSlidesHtml(md, theme, {
+    const { html, presenter, placed, slides, presenterSlides, notes } = renderSlidesHtml(md, theme, {
       mode: this.slideMode.value ?? 'page',
       title: this.current.value ? pageTitleOf(this.current.value.path) : 'Presentation',
       rules: cleanRules(look?.presentation?.rules),
@@ -3437,7 +3465,7 @@ export class Controller {
     const warnings = themeWarnings(theme);
     if (want !== '' && !themes.some((t) => t.name.toLowerCase() === want)) warnings.unshift(`There is no theme called “${this.presentationTheme.value}”, so “${theme.name}” is used.`);
     void forFile;
-    return { html, presenter, placed, slides, css: slideCss(theme, '.deck-scope'), theme, warnings };
+    return { html, presenter, placed, slides, presenterSlides, notes, css: slideCss(theme, '.deck-scope'), theme, warnings };
   }
 
   /** The screens of this computer (for the presentation settings). */
@@ -3473,10 +3501,90 @@ export class Controller {
     this.closeDialog();
     const screen = await this.presentationScreen(s.presentScreen);
     if (screen === null) return;
+    // A page with a few `::: slide` blocks gets the presenter pane in this window; a presentation page gets the presenter's
+    // view the settings ask for: its own window, the pane, or none.
+    const pane = this.slideMode.value === 'blocks' || (s.presenterWindow && s.presenterPlace === 'pane');
+    const presenterHtml = !pane && s.presenterWindow ? built.presenter : null;
+    const state: PresenterState | null = pane
+      ? {
+          slides: built.slides,
+          presenterSlides: built.presenterSlides,
+          notes: built.notes,
+          css: built.css,
+          size: SLIDE_PT[built.theme.size],
+          index: Math.max(0, Math.min(built.slides.length - 1, start)),
+          startedAt: Date.now(),
+          title: this.current.value ? pageTitleOf(this.current.value.path) : 'Presentation',
+        }
+      : null;
+    if (state) this.openPresenterPane(state);
     try {
-      await this.main.presentStart({ html: built.html, presenterHtml: s.presenterWindow ? built.presenter : null, screen, presenterScreen: s.presenterScreen });
+      await this.main.presentStart({ html: built.html, presenterHtml, screen, presenterScreen: s.presenterScreen });
     } catch (e) {
       this.toast(explain(e));
+    } finally {
+      if (state && this.presenter.value?.startedAt === state.startedAt) this.closePresenterPane();
+    }
+  }
+
+  /**
+   * Where the presenter pane is: as the settings say, except in a narrow window, which has no right sidebar beside the
+   * page (the pane is then at the bottom).
+   */
+  presenterDock(): 'bottom' | 'right' {
+    return narrow.value ? 'bottom' : this.settings.value.presenterDock;
+  }
+
+  /** Open the presenter pane for a show that is starting, in front of what shares its place (the sub-pages, the outline). */
+  private openPresenterPane(state: PresenterState): void {
+    this.presenter.value = state;
+    this.presenterTab.value = true;
+    this.presenterOpenedRight = false;
+    if (this.presenterDock() === 'right' && !this.settings.value.showRight) {
+      this.presenterOpenedRight = true; // the sidebar is closed again when the show ends
+      this.patchSettings({ showRight: true });
+    }
+  }
+
+  private closePresenterPane(): void {
+    this.presenter.value = null;
+    if (this.presenterOpenedRight && this.settings.value.showRight) this.patchSettings({ showRight: false });
+    this.presenterOpenedRight = false;
+  }
+
+  /** The show moved to slide `index` (in the slides' window, or the presenter's): the pane follows. */
+  onPresentSlide(index: number): void {
+    const p = this.presenter.value;
+    if (p && index !== p.index && index >= 0 && index < p.slides.length) this.presenter.value = { ...p, index };
+  }
+
+  /** The show ended (Esc, the slides' window closed, another show started elsewhere): the pane goes. */
+  onPresentEnded(): void {
+    if (this.presenter.value) this.closePresenterPane();
+  }
+
+  /** The presenter pane shows slide `index` on the screen (and in the presenter's window, if there is one). */
+  presenterGo(index: number): void {
+    const p = this.presenter.value;
+    if (!p) return;
+    const n = Math.max(0, Math.min(p.slides.length - 1, index));
+    if (n !== p.index) this.presenter.value = { ...p, index: n };
+    void this.main.presentGo(n).catch(() => undefined);
+  }
+
+  /** End the presentation (from the presenter pane). */
+  presenterStop(): void {
+    void this.main.presentStop().catch(() => undefined);
+    this.closePresenterPane();
+  }
+
+  /** Move the presenter pane to the bottom of the page or to the right-hand sidebar (and keep it there for next time). */
+  setPresenterDock(dock: 'bottom' | 'right'): void {
+    this.setPreferences({ presenterDock: dock });
+    this.presenterTab.value = true;
+    if (dock === 'right' && !this.settings.value.showRight && !narrow.value) {
+      this.presenterOpenedRight = !!this.presenter.value;
+      this.patchSettings({ showRight: true });
     }
   }
 

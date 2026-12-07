@@ -941,15 +941,29 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
             </select>
           </label>
           {s.presentScreen === 'ask' && <p class="pref-hint">Each time you present, the app lists the screens by their names and sizes for you to pick one. With only one screen it does not ask.</p>}
-          <Switch label="Show a presenter window" checked={s.presenterWindow} onChange={(v) => ctl.setPreferences({ presenterWindow: v })} hint="A window for you with the slide being shown, the next one, your notes (footnotes labelled [^note]) and a clock. The two follow each other." />
+          <Switch label="Presenter’s view for presentations" checked={s.presenterWindow} onChange={(v) => ctl.setPreferences({ presenterWindow: v })} hint="For you while a presentation page is shown: the slide on screen and the others, your notes (footnotes labelled [^note]) and a clock. It follows the slides, and moves them. A page that only has a few slides (::: slide blocks) always gets the presenter pane in this window." />
+          <label class="pref-field">
+            <span class="pref-label">Show it in</span>
+            <select value={s.presenterPlace} disabled={!s.presenterWindow} onChange={(e) => ctl.setPreferences({ presenterPlace: (e.currentTarget as HTMLSelectElement).value as 'window' | 'pane' })}>
+              <option value="window">Its own window</option>
+              <option value="pane">A pane in this window</option>
+            </select>
+          </label>
+          <label class="pref-field">
+            <span class="pref-label">Presenter pane at</span>
+            <select value={s.presenterDock} onChange={(e) => ctl.setPreferences({ presenterDock: (e.currentTarget as HTMLSelectElement).value as 'bottom' | 'right' })}>
+              <option value="bottom">The bottom of the page</option>
+              <option value="right">The right-hand sidebar</option>
+            </select>
+          </label>
           <label class="pref-field">
             <span class="pref-label">Presenter window on</span>
-            <select value={s.presenterScreen} disabled={!s.presenterWindow} onChange={(e) => ctl.setPreferences({ presenterScreen: (e.currentTarget as HTMLSelectElement).value })}>
+            <select value={s.presenterScreen} disabled={!s.presenterWindow || s.presenterPlace === 'pane'} onChange={(e) => ctl.setPreferences({ presenterScreen: (e.currentTarget as HTMLSelectElement).value })}>
               <option value="auto">Automatic (the screen with this window)</option>
               {displays.map((d, i) => <option key={d.id} value={d.id}>{`Screen ${i + 1}: ${d.width}×${d.height}${d.hasApp ? ' (this window)' : ''}`}</option>)}
             </select>
           </label>
-          <p class="pref-hint">With only one screen, the slides fill it and the presenter window is behind them: use <code>Alt+Tab</code> to reach it, or connect a second screen.</p>
+          <p class="pref-hint">With only one screen, the slides fill it and the presenter’s view is behind them: use <code>Alt+Tab</code> to reach it, or connect a second screen.</p>
         </section>
         </>
       ),
