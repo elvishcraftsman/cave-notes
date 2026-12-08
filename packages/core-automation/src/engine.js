@@ -895,7 +895,8 @@ export class AutomationEngine {
 
   async execute(entry) {
     const rule = this.rules.find((r) => r.id === entry.ruleId);
-    if (!rule || !rule.enabled) return;
+    // switched off (in the file, or on this computer) after this was queued: it does not run
+    if (!rule || !rule.enabled || rule.disabledByUser) return;
     const { path, trig, key } = entry;
     if (this.running.has(key)) return;
     this.running.add(key);

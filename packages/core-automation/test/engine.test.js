@@ -762,3 +762,33 @@ rules:
   assert.equal(ws.text('Dst.md'), '# Dst\n\n- [ ] Notes\n  - [ ] buy soil\n- [ ] other\n');
   assert.equal(ws.text('Src.md'), '- [>] Notes\n  - [>] buy soil\n');
 });
+
+test('a rule switched off on this computer: no schedule fires, and work it had queued does not run', async () => {
+  const { world, ws } = setup({ 'Tasks/Water.md': task('todo') }, new Date(2026, 9, 15, 7, 59));
+  const rules = `
+settings: { devices: [laptop, desktop], sync_delay: 60s }
+rules:
+  - id: daily
+    on: { schedule: "0 8 * * *" }
+    do: [ { notify: review } ]
+  - id: done
+    where: kind:task
+    on: { change: status, to: done }
+    do: [ { set_property: { completed_at: "\${today}" } } ]
+`;
+  // two computers share the folder; the desktop, second in order, lets a change that came by sync wait its turn
+  const laptop = await makeEngine(world, ws, rules, { id: 'laptop' });
+  await laptop.engine.tick();
+  const { engine, host } = await makeEngine(world, ws, rules, { id: 'desktop' });
+  ws.set('Tasks/Water.md', task('done'));
+  await changedAs(engine, 'external', 'Tasks/Water.md');
+  assert.equal(ws.front('Tasks/Water.md').completed_at, undefined); // queued, not run yet
+  engine.setUserOff(['daily', 'done']);
+  for (let i = 0; i < 10; i++) {
+    world.advance(30_000);
+    await engine.tick();
+  }
+  assert.equal(host.notifications.length, 0);
+  assert.equal(ws.front('Tasks/Water.md').completed_at, undefined);
+  assert.deepEqual(engine.status().rules.map((r) => r.off), [true, true]);
+});

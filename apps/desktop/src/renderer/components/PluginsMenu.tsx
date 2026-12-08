@@ -60,6 +60,7 @@ export function PluginsMenu({ ctl, close }: { ctl: Controller; close: () => void
       </div>
       <div class="menu-separator" />
       <MenuItem icon="list" label="All plugins…" onClick={() => { close(); void ctl.openPluginsDialog(); }} />
+      <MenuItem icon="zap" label="All automations…" onClick={() => { close(); void ctl.openAutomationsDialog(); }} />
     </div>
   );
 }

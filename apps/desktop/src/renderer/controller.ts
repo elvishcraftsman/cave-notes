@@ -11,7 +11,7 @@ import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-
 import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
 import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, hasSlideBlocks, withImageAttrs, type SlideMode, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
-import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
+import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, AutomationStatus, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
 import type { PermissionPrompt, PermissionStatus } from '../shared/api';
 import { htmlBlocks, shellBlocks } from './scripts';
@@ -59,6 +59,7 @@ export type DialogSpec =
   | { kind: 'globals'; offers: Array<{ source: string; name: string; hash: string; summary: string[] }>; workspaces: string[]; current: string }
   | { kind: 'help'; page?: HelpPage }
   | { kind: 'plugins' }
+  | { kind: 'automations' }
   | { kind: 'import'; what: ImportKind }
   | { kind: 'prompt'; title: string; body?: string; label: string; value: string; confirm: string; /** an extra drop-down under the text box; its choice is the second argument of `submit` */ select?: { label: string; options: Array<{ label: string; value: string }>; value: string }; submit: (value: string, choice?: string) => Promise<string | null> }
   | { kind: 'confirm'; title: string; body: string; details?: string[]; confirm: string; destructive?: boolean; /** a tick box; `apply` runs when the dialog is confirmed with it ticked */ check?: { label: string; apply: () => void }; resolve: (ok: boolean) => void }
@@ -3904,6 +3905,39 @@ export class Controller {
     this.dialog.value = { kind: 'plugins' };
   }
 
+  /** Every rule of the workspace in front, for the All automations window (null: not looked at yet). */
+  readonly automationRules = signal<AutomationStatus | null>(null);
+
+  async refreshAutomationRules(): Promise<void> {
+    try {
+      this.automationRules.value = this.workspace.value && !this.activeSingle.value ? await this.ws.automationStatus() : null;
+    } catch {
+      this.automationRules.value = null;
+    }
+  }
+
+  /** The window listing every rule of the workspace, each with a switch for this computer. */
+  async openAutomationsDialog(): Promise<void> {
+    await Promise.all([this.refreshPlugins(), this.refreshAutomationRules()]);
+    this.dialog.value = { kind: 'automations' };
+  }
+
+  /** A rule started only from the Plugins menu: its switch is the plugin's own, so the menu and this window agree. */
+  pluginOfRule(rule: { id: string; triggers: string[] }): PluginInfo | null {
+    if (rule.triggers.length === 0 || !rule.triggers.every((t) => t === 'plugin')) return null;
+    return this.plugins.value.find((p) => p.id === rule.id && !p.pending) ?? null;
+  }
+  isRuleOff(rule: { id: string; triggers: string[] }): boolean {
+    const plugin = this.pluginOfRule(rule);
+    return plugin ? this.isPluginOff(plugin) : this.isAutomationOff(rule.id);
+  }
+  async setRuleOff(rule: { id: string; triggers: string[] }, off: boolean): Promise<void> {
+    const plugin = this.pluginOfRule(rule);
+    if (plugin) this.setPluginOff(plugin, off);
+    else this.setAutomationOff(rule.id, off);
+    await this.refreshAutomationRules();
+  }
+
   /** Uninstall a plugin after asking. A plugin of the workspace is taken out of its settings file; one that comes with the app, out of the app's config folder. */
   async uninstallPlugin(plugin: PluginInfo): Promise<void> {
     const shipped = plugin.origin === 'default';
@@ -6699,7 +6733,7 @@ export class Controller {
     this.setPreferences({ disabledAutomations: off ? [...rest, key] : rest });
     const sess = this.sessionOf(root);
     if (sess) this.pushAutomationOff(sess);
-    this.toast(off ? `Automation “${rule}” is turned off on this computer. Turn it back on in the history window.` : `Automation “${rule}” is turned on.`);
+    this.toast(off ? `Automation “${rule}” is turned off on this computer. Turn it back on under Preferences > Automations > All automations.` : `Automation “${rule}” is turned on.`);
   }
   isAutomationMuted(rule: string, root: string | undefined = this.active?.root): boolean {
     return this.settings.value.mutedToasts.includes(this.muteKey(rule, 'ran', root));

@@ -11,7 +11,7 @@ Every rule is a few lines of YAML with the same fields. This page lists the fiel
 |---|---|
 | `id` | Short name, shown in the log. Required, unique. |
 | `name` | A longer name (optional). |
-| `enabled` | `false` switches the rule off without deleting it. |
+| `enabled` | `false` switches the rule off without deleting it, on every computer. To switch it off on one computer only, use [All automations](#turning-a-rule-off). |
 | `on` | The trigger, or a list of triggers. See [Triggers](triggers.md). |
 | `where` | A query (the same language as search and views) that picks the pages the rule is about. The page has to be one of its results. |
 | `require` | A query that must find **at least one page**. `$this` stands for the page the rule is looking at. |
@@ -22,6 +22,13 @@ Every rule is a few lines of YAML with the same fields. This page lists the fiel
 | `do` | The actions, run in order. |
 | `runs` | `once`: only one of your computers does the work (the default for rules that change files). `everywhere`: every computer does it (the default for rules that only notify or log). See [Several computers](computers.md). |
 | `device` | Run only on the computer with this name, for example `device: desktop`. The name is set in Preferences → Sync and automation → Automations; if you never set one, it is the computer's own name. |
+
+## Turning a rule off
+
+Every rule, whatever starts it, can be switched off in two ways:
+
+- **On this computer only:** open **Preferences → Sync and automation → Automations → All automations…** (also in the **Plugins** menu). The window lists every rule of the workspace in front, grouped by what starts it (a schedule or a time, changes to pages, a button, the Plugins menu), each with a switch. A rule turned off there does not run on this computer: its triggers are ignored, work it had already queued is dropped, and its buttons and plugin say it is off. The rule stays in its file, and your other computers keep running it. For a plugin, the switch is the same as the one in **All plugins…**.
+- **Everywhere:** write `enabled: false` in the rule. Syncing takes this to your other computers. Such a rule is shown in All automations with its switch off and greyed out, since only the file can turn it back on.
 
 ## A rule with a mistake is left out
 

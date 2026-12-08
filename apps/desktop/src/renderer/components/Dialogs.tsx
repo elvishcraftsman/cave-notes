@@ -989,6 +989,13 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
         <section>
           <h3>Automations</h3>
           <p class="pref-hint">Rules (a <code>rules:</code> section in a settings file of a workspace's <code>.cave-notes</code> folder) react to changes in your notes and to dates and times. See docs/automation.md.</p>
+          <div class="pref-row">
+            <span class="pref-text">
+              <span class="pref-label">Turn rules on or off</span>
+              <span class="pref-hint">Every rule of the workspace in front, with a switch for this computer.</span>
+            </span>
+            <button type="button" class="pill-button" onClick={() => void ctl.openAutomationsDialog()}>All automations…</button>
+          </div>
           {ctl.caps.shell && <ProgramsSwitch ctl={ctl} />}
           {ctl.caps.scriptRules && <Switch label="Let automations run JavaScript" hint="Off by default. Scripts run in a sandbox: they change the page they work on, and nothing else." checked={s.automationJs} onChange={(v) => ctl.setPreferences({ automationJs: v })} />}
           {ctl.caps.scriptRules && <Switch label="Show each script before it runs" hint="Off by default: the sandbox keeps scripts to their page. On: each new or changed script waits for your OK." checked={s.automationJsAsk} onChange={(v) => ctl.setPreferences({ automationJsAsk: v })} />}
@@ -2374,6 +2381,8 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       return <HelpDialog key={d.page ?? 'docs'} ctl={ctl} page={d.page ?? 'docs'} />;
     case 'plugins':
       return <PluginsDialog ctl={ctl} />;
+    case 'automations':
+      return <AutomationsDialog ctl={ctl} />;
     case 'import':
       return <ImportDialog ctl={ctl} what={d.what} />;
     case 'exported':
@@ -2880,6 +2889,88 @@ function PluginsDialog({ ctl }: { ctl: Controller }): JSX.Element {
         {ctl.caps.windows && <button type="button" class="pill-button" onClick={() => ctl.openImport('plugin')}>Add from file…</button>}
         <button type="button" class="pill-button" onClick={() => void ctl.restoreDefaultPlugins()}>Restore default plugins</button>
         {ctl.caps.windows && <button type="button" class="pill-button" onClick={() => { ctl.dialog.value = null; void ctl.openAppConfigFolder(); }}>Open app config folder</button>}
+        <button type="button" class="pill-button suggested" onClick={() => { ctl.dialog.value = null; }}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** What starts a rule, in words, for the All automations window (trigger kinds as the engine names them). */
+const TRIGGER_WORDS: Record<string, string> = {
+  schedule: 'on a schedule',
+  at: 'at a date or time',
+  change: 'when a property changes',
+  created: 'when a page is created',
+  deleted: 'when a page is deleted',
+  match: 'when a page starts to match',
+  page: 'when a page is changed',
+  query: 'when a search’s results change',
+  plugin: 'from the Plugins menu',
+  button: 'from a button in a page',
+  manual: 'only when run by hand',
+};
+
+/** The groups of the All automations window, in order; a rule goes in the first group one of its triggers belongs to. */
+const RULE_GROUPS: Array<{ title: string; kinds: string[] }> = [
+  { title: 'On a schedule or at a time', kinds: ['schedule', 'at'] },
+  { title: 'When pages change', kinds: ['change', 'created', 'deleted', 'match', 'page', 'query'] },
+  { title: 'From a button', kinds: ['button'] },
+  { title: 'Plugins', kinds: ['plugin'] },
+  { title: 'Other', kinds: [] },
+];
+
+function AutomationsDialog({ ctl }: { ctl: Controller }): JSX.Element {
+  const [q, setQ] = useState('');
+  const st = ctl.automationRules.value;
+  const rules = st?.rules ?? [];
+  const here = st?.device.name ?? '';
+  const hit = (r: { id: string; name: string }): boolean => q.trim() === '' || `${r.name} ${r.id}`.toLowerCase().includes(q.trim().toLowerCase());
+  const shown = rules.filter(hit);
+  const groupOf = (r: (typeof rules)[number]): number => {
+    const i = RULE_GROUPS.findIndex((g) => r.triggers.some((t) => g.kinds.includes(t)));
+    return i < 0 ? RULE_GROUPS.length - 1 : i;
+  };
+  const hintOf = (r: (typeof rules)[number]): string => {
+    const parts: string[] = [];
+    const when = [...new Set(r.triggers.map((t) => TRIGGER_WORDS[t] ?? t))];
+    parts.push(when.length > 0 ? `Runs ${when.join(', ')}` : 'Has no trigger');
+    if (r.usesShell) parts.push('runs programs');
+    if (r.device && r.device.toLowerCase() !== here.toLowerCase()) parts.push(`only on “${r.device}”`);
+    if (!r.enabled) parts.push('switched off in its settings file (enabled: false)');
+    return `${r.id} · ${parts.join(' · ')}`;
+  };
+  return (
+    <Modal title="All automations" wide onClose={() => { ctl.dialog.value = null; }}>
+      <p class="pref-hint">Every rule of this workspace, whatever starts it. Turning one off is for this computer and this workspace: the rule stays in its file, and your other computers keep running it. To switch a rule off everywhere, write <code>enabled: false</code> in it.</p>
+      {st === null || !st.enabled ? (
+        <p class="pref-hint">{st === null ? 'Open a workspace to see its automations.' : 'This workspace has no automations.'}</p>
+      ) : (
+        <>
+          <input class="plugin-search" type="search" placeholder="Search automations" aria-label="Search automations" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} autoFocus />
+          <div class="plugin-groups">
+            {RULE_GROUPS.map((g, i) => {
+              const list = shown.filter((r) => groupOf(r) === i);
+              if (list.length === 0) return null;
+              return (
+                <section key={g.title} class="plugin-group">
+                  <h3 class="look-h">{g.title}</h3>
+                  <ul class="plugin-list">
+                    {list.map((r) => (
+                      <li key={r.id} class="plugin-row">
+                        <span class="plugin-body">
+                          <Switch label={r.name || r.id} hint={hintOf(r)} checked={r.enabled && !ctl.isRuleOff(r)} disabled={!r.enabled} onChange={(on) => void ctl.setRuleOff(r, !on)} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+            {shown.length === 0 && <p class="pref-hint">No automation matches.</p>}
+          </div>
+        </>
+      )}
+      <div class="dialog-actions">
         <button type="button" class="pill-button suggested" onClick={() => { ctl.dialog.value = null; }}>Close</button>
       </div>
     </Modal>
