@@ -394,7 +394,58 @@ export function outdentListItems(view: EditorView): boolean {
 
 // ---------------------------------------------------------------- moving items
 
-/** Alt-Up / Alt-Down: swap the item under the cursor, with its sub-items, with the one above or below it; at the edge of its level it moves past the next line instead. */
+/**
+ * Whether lines `a`..`b` are one list item, exactly: line `a` starts an item of its own (it is not glued onto the item above it,
+ * or read as code) and the item ends at line `b` (it has not taken the lines after it in as its sub-items).
+ */
+function isWholeItem(state: EditorState, a: number, b: number): boolean {
+  const item = itemOnLine(state, parsed(state), a);
+  if (!item) return false;
+  const [ia, ib] = lineSpan(state, item);
+  return ia === a && ib === b;
+}
+
+/**
+ * The item on lines `a`..`b` was just moved. Markdown decides its level by its indent: an item more than 3 columns further in than
+ * the text of the item above it is glued onto that text, and an item with less indent than the line below it takes that line in
+ * as a sub-item. When either happened, find the indent nearest to its own at which it is exactly itself again: at a level of the
+ * item above it (under it, or beside it or one of the items it is under). The change of indent in columns; 0 when none is needed,
+ * or none works.
+ */
+function fitDelta(state: EditorState, a: number, b: number): number {
+  if (isWholeItem(state, a, b)) return 0;
+  const doc = state.doc;
+  const text = doc.line(a).text;
+  const q = quotePrefix(text);
+  const lead = /^[ \t]*/.exec(text.slice(q))![0];
+  if (lead.includes('\t')) return 0; // tab-indented lists are left as they are
+  const col = q + lead.length;
+  let above = a - 1;
+  while (above >= 1 && doc.line(above).text.trim() === '') above--;
+  const cols = new Set<number>([q]);
+  if (above >= 1) {
+    for (let it = itemOnLine(state, parsed(state), above); it; it = it.parent) {
+      if (it.name !== 'ListItem' || !it.getChild('ListMark')) continue;
+      const info = infoOf(state, it);
+      cols.add(info.contentCol);
+      cols.add(info.markCol);
+    }
+  }
+  // nearest first; of two as near, the shallower
+  const order = [...cols].filter((c) => c !== col && c >= q).sort((x, y) => Math.abs(x - col) - Math.abs(y - col) || x - y);
+  for (const c of order) {
+    const changes: ChangeSpec[] = [];
+    for (let n = a; n <= b; n++) pushShift(changes, doc.line(n), c - col);
+    if (isWholeItem(state.update({ changes }).state, a, b)) return c - col;
+  }
+  return 0;
+}
+
+/**
+ * Alt-Up / Alt-Down: swap the item under the cursor, with its sub-items, with the one above or below it; at the edge of its level
+ * it moves past the next line instead. An item that would end up too deep for its new place (so that it would be glued onto the
+ * item above it) moves back to the deepest level it can have there.
+ */
 export const moveListItem =
   (dir: -1 | 1) =>
   (view: EditorView): boolean => {
@@ -417,16 +468,28 @@ export const moveListItem =
     const yText = doc.sliceString(y0, y1);
     const newX0 = dir < 0 ? y0 : x0 + yText.length + (y0 - x1);
     const place = (p: number): number => newX0 + Math.max(0, Math.min(xText.length, p - x0));
-    view.dispatch({
+    const swap = {
       changes: [
         { from: x0, to: x1, insert: yText },
         { from: y0, to: y1, insert: xText },
       ],
       selection: { anchor: place(sel.anchor), head: place(sel.head) },
-      scrollIntoView: true,
-      userEvent: 'move.line',
-      annotations: listOp.of(true),
-    });
+    };
+    const moved = state.update(swap).state;
+    const a = moved.doc.lineAt(newX0).number;
+    const b = a + (xb - xa);
+    const delta = fitDelta(moved, a, b);
+    const fit: ChangeSpec[] = [];
+    for (let n = a; delta !== 0 && n <= b; n++) pushShift(fit, moved.doc.line(n), delta);
+    view.dispatch(
+      state.update(swap, {
+        changes: fit,
+        sequential: true,
+        scrollIntoView: true,
+        userEvent: 'move.line',
+        annotations: listOp.of(true),
+      }),
+    );
     return true;
   };
 

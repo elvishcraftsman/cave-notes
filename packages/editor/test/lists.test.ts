@@ -122,6 +122,30 @@ suite('Tab and Shift-Tab in lists', () => {
 });
 
 suite('Alt-Up and Alt-Down in lists', () => {
+  it('move an item back to a level it can have, rather than gluing it onto the item above', () => {
+    // past "i." the item would be 4 columns deeper than the text of "c.": Markdown would read it as part of c.'s text
+    const ed = make('1. top\n   a. one\n   b. two\n      i. deep\n          1) deepest‸');
+    press(ed, 'ArrowUp', { alt: true });
+    const lines = ed.text().split('\n');
+    expect(lines[3]).toMatch(/^      \S+ deepest$/); // now under "b.", ahead of "i."
+    expect(ed.state.doc.lineAt(ed.state.selection.main.head).text).toContain('deepest');
+    // it keeps going up, one line at a time, and never takes "b." along
+    press(ed, 'ArrowUp', { alt: true });
+    press(ed, 'ArrowUp', { alt: true });
+    const after = ed.text().split('\n');
+    expect(after.find((l) => l.includes('two'))).toMatch(/^   \S+ two$/);
+    expect(after.findIndex((l) => l.includes('deepest'))).toBeLessThan(after.findIndex((l) => l.includes('two')));
+  });
+
+  it('move an item past deeper items as one of them, without taking any of them along', () => {
+    const ed = make('9. P\n   b. B\n      i. U\n         1) M\n         2) A\n   c. C\n      i. D\n          1) T‸');
+    for (let k = 0; k < 3; k++) press(ed, 'ArrowUp', { alt: true });
+    // past "c." it sits under "b."; passing "2) A" at that level would make "A" its sub-item, so it joins A's level instead
+    expect(ed.text()).toBe('9. P\n   b. B\n      i. U\n         1) M\n         2) T\n         3) A\n   c. C\n      i. D');
+    press(ed, 'ArrowUp', { alt: true });
+    expect(ed.text()).toBe('9. P\n   b. B\n      i. U\n         1) T\n         2) M\n         3) A\n   c. C\n      i. D');
+  });
+
   it('move an item with its sub-items and renumber', () => {
     const ed = make('1. a\n2. b‸\n   - b1\n3. c');
     press(ed, 'ArrowUp', { alt: true });

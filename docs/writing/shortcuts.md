@@ -70,7 +70,7 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 | `<!--` | Closes itself with ` -->` |
 | `{>>` / `{==` | A comment / highlight closes itself with `<<}` / `==}` (see [Highlights and comments](comments.md)) |
 | ```` ``` ```` | Adds the closing fence under the line, also on an indented line in a list item or right after an item's number (see [Code blocks ▸ In a list](code-blocks.md#in-a-list)) |
-| `Alt+Up / Alt+Down` | Move a list item up / down |
+| `Alt+Up / Alt+Down` | Move a list item up / down, with its sub-items. At the first or last place of its level it moves on past the next line, taking the level of the items it passes, so it is never glued onto the item above it and never takes another item along |
 | `Ctrl+Click` | Open the link under the pointer |
 
 ## Settings boxes (YAML)
