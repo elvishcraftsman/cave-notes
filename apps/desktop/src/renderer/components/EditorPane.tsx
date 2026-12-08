@@ -181,6 +181,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       onOutline: (items) => ctl.setOutline(items),
       onOpenLink: (link, e) => void ctl.followLink(link, e.shiftKey),
       onRunAutomation: (ruleId) => void ctl.runAutomationButton(ruleId),
+      onPreviewSlide: (line) => ctl.previewSlideAt(line),
       ...(ctl.caps.shell ? { codeRun: { run: (req: Parameters<typeof ctl.runCodeBlock>[0]) => ctl.runCodeBlock(req), stop: () => ctl.stopCodeBlock() } } : {}),
       onLinkMenu: (link, e) => ctl.openLinkMenu(link, e),
       onDropFiles: (files, pos) => void ctl.dropFiles(files, pos),
@@ -194,7 +195,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       savedQueryNames: () => ctl.saved.value.queries.map((q) => q.name),
       onFootnoteOrphan: (o) => void ctl.askOrphanFootnote(o),
       slashMenu: !ctl.caps.softKeyboard,
-      ...(ctl.caps.softKeyboard ? {} : { slashItems: ctl.starterItems() }),
+      slashItems: ctl.slashMenuItems(),
       viewProblem: (src: string) => {
         const r = parseViewSet(src);
         return r.ok ? (r.set.warnings[0] ?? null) : r.error;
@@ -203,7 +204,8 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       spell: ctl.spellHost,
       thesaurus: ctl.thesaurusHost,
       savedViews: () => ctl.saved.value.queries.map((x) => ({ label: x.title ?? x.name, template: savedViewTemplate(x.name) })),
-      wikilinkCompletions: async (q) => (await ctl.suggest(q)).map((s) => ({ label: s.label, detail: stripExt(s.path) })),
+      // `[[@…` names a template block (`![[@name]]`); anything else, a page
+      wikilinkCompletions: async (q) => (q.startsWith('@') ? ctl.templateSuggestions(q.slice(1)) : (await ctl.suggest(q)).map((s) => ({ label: s.label, detail: stripExt(s.path) }))),
       fixCapitals: ctl.settings.value.fixCapitals,
       createLinkedPage: (name) => void ctl.createLinkedPage(name),
       linkStatus: ctl.wikiStatus,

@@ -1,6 +1,6 @@
 import { type Extension, Prec, type Range, StateField, type EditorState, type Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { Decoration, type DecorationSet, EditorView, keymap, type Command } from '@codemirror/view';
+import { Decoration, type DecorationSet, EditorView, keymap, type Command, WidgetType } from '@codemirror/view';
 
 /**
  * Styled blocks, written as fenced divs (the notation Pandoc, Quarto and MyST use):
@@ -188,8 +188,40 @@ function frame(d: DivLine): { cls: string; style: string } {
   return { cls: cls.join(' '), style: `--div-pad:${pad}` };
 }
 
-function build(state: EditorState): DecorationSet {
+/**
+ * The button at the end of a `::: slide` block's opening fence that previews its slide: the app is told the fence's line
+ * (`data-slide-preview`, 1-based) when it is clicked (the editor's `onPreviewSlide`).
+ */
+class SlidePreviewWidget extends WidgetType {
+  constructor(readonly line: number) {
+    super();
+  }
+  override eq(other: SlidePreviewWidget): boolean {
+    return other.line === this.line;
+  }
+  toDOM(): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cm-slide-preview';
+    b.dataset.slidePreview = String(this.line);
+    b.title = 'Preview this slide';
+    b.setAttribute('aria-label', 'Preview this slide');
+    // the eye of Lucide's icons, as the app's other buttons use
+    b.innerHTML =
+      '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><span>Preview</span>';
+    return b;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+function build(state: EditorState, previews: boolean): DecorationSet {
   const ranges: Range<Decoration>[] = [];
+  if (previews) for (const b of slideBlockLines(state.doc)) {
+    if (b.open > state.doc.lines) continue;
+    ranges.push(Decoration.widget({ widget: new SlidePreviewWidget(b.open), side: 1 }).range(state.doc.line(b.open).to));
+  }
   for (const d of divLines(state)) {
     const from = state.doc.line(d.line).from;
     const f = frame(d);
@@ -211,6 +243,13 @@ export const divsTheme = EditorView.baseTheme({
   '.cm-line.cm-div-f2::after': { left: textEm(STEP), right: textEm(STEP) },
   '.cm-line.cm-div-f1-top::before, .cm-line.cm-div-f2-top::after': { borderTop: LINE, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, top: '0.15em' },
   '.cm-line.cm-div-f1-bottom::before, .cm-line.cm-div-f2-bottom::after': { borderBottom: LINE, borderBottomLeftRadius: RADIUS, borderBottomRightRadius: RADIUS, bottom: '0.15em' },
+  '.cm-slide-preview': {
+    display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '10px', padding: '1px 8px', verticalAlign: 'middle',
+    font: 'inherit', fontSize: '0.78em', lineHeight: '1.6', cursor: 'pointer', borderRadius: '999px',
+    border: '1px solid color-mix(in srgb, var(--view-fg, currentColor) 22%, transparent)', color: 'inherit',
+    background: 'color-mix(in srgb, var(--view-fg, currentColor) 6%, transparent)', opacity: '0.8',
+  },
+  '.cm-slide-preview:hover': { opacity: '1', background: 'color-mix(in srgb, var(--view-fg, currentColor) 12%, transparent)' },
   '.cm-line.cm-div-hanging': { paddingLeft: 'calc(var(--div-pad, 0px) + 2.5em) !important', textIndent: '-2.5em' },
   '.cm-line.cm-div-hanging.cm-div-cont': { textIndent: '0' },
   '.cm-line.cm-div-center': { textAlign: 'center' },
@@ -253,12 +292,14 @@ export const divEnter: Command = (view) => {
   return true;
 };
 
-export function divs(): Extension {
+/** The fenced blocks: their frames, styles and Enter; with `slidePreview`, a button on each `::: slide` block that previews it. */
+export function divs(opts: { slidePreview?: boolean } = {}): Extension {
+  const previews = !!opts.slidePreview;
   return [
     Prec.highest(keymap.of([{ key: 'Enter', run: divEnter }])),
     StateField.define<DecorationSet>({
-      create: (s) => build(s),
-      update: (v, tr) => (tr.docChanged ? build(tr.state) : v),
+      create: (s) => build(s, previews),
+      update: (v, tr) => (tr.docChanged ? build(tr.state, previews) : v),
       provide: (f) => EditorView.decorations.from(f),
     }),
     divsTheme,

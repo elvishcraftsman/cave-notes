@@ -929,7 +929,7 @@ export interface MainApi {
   /** The export styles in the other YAML files of the app's styles/ folder (those added from a file), as one text. */
   getGlobalStyleFiles(): Promise<string>;
   /** Ask for files (or a folder) to add as a plugin, export style or template; the paths chosen (empty when cancelled). */
-  pickImportFiles(mode: 'file' | 'folder'): Promise<string[]>;
+  pickImportFiles(mode: 'file' | 'folder' | 'image'): Promise<string[]>;
   /** Read what was chosen (a `.cnplugin`, a zip, a folder, or loose files) as the files of a plugin package. Nothing is written. */
   readPluginSource(sources: string[]): Promise<{ ok: true; files: Record<string, Uint8Array>; label: string } | { ok: false; error: string }>;
   /** The logs there are now (the application log, and the automation log of each open workspace) and the folder that holds the application log. */

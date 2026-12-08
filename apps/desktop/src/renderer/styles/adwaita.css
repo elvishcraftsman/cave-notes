@@ -948,6 +948,9 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
   .icon-button { width: 44px; height: 44px; }
   .icon-button.small { width: 40px; height: 40px; }
   .chevron { width: 36px; height: 36px; }
+  /* a page's arrow can be tapped anywhere left of its icon, across the row's height: its indent, the arrow, the gap */
+  .tree-row .chevron { position: relative; }
+  .tree-row .chevron::after { content: ''; position: absolute; top: -4px; bottom: -4px; left: calc(-1 * var(--indent, 8px)); right: -6px; }
   .tab { height: 40px; }
   .tab-close { width: 32px; height: 32px; opacity: 0.8; }
   .menu-item { padding: 12px 12px; }

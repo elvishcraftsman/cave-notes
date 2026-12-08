@@ -45,7 +45,7 @@ More notes.
 
 Only what is in the `::: slide` blocks is slides; the rest of the page is not. Inside a block, slides are separated the way a presentation's are (below): by `---`, `+++`, or a heading after something that is not a heading. Each block starts a new slide, and a page can have as many blocks as it needs. A `::: slide` block can be in a list item too (indent its colon lines to the item's text).
 
-A page with slide blocks gets the **Present** button: the preview, **Present** and the slide exports go through its slides one by one, in the page's `presentationTheme` if it has one. Presenter's notes (`[^note]`, below) in the blocks work as they do in a presentation. The outline in the sidebar still lists the page's headings.
+A page with slide blocks gets the **Present** button: the preview, **Present** and the slide exports go through its slides one by one, in the page's `presentationTheme` if it has one. Each block has a **Preview** button at the end of its opening `::: slide` line: it opens the preview at that block's first slide. Presenter's notes (`[^note]`, below) in the blocks work as they do in a presentation. The outline in the sidebar still lists the page's headings.
 
 **Export Page…** on such a page asks what to export:
 

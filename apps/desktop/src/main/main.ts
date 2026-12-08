@@ -1633,7 +1633,9 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     async pickImportFiles(mode) {
       const opts: Electron.OpenDialogOptions = mode === 'folder'
         ? { title: 'Choose a folder to add', properties: ['openDirectory', 'multiSelections'] }
-        : { title: 'Choose files or a zip to add', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Files and zips', extensions: ['yaml', 'yml', 'md', 'markdown', 'txt', 'js', 'json', 'zip'] }, { name: 'All files', extensions: ['*'] }] };
+        : mode === 'image'
+          ? { title: 'Choose pictures to embed', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp'] }, { name: 'All files', extensions: ['*'] }] }
+          : { title: 'Choose files or a zip to add', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Files and zips', extensions: ['yaml', 'yml', 'md', 'markdown', 'txt', 'js', 'json', 'zip'] }, { name: 'All files', extensions: ['*'] }] };
       const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts);
       return r.canceled ? [] : r.filePaths;
     },

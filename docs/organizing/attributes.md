@@ -426,6 +426,6 @@ Only what is tagged is offered. A tag on a section in one file never shares the 
 
 This works for `attributes`, `schema`, `queries`, `relations` and `rules` (automation rules, see [Writing a rule](../automation/rules.md)). The tagged sections apply to their own workspace as usual. Because they live in that workspace's files, they travel with it when it syncs between your computers.
 
-- **Asking first.** When a workspace has not been asked about an offered section (or the offer changed since), it shows a window listing what is offered and which workspaces should take it. Your answers are kept on this computer only, never inside a workspace, so syncing does not carry them to another computer.
+- **Asking first.** When a workspace has not been asked about an offered section (or the offer changed since), it shows a window listing what is offered and which workspaces should take it. The documentation and the settings (`.cave-notes`) folders take no shared settings, so they are never asked and never listed. Your answers are kept on this computer only, never inside a workspace, so syncing does not carry them to another computer.
 - **The workspace wins.** A section the workspace leaves out takes the shared one. A section with entries is merged over it by name, and the workspace's own entries win. A section that is present but empty switches the shared one off for that workspace.
 - **Switching it all off.** *Preferences → Workspaces → Settings shared between workspaces* (on by default). Off, a workspace neither takes nor offers anything.

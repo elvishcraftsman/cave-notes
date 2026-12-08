@@ -15,6 +15,27 @@ const today = (): string => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
 
+const now = (): string => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/**
+ * Put a block of lines where the cursor is, with a blank line before it (after text) and after it, as Markdown needs
+ * around a fence or a break; the cursor goes `cursor` characters into the block.
+ */
+function block(view: EditorView, text: string, cursor: number): void {
+  const at = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(at);
+  const prev = line.number > 1 ? view.state.doc.line(line.number - 1).text : '';
+  const lead = prev.trim() === '' ? '' : '\n';
+  const next = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).text : '';
+  // one blank line after it: the page's own line break follows, and a blank line that is already there is kept as the one
+  const trail = line.number === view.state.doc.lines ? '\n\n' : next.trim() !== '' ? '\n' : '';
+  view.dispatch({ changes: { from: at, insert: `${lead}${text}${trail}` }, selection: { anchor: at + lead.length + cursor }, scrollIntoView: true, userEvent: 'input' });
+  view.focus();
+}
+
 /** Put text where the cursor is (the line is empty once the slash is gone), with the cursor at `cursor` characters into it. */
 function put(view: EditorView, text: string, cursor = text.length): void {
   const at = view.state.selection.main.head;
@@ -39,6 +60,20 @@ export function insertItems(state: import('@codemirror/state').EditorState): For
       },
     },
     { label: 'Today’s date', detail: today(), run: (v) => put(v, today()) },
+    { label: 'Date and time', detail: `${today()} ${now()}`, run: (v) => put(v, `${today()} ${now()}`) },
+    { label: 'Embed a template', detail: '![[@', run: (v) => { put(v, '![[@]]', 4); startCompletion(v); } },
+    {
+      label: 'Slide',
+      detail: '::: slide',
+      // a slide block of its own, its title ready to type
+      run: (v) => block(v, '::: slide\n# \n\n:::', '::: slide\n# '.length),
+    },
+    {
+      label: 'Two columns',
+      detail: 'on a slide',
+      run: (v) => block(v, '::: column-left\n\n:::\n\n::: column-right\n\n:::', '::: column-left\n'.length),
+    },
+    { label: 'Page break', detail: '+++ (Word, PDF)', run: (v) => block(v, '+++', 3) },
   ];
   if (!hasFrontmatter(state)) items.push({ label: 'Properties', detail: 'name: value, at the top of the page', run: (v) => void addFrontmatter(v) });
   return [...items, ...state.facet(slashExtras)];

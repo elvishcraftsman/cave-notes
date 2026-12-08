@@ -89,6 +89,8 @@ export interface EditorOptions {
   codeRun?: CodeRunHost;
   /** A button written as `[=Label](automation:rule-id)` was clicked: run that automation rule for this page. */
   onRunAutomation?: (ruleId: string, event: MouseEvent) => void;
+  /** The preview button of a `::: slide` block was clicked: `line` is its opening fence's line (1-based). With this, the buttons are shown. */
+  onPreviewSlide?: (line: number, event: MouseEvent) => void;
   /** Right-click on a link to a page or file. Return true when a menu of your own is shown (the formatting menu is then not). */
   onLinkMenu?: (link: FollowableLink, event: MouseEvent) => boolean;
   /** Files dropped on the text (`pos`: the document offset under the pointer, or null). */
@@ -190,7 +192,7 @@ function withoutWorkspace(o: EditorOptions): EditorOptions {
     viewBlock: _viewBlock, embed: _embed, codeRun: _codeRun, onExportTable: _onExportTable, linkStatus: _linkStatus, resolveAsset: _resolveAsset,
     wikilinkCompletions: _wikilinkCompletions, createLinkedPage: _createLinkedPage, schemaAttributes: _schemaAttributes, savedQueryNames: _savedQueryNames,
     viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onDropPage: _onDropPage, onDropFile: _onDropFile,
-    onRunAutomation: _onRunAutomation, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
+    onRunAutomation: _onRunAutomation, onPreviewSlide: _onPreviewSlide, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
     ...rest
   } = o;
   return rest;
@@ -208,7 +210,8 @@ function wikilinkSource(fetch: NonNullable<EditorOptions['wikilinkCompletions']>
     const items = await fetch(query);
     const typed = query.trim();
     // "Create page": for a name that is no page's name (and is no path, which a page's name cannot be)
-    const canCreate = !!create && typed !== '' && !/[\\/]/.test(typed) && !items.some((it) => it.label.toLowerCase() === typed.toLowerCase());
+    // (not for `@name`, which names a template block, not a page)
+    const canCreate = !!create && typed !== '' && !typed.startsWith('@') && !/[\\/]/.test(typed) && !items.some((it) => it.label.toLowerCase() === typed.toLowerCase());
     if (!items.length && !canCreate) return null;
     const start = m.from + m.text.indexOf('[[') + 2;
     const write = (view: EditorView, from: number, to: number, label: string): void => {
@@ -450,7 +453,7 @@ export class NoteEditor {
       codeScroll,
       codeActions(),
       codeActionsTheme,
-      divs(),
+      divs({ slidePreview: !!o.onPreviewSlide }),
       conflicts(),
       o.slashMenu && o.slashItems?.length ? slashExtras.of(o.slashItems) : [],
       o.codeRun ? codeRunHost.of(o.codeRun) : [],
@@ -520,6 +523,13 @@ export class NoteEditor {
       }),
       EditorView.domEventHandlers({
         mousedown: (e, view) => {
+          // the preview button of a slide block
+          const prev = e.button === 0 ? (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-slide-preview]') : null;
+          if (prev?.dataset.slidePreview) {
+            e.preventDefault();
+            o.onPreviewSlide?.(Number(prev.dataset.slidePreview), e);
+            return true;
+          }
           // a button that runs an automation rule: a plain click runs it (nothing is opened)
           const auto = e.button === 0 ? (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-automation]') : null;
           if (auto?.dataset.automation) {

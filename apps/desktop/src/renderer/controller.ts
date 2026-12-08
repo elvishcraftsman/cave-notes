@@ -67,7 +67,7 @@ export type DialogSpec =
   | { kind: 'choose'; title: string; body: string; options: Array<{ label: string; detail?: string; value: string }>; /** a tick box; `apply` gets the option picked when it was ticked (not for Cancel) */ remember?: { label: string; values: string[]; apply: (value: string) => void }; resolve: (value: string | null) => void }
   | { kind: 'preferences'; tab?: 'app' | 'workspace'; page?: string }
   | { kind: 'export'; markdown: string; title: string; path: string }
-  | { kind: 'presentation'; present: boolean }
+  | { kind: 'presentation'; present: boolean; /** open at the first slide made from this line of the page (1-based) on */ atLine?: number }
   | { kind: 'history'; path: string }
   | { kind: 'activity' }
   | { kind: 'transfer'; paths: string[]; mode: 'move' | 'copy' }
@@ -2369,16 +2369,25 @@ export class Controller {
     setTimeout(() => go(true), 250);
   }
 
+  /**
+   * The workspaces a setting offered to all workspaces can be applied to: this one and the listed ones, but not the
+   * documentation, nor a settings (`.cave-notes`) folder, which take no such settings.
+   */
+  private async globalsTargets(root: string): Promise<string[]> {
+    const docs = await this.main.docsFolder().catch(() => null);
+    const takes = (r: string): boolean => r !== docs && !this.isDocsRoot(r) && !this.isConfigRoot(r) && !/(^|[\\/])\.cave-notes$/.test(r);
+    return [...new Set([root, ...this.listedWorkspaces()])].filter(takes);
+  }
+
   /** Ask about settings other workspaces offer to every workspace, when this one has not been asked yet. */
   async checkGlobals(): Promise<void> {
     if (!this.settings.value.globalsEnabled || this.dialog.value) return;
     const root = this.workspace.value?.root;
     if (!root) return;
+    if (this.isDocsRoot(root) || this.isConfigRoot(root)) return;
     const offers = await this.ws.globalsPending().catch(() => []);
     if (offers.length === 0) return;
-    const s = this.settings.value;
-    const workspaces = [...new Set([root, ...this.listedWorkspaces()])];
-    this.dialog.value = { kind: 'globals', offers, workspaces, current: root };
+    this.dialog.value = { kind: 'globals', offers, workspaces: await this.globalsTargets(root), current: root };
   }
 
   /** Tabs from the most recently used to the least. Alt+W walks this list, as Alt+Tab does for windows. */
@@ -3603,6 +3612,13 @@ export class Controller {
     }
   }
 
+  /** The preview of a `::: slide` block's button: the presentation's preview, at the first slide of the block at `line`. */
+  previewSlideAt(line: number): void {
+    this.refreshPresentation();
+    if (!this.slideMode.value) return;
+    this.dialog.value = { kind: 'presentation', present: false, atLine: line };
+  }
+
   openPresentation(present: boolean): void {
     this.refreshPresentation();
     if (!this.slideMode.value) return;
@@ -3936,9 +3952,8 @@ export class Controller {
       const offer = await this.ws.globalsOffer(plugin.pending.source).catch(() => null);
       const root = this.workspace.value?.root;
       if (!offer || !root) return;
-      const s = this.settings.value;
       this.pluginAfterGlobals = plugin.id;
-      this.dialog.value = { kind: 'globals', offers: [offer], workspaces: [...new Set([root, ...this.listedWorkspaces()])], current: root };
+      this.dialog.value = { kind: 'globals', offers: [offer], workspaces: await this.globalsTargets(root), current: root };
       return;
     }
     if (this.isPluginOff(plugin)) {
@@ -5701,6 +5716,64 @@ export class Controller {
   }
 
   /** The starter pages for the `/` menu of the editor. */
+  /**
+   * What the app adds to the `/` menu: pictures to embed (where there is a file dialog), and the starter pages (not on a
+   * phone, where the menu is kept short).
+   */
+  slashMenuItems(): Array<{ label: string; detail: string; run: (view: import('@codemirror/view').EditorView) => void }> {
+    return [
+      ...(this.caps.systemFileActions ? [{ label: 'Embed an image', detail: 'from a file', run: (view: import('@codemirror/view').EditorView) => void this.embedImages(view) }] : []),
+      ...(this.caps.softKeyboard ? [] : this.starterItems()),
+    ];
+  }
+
+  /**
+   * Pick pictures and embed them where the cursor is: each is copied into the page (as a child of it, as a dropped picture
+   * is), unless it already is in the page's folder, and shown in the text. Nothing is asked: embedding is what was chosen.
+   */
+  async embedImages(view: import('@codemirror/view').EditorView): Promise<void> {
+    const cur = this.current.value;
+    const sess = this.active;
+    if (!cur?.exists || !sess) return;
+    const page = cur.path;
+    const at = view.state.selection.main.head;
+    const paths = await this.main.pickImportFiles('image').catch((e: unknown) => {
+      this.toast(explain(e));
+      return [] as string[];
+    });
+    if (paths.length === 0) return;
+    const lines: string[] = [];
+    for (const abs of paths) {
+      const name = abs.split(/[\\/]/).pop() ?? abs;
+      try {
+        if (sess.single || sess.config) {
+          lines.push(`![${name}](file://${abs.split('/').map(encodeURIComponent).join('/')})`);
+          continue;
+        }
+        const inPlace = await this.ws.fileInPage(page, abs);
+        const rel = inPlace ?? (await this.ws.importFile(page, abs)).rel;
+        lines.push(`![${rel.split('/').pop() ?? name}](${this.linkDest(rel)})`);
+      } catch (e) {
+        this.toast(explain(e));
+      }
+    }
+    if (lines.length === 0 || this.current.value?.path !== page || !view.dom.isConnected) return;
+    const pos = Math.min(at, view.state.doc.length);
+    view.dispatch({ changes: { from: pos, insert: lines.join('\n') }, selection: { anchor: pos + lines.join('\n').length }, scrollIntoView: true, userEvent: 'input' });
+    view.focus();
+    await this.tree.refresh([page]).catch(() => undefined);
+    void this.loadChildren();
+  }
+
+  /** The template blocks `![[@…` offers: the templates of the open page, by name, those starting with (or holding) what is typed first. */
+  async templateSuggestions(typed: string): Promise<Array<{ label: string; detail: string }>> {
+    const r = await this.ws.templatesFor(this.current.value?.path ?? null).catch(() => ({ templates: [] as Array<{ name: string; where: string }> }));
+    const q = typed.trim().toLowerCase();
+    const hits = r.templates.filter((t) => t.name.toLowerCase().includes(q));
+    hits.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
+    return hits.slice(0, 30).map((t) => ({ label: `@${t.name}`, detail: t.where ? `template, ${t.where}` : 'template' }));
+  }
+
   starterItems(): Array<{ label: string; detail: string; run: (view: import('@codemirror/view').EditorView) => void }> {
     return STARTERS.map((s) => ({ label: s.label, detail: s.detail, run: (view) => void this.insertStarter(view, s) }));
   }

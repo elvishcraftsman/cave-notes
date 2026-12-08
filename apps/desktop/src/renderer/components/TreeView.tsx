@@ -214,7 +214,7 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
               aria-level={row.depth + 1}
               aria-selected={row.path === selected}
               aria-expanded={row.hasChildren ? row.expanded : undefined}
-              style={{ top: `${i * ROW_H}px`, height: `${ROW_H}px`, paddingLeft: `${8 + row.depth * 18}px` }}
+              style={{ top: `${i * ROW_H}px`, height: `${ROW_H}px`, paddingLeft: `${8 + row.depth * 18}px`, '--indent': `${8 + row.depth * 18}px` }}
               draggable={!nested && !coarse}
               title={nested ? `${row.name}: a workspace of its own` : row.template ? `${row.name}: a template (unlisted)` : row.unlisted ? `${row.name}: unlisted` : undefined}
               onClick={(e) => {

@@ -1876,19 +1876,26 @@ function CropPanel({ ctl, slide, picture, onClose }: { ctl: Controller; slide: P
   );
 }
 
-function PresentationDialog({ ctl }: { ctl: Controller; present?: boolean }): JSX.Element {
+function PresentationDialog({ ctl, atLine }: { ctl: Controller; present?: boolean; atLine?: number }): JSX.Element {
   const [built, setBuilt] = useState<Awaited<ReturnType<Controller['buildPresentation']>> | null>(null);
   const [index, setIndex] = useState(0);
   const [version, setVersion] = useState(0);
   const [scale, setScale] = useState(1);
   const stage = useRef<HTMLDivElement>(null);
   const keepAt = useRef(0);
+  const firstBuild = useRef(true);
   ctl.presentationTheme.value; // re-draw when the theme changes
   useEffect(() => {
     let live = true;
     void ctl.buildPresentation().then((b) => {
       if (!live) return;
       setBuilt(b);
+      // opened from a slide block's button: at its first slide (the first made from that line on)
+      if (firstBuild.current && atLine !== undefined) {
+        const at = b.placed.findIndex((p) => p.slide.to >= atLine);
+        if (at >= 0) keepAt.current = at;
+      }
+      firstBuild.current = false;
       setIndex(Math.min(keepAt.current, Math.max(0, b.placed.length - 1)));
     });
     return () => {
@@ -2380,7 +2387,7 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
     case 'activity':
       return <ActivityDialog ctl={ctl} />;
     case 'presentation':
-      return <PresentationDialog ctl={ctl} />;
+      return <PresentationDialog ctl={ctl} atLine={d.atLine} />;
     case 'export':
       return <ExportDialog ctl={ctl} markdown={d.markdown} title={d.title} path={d.path} />;
     case 'transfer':
