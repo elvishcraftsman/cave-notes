@@ -82,3 +82,21 @@ describe('newId', () => {
     expect(id).not.toBe('0000000000000000');
   });
 });
+
+describe('arrows with a free end', () => {
+  it('are written under looseEdges, so the edges JSON Canvas knows always join two nodes, and read back the same', () => {
+    const c = {
+      nodes: [{ id: 'a', type: 'text' as const, text: '', x: 0, y: 0, width: 10, height: 10 }, { id: 'b', type: 'text' as const, text: '', x: 50, y: 0, width: 10, height: 10 }],
+      edges: [{ id: 'ab', fromNode: 'a', toNode: 'b' }, { id: 'free', fromX: 0, fromY: 100, toX: 150, toY: 100 }, { id: 'half', fromNode: 'a', fromSide: 'bottom' as const, toX: 5, toY: 200 }],
+    };
+    const text = serializeCanvas(c);
+    const raw = JSON.parse(text);
+    expect(raw.edges.map((e: { id: string }) => e.id)).toEqual(['ab']);
+    expect(raw.looseEdges.map((e: { id: string }) => e.id)).toEqual(['free', 'half']);
+    const back = parseCanvas(text);
+    expect(back.ok && back.canvas.edges.map((e) => e.id)).toEqual(['ab', 'free', 'half']);
+    expect(back.ok && back.canvas.looseEdges).toBeUndefined();
+    expect(back.ok && serializeCanvas(back.canvas)).toBe(text);
+  });
+});
+

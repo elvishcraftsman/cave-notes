@@ -68,7 +68,7 @@ The chain is followed from where the list starts. A list that begins with `1.` h
 
 - **Tab** on one item nests it under the item above. On several items it moves them together, with the items under them that are selected too, so the levels inside keep their order. The first item of a nested list has nothing above it: Tab moves it, and the items selected with it, one marker's width further in.
 - **Shift+Tab** takes the same step back.
-- When the cursor is on a line that starts with white space and is **not** a list item, a short **line** shows at the left edge of its text, so you can see how much white space there is. It is only on that line, and goes when the cursor leaves.
+- When the cursor is on a line that starts with white space and is **not** a list item, a short **line** shows at the left edge of its text, so you can see how much white space there is. A line of nothing but white space shows it too, so when you are backspacing you can tell how far there is to go. It is only on that line, and goes when the cursor leaves.
 - A numbered list can start at **any number**, also right under a line of text with no blank line between: typing `5. ` there starts a list at 5 and the items count on from it.
 - **Enter** continues the list at any level, whatever the markers above are.
 - Pasting an outline (a copied numbered list) into a numbered item drops its first marker and keeps the levels under it, moved by the difference in the width of the markers. A single line such as `A. Smith went home` is pasted as it is.

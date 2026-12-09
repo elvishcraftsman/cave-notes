@@ -44,7 +44,7 @@ describe('adding', () => {
     expect(frag.edges.map((e) => e.id)).toEqual(['ab']);
     const back = C.parseFragment(JSON.stringify(frag))!;
     const r = C.pasteFragment(c, back, { at: { x: 1000, y: 1000 }, grid: 20, random: seq() });
-    expect(r.ids).toHaveLength(3);
+    expect(r.ids).toHaveLength(4); // three cards and the arrow between two of them
     expect(r.canvas.nodes).toHaveLength(7);
     const g2 = r.canvas.nodes.find((n) => n.id === r.ids[0])!;
     expect(g2).toMatchObject({ x: 860, y: 860 });
@@ -128,7 +128,7 @@ describe('changing', () => {
 
   it('duplicating copies nodes and the edges between them, with new ids', () => {
     const { canvas, ids } = C.duplicateNodes(base(), ['a', 'b'], 40, 40, seq());
-    expect(ids).toHaveLength(2);
+    expect(ids).toHaveLength(3); // two cards and the arrow between them
     expect(canvas.nodes).toHaveLength(6);
     const copies = canvas.nodes.filter((n) => ids.includes(n.id));
     expect(copies.map((n) => [n.x, n.y])).toEqual([[60, 60], [340, 60]]);
@@ -172,6 +172,64 @@ describe('geometry', () => {
     c.nodes.push({ id: 'half', type: 'text', text: '', x: 450, y: 20, width: 100, height: 60 });
     expect(C.membersOf(c, 'g').map((n) => n.id)).toEqual(['a', 'b']);
     expect(C.membersOf(c, 'a')).toEqual([]);
+  });
+
+  it('an arrow copied on its own keeps its shape, with free ends where its cards were', () => {
+    const c: C.Canvas = { nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 100, height: 100 }, { id: 'b', type: 'text', text: '', x: 300, y: 0, width: 100, height: 100 }], edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] };
+    const frag = C.copyFragment(c, ['e']);
+    expect(frag.nodes).toEqual([]);
+    expect(frag.edges[0]).toMatchObject({ fromX: 100, fromY: 50, toX: 300, toY: 50 });
+    expect(frag.edges[0]!.fromNode).toBeUndefined();
+    const r = C.pasteFragment(c, C.parseFragment(JSON.stringify(frag))!, { offset: 30, random: seq() });
+    expect(r.ids).toHaveLength(1);
+    expect(r.canvas.edges[1]).toMatchObject({ id: r.ids[0], fromX: 130, fromY: 80, toX: 330, toY: 80 });
+  });
+
+  it('a free arrow moves, and its ends can be put on a card and taken off again', () => {
+    const c: C.Canvas = { nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 100, height: 100 }], edges: [] };
+    const r = C.addFreeEdge(c, { x: 200, y: 0 }, { x: 300, y: 0 }, { random: seq() });
+    const moved = C.moveEdges(r.canvas, [r.id], 10, 5);
+    expect(moved.edges[0]).toMatchObject({ fromX: 210, fromY: 5, toX: 310, toY: 5 });
+    const on = C.reconnectEdge(moved, r.id, 'from', 'a', 'right');
+    expect(on.edges[0]).toMatchObject({ fromNode: 'a', fromSide: 'right' });
+    expect(on.edges[0]!.fromX).toBeUndefined();
+    expect(C.edgeGeometryOf(on, on.edges[0]!)!.from).toMatchObject({ x: 100, y: 50, side: 'right' });
+    const off = C.detachEnd(on, r.id, 'from', { x: 0, y: 300 });
+    expect(off.edges[0]).toMatchObject({ fromX: 0, fromY: 300 });
+    expect(off.edges[0]!.fromNode).toBeUndefined();
+  });
+
+  it('a new group holds nothing it happens to cover, until it is moved or resized', () => {
+    const c: C.Canvas = { nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 50, height: 50 }], edges: [] };
+    const r = C.addGroup(c, { x: 25, y: 25 }, { random: seq() });
+    const g = C.nodeById(r.canvas, r.id)!;
+    expect(g.notMembers).toEqual(['a']);
+    expect(r.canvas.nodes[0]!.id).toBe(r.id); // drawn beneath what it covers
+    expect(C.membersOf(r.canvas, r.id)).toEqual([]);
+    // moving the group leaves the card behind, and then the group takes what it covers
+    const moved = C.settleGroups(r.canvas, C.moveNodes(r.canvas, [r.id], 10, 0));
+    expect(C.nodeById(moved, 'a')).toMatchObject({ x: 0 });
+    expect(C.nodeById(moved, r.id)!.notMembers).toBeUndefined();
+    expect(C.membersOf(moved, r.id).map((n) => n.id)).toEqual(['a']);
+  });
+
+  it('a card moved into a group is held by it; one moved out is not', () => {
+    const c: C.Canvas = { nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 50, height: 50 }, { id: 'b', type: 'text', text: '', x: 10, y: 10, width: 20, height: 20 }], edges: [] };
+    const r = C.addGroup(c, { x: 25, y: 25 }, { random: seq() });
+    const inner = C.settleGroups(r.canvas, C.moveNodes(r.canvas, ['a'], 5, 5));
+    expect(C.membersOf(inner, r.id).map((n) => n.id)).toEqual(['a']);
+    expect(C.nodeById(inner, r.id)!.notMembers).toEqual(['b']);
+    const out = C.settleGroups(inner, C.moveNodes(inner, ['a'], 1000, 0));
+    expect(C.membersOf(out, r.id)).toEqual([]);
+  });
+
+  it('grouping a selection holds only the selection, and a pasted group only its own copies', () => {
+    const c: C.Canvas = { nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 50, height: 50 }, { id: 'b', type: 'text', text: '', x: 300, y: 0, width: 50, height: 50 }, { id: 'mid', type: 'text', text: '', x: 150, y: 0, width: 50, height: 50 }], edges: [] };
+    const r = C.addGroup(c, { x: 0, y: 0 }, { around: ['a', 'b'], random: seq() });
+    expect(C.membersOf(r.canvas, r.id).map((n) => n.id).sort()).toEqual(['a', 'b']);
+    const p = C.pasteFragment(r.canvas, C.copyFragment(r.canvas, [r.id]), { at: { x: 175, y: 25 }, random: seq() });
+    const g2 = p.ids[0]!;
+    expect(C.membersOf(p.canvas, g2).map((n) => n.id).sort()).toEqual(p.ids.slice(1).sort());
   });
 
   it('colours: presets, hex and nonsense', () => {

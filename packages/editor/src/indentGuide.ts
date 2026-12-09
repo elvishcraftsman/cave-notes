@@ -1,6 +1,7 @@
 /**
  * A small line at the left edge of the text, shown only on the line the cursor is on, and only when that line is not a list
- * item and starts with white space: it shows how much white space there is. (It used to be a faint line down the whole page.)
+ * item and starts with white space: it shows how much white space there is. A line of nothing but white space shows it too,
+ * so it is plain how far there is to go back. (It used to be a faint line down the whole page.)
  */
 import { type Extension, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
@@ -10,7 +11,7 @@ const LIST_START = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,9}[.)]|[A-Za-z]{1,6}[.)])(?
 
 /** Whether the guide shows for this text of a line. */
 export function wantsIndentGuide(text: string): boolean {
-  return /^[ \t]+\S/.test(text) && !LIST_START.test(text);
+  return /^[ \t]+(?:\S|$)/.test(text) && !LIST_START.test(text);
 }
 
 const mark = Decoration.line({ class: 'cm-indent-guide' });

@@ -1,4 +1,4 @@
-import { type Canvas, type CanvasEdge, type CanvasNode, type FileNode, type GroupNode, type LinkNode, type Side, type TextNode, newId } from './model';
+import { type Canvas, type CanvasEdge, type CanvasNode, type FileNode, type GroupNode, type LinkNode, type Side, type TextNode, isJoined, newId } from './model';
 
 /**
  * Editing a canvas: every function takes a canvas and returns a new one (the old one is never changed), so the editor can
@@ -129,8 +129,9 @@ export function sidesBetween(a: Rect, b: Rect): { from: Side; to: Side } {
 }
 
 export interface EdgeGeometry {
-  from: Point & { side: Side };
-  to: Point & { side: Side };
+  /** where each end is, and the side of its node it leaves from (null: a free end, at a point of the canvas) */
+  from: Point & { side: Side | null };
+  to: Point & { side: Side | null };
   /** the SVG path of the curve */
   d: string;
   /** where the label sits: the middle of the curve */
@@ -139,14 +140,71 @@ export interface EdgeGeometry {
 
 /** Where an edge runs: the two anchor points and a smooth curve leaving each side at right angles. */
 export function edgeGeometry(a: Rect, fromSide: Side, b: Rect, toSide: Side): EdgeGeometry {
-  const p = anchor(a, fromSide);
-  const q = anchor(b, toSide);
+  return curveBetween({ ...anchor(a, fromSide), side: fromSide }, { ...anchor(b, toSide), side: toSide });
+}
+
+/** The curve between two ends: one joined to a side leaves it at a right angle; a free end (no side) heads straight for the other. */
+export function curveBetween(p: Point & { side: Side | null }, q: Point & { side: Side | null }): EdgeGeometry {
   const dist = Math.hypot(q.x - p.x, q.y - p.y);
   const reach = Math.min(200, Math.max(40, dist / 2));
-  const c1 = { x: p.x + OUT[fromSide].x * reach, y: p.y + OUT[fromSide].y * reach };
-  const c2 = { x: q.x + OUT[toSide].x * reach, y: q.y + OUT[toSide].y * reach };
+  const c1 = p.side ? { x: p.x + OUT[p.side].x * reach, y: p.y + OUT[p.side].y * reach } : { x: p.x, y: p.y };
+  const c2 = q.side ? { x: q.x + OUT[q.side].x * reach, y: q.y + OUT[q.side].y * reach } : { x: q.x, y: q.y };
   const mid = { x: (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8, y: (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 };
-  return { from: { ...p, side: fromSide }, to: { ...q, side: toSide }, d: `M ${p.x} ${p.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${q.x} ${q.y}`, mid };
+  return { from: { x: p.x, y: p.y, side: p.side }, to: { x: q.x, y: q.y, side: q.side }, d: `M ${p.x} ${p.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${q.x} ${q.y}`, mid };
+}
+
+/** Where an end of an arrow is: its node (null when the node is not there), or its point. */
+function endOf(canvas: Canvas, e: CanvasEdge, end: 'from' | 'to'): { node: CanvasNode } | { at: Point } | null {
+  if (isJoined(e, end)) {
+    const n = nodeById(canvas, (end === 'from' ? e.fromNode : e.toNode) as string);
+    return n ? { node: n } : null;
+  }
+  const x = end === 'from' ? e.fromX : e.toX;
+  const y = end === 'from' ? e.fromY : e.toY;
+  return typeof x === 'number' && typeof y === 'number' ? { at: { x, y } } : null;
+}
+
+/** Where an arrow runs on a canvas, whatever its ends are joined to; null when an end has nowhere to be. */
+export function edgeGeometryOf(canvas: Canvas, e: CanvasEdge): EdgeGeometry | null {
+  const a = endOf(canvas, e, 'from');
+  const b = endOf(canvas, e, 'to');
+  if (!a || !b) return null;
+  const box = (x: { node: CanvasNode } | { at: Point }): Rect => ('node' in x ? x.node : { ...x.at, width: 0, height: 0 });
+  const auto = sidesBetween(box(a), box(b));
+  const side = (x: typeof a, given: Side | undefined, fallback: Side): (Point & { side: Side | null }) => ('node' in x ? { ...anchor(x.node, given ?? fallback), side: given ?? fallback } : { ...x.at, side: null });
+  return curveBetween(side(a, e.fromSide, auto.from), side(b, e.toSide, auto.to));
+}
+
+/** The default length of an arrow drawn on its own. */
+export const FREE_EDGE_LENGTH = 150;
+
+/** Add an arrow on its own, from one point to another, with its head at the second. */
+export function addFreeEdge(canvas: Canvas, from: Point, to: Point, opts: { random?: () => number } = {}): { canvas: Canvas; id: string } {
+  const id = newId(canvas, opts.random);
+  const edge: CanvasEdge = { id, fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, toEnd: 'arrow' };
+  return { canvas: { ...canvas, edges: [...canvas.edges, edge] }, id };
+}
+
+/** Take one end of an arrow off its node (if it was on one) and put it at a point. */
+export function detachEnd(canvas: Canvas, id: string, end: 'from' | 'to', at: Point): Canvas {
+  const e = canvas.edges.find((x) => x.id === id);
+  if (!e) return canvas;
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toX: at.x, toY: at.y });
+}
+
+/** Move the free ends of arrows (an end on a node goes where its node goes). */
+export function moveEdges(canvas: Canvas, ids: readonly string[], dx: number, dy: number): Canvas {
+  if ((dx === 0 && dy === 0) || ids.length === 0) return canvas;
+  const set = new Set(ids);
+  let changed = false;
+  const edges = canvas.edges.map((e) => {
+    if (!set.has(e.id)) return e;
+    const next = { ...e };
+    if (!isJoined(e, 'from') && typeof e.fromX === 'number' && typeof e.fromY === 'number') { next.fromX = e.fromX + dx; next.fromY = e.fromY + dy; changed = true; }
+    if (!isJoined(e, 'to') && typeof e.toX === 'number' && typeof e.toY === 'number') { next.toX = e.toX + dx; next.toY = e.toY + dy; changed = true; }
+    return next;
+  });
+  return changed ? { ...canvas, edges } : canvas;
 }
 
 /** Does the point lie inside the rectangle? */
@@ -157,11 +215,57 @@ export const intersects = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && 
 
 const inside = (outer: Rect, inner: Rect): boolean => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 
-/** The nodes that sit wholly inside a group (a group holds nothing but what is drawn within its box). */
+/**
+ * The nodes a group covers but does not hold (a field `notMembers` that other programs ignore): what lay under it when it
+ * was made. A group takes them when it is moved or resized, and a node takes itself in when it is moved (see `settleGroups`).
+ */
+export function notMembersOf(g: Record<string, unknown>): Set<string> {
+  return new Set(Array.isArray(g.notMembers) ? (g.notMembers as unknown[]).filter((x): x is string => typeof x === 'string') : []);
+}
+
+/** Does the group hold the node: is it wholly inside its box, and not one the group only covers? */
+export function holds(g: CanvasNode, n: CanvasNode): boolean {
+  return g.type === 'group' && g.id !== n.id && inside(g, n) && !notMembersOf(g).has(n.id);
+}
+
+/** The nodes a group holds: those wholly inside its box, but for the ones it only covers (`notMembers`). */
 export function membersOf(canvas: Canvas, groupId: string): CanvasNode[] {
   const g = canvas.nodes.find((n) => n.id === groupId && n.type === 'group');
   if (!g) return [];
-  return canvas.nodes.filter((n) => n.id !== groupId && inside(g, n));
+  return canvas.nodes.filter((n) => holds(g, n));
+}
+
+/** The ids of the nodes under a box, but for some: what a group made there would cover without holding. */
+const coveredBy = (nodes: readonly CanvasNode[], box: Rect, except: (n: CanvasNode) => boolean): string[] => nodes.filter((n) => inside(box, n) && !except(n)).map((n) => n.id);
+
+/** A group with its `notMembers` set to a list (the field taken out when the list is empty). */
+function withNotMembers(g: CanvasNode, ids: readonly string[]): CanvasNode {
+  const { notMembers: _, ...rest } = g as CanvasNode & { notMembers?: unknown };
+  return (ids.length > 0 ? { ...rest, notMembers: [...ids] } : rest) as CanvasNode;
+}
+
+/**
+ * Bring the groups up to date after a change. A group that was moved or resized holds everything it now covers; a node
+ * that was moved or resized is held by the groups it now lies in. Lists of nodes that are gone, or no longer under the
+ * group, are cleaned up.
+ */
+export function settleGroups(before: Canvas, after: Canvas): Canvas {
+  const was = new Map(before.nodes.map((n) => [n.id, n]));
+  const changed = new Set<string>();
+  for (const n of after.nodes) {
+    const b = was.get(n.id);
+    if (b && (b.x !== n.x || b.y !== n.y || b.width !== n.width || b.height !== n.height)) changed.add(n.id);
+  }
+  let touched = false;
+  const nodes = after.nodes.map((g) => {
+    if (g.type !== 'group' || g.notMembers === undefined) return g;
+    const keep = changed.has(g.id) ? [] : [...notMembersOf(g)].filter((id) => !changed.has(id) && after.nodes.some((n) => n.id === id && inside(g, n)));
+    const cur = Array.isArray(g.notMembers) ? g.notMembers : [];
+    if (keep.length === cur.length && keep.every((id, i) => id === cur[i])) return g;
+    touched = true;
+    return withNotMembers(g, keep);
+  });
+  return touched ? { ...after, nodes } : after;
 }
 
 export const nodeById = (canvas: Canvas, id: string): CanvasNode | undefined => canvas.nodes.find((n) => n.id === id);
@@ -217,9 +321,11 @@ export function addGroup(canvas: Canvas, at: Point, opts: { around?: readonly st
   const box = boundsOf(around);
   const m = opts.margin ?? 20;
   const rect = box ? { x: box.x - m, y: box.y - m, width: box.width + 2 * m, height: box.height + 2 * m } : place(at, DEFAULT_GROUP_SIZE, opts.grid ?? 0);
-  const group: GroupNode = { id, type: 'group', ...rect, ...(opts.label ? { label: opts.label } : {}) };
-  // a group goes beneath what it holds: in front of nothing but the nodes that come before the first one it surrounds
-  const first = canvas.nodes.findIndex((n) => around.includes(n));
+  // what the new box happens to cover (but for the nodes it was made around) stays out of it until the group is moved or resized
+  const loose = coveredBy(canvas.nodes, rect, (n) => around.includes(n));
+  const group: GroupNode = { id, type: 'group', ...rect, ...(opts.label ? { label: opts.label } : {}), ...(loose.length > 0 ? { notMembers: loose } : {}) };
+  // a group goes beneath what it holds or covers: in front of nothing but the nodes that come before the first of those
+  const first = canvas.nodes.findIndex((n) => (around.length > 0 ? around.includes(n) : intersects(rect, n) && !(n.type === 'group' && inside(n, rect))));
   const nodes = [...canvas.nodes];
   nodes.splice(first >= 0 ? first : nodes.length, 0, group);
   return { canvas: { ...canvas, nodes }, id };
@@ -286,7 +392,7 @@ export function updateEdge(canvas: Canvas, id: string, patch: Record<string, unk
 /** Take nodes away, and every edge that joined one of them. */
 export function removeNodes(canvas: Canvas, ids: readonly string[]): Canvas {
   const gone = new Set(ids);
-  return { ...canvas, nodes: canvas.nodes.filter((n) => !gone.has(n.id)), edges: canvas.edges.filter((e) => !gone.has(e.fromNode) && !gone.has(e.toNode)) };
+  return { ...canvas, nodes: canvas.nodes.filter((n) => !gone.has(n.id)), edges: canvas.edges.filter((e) => !(e.fromNode !== undefined && gone.has(e.fromNode)) && !(e.toNode !== undefined && gone.has(e.toNode))) };
 }
 
 /**
@@ -300,7 +406,7 @@ export function reconnectEdge(canvas: Canvas, id: string, end: 'from' | 'to', no
   if (node === other) return canvas;
   const same = end === 'from' ? e.fromNode === node && e.fromSide === side : e.toNode === node && e.toSide === side;
   if (same) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side } : { toNode: node, toSide: side });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toX: undefined, toY: undefined });
 }
 
 export function removeEdges(canvas: Canvas, ids: readonly string[]): Canvas {
@@ -331,21 +437,48 @@ export function duplicateNodes(canvas: Canvas, ids: readonly string[], dx = 30, 
   return insertCopies(canvas, canvas.nodes.filter((n) => ids.includes(n.id)), canvas.edges, dx, dy, random);
 }
 
-/** What is copied from a canvas: the nodes (a group with what is inside it) and the edges that join two of them. */
+/**
+ * What is copied from a canvas: the nodes (a group with what is inside it), the arrows that join two of them, and the arrows
+ * picked themselves. An end of a picked arrow whose node is not copied becomes a free end, where it was.
+ */
 export function copyFragment(canvas: Canvas, ids: readonly string[]): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
   const take = new Set(ids.filter((id) => nodeById(canvas, id)));
   for (const id of [...take]) for (const m of membersOf(canvas, id)) take.add(m.id);
   const nodes = canvas.nodes.filter((n) => take.has(n.id));
-  const edges = canvas.edges.filter((e) => take.has(e.fromNode) && take.has(e.toNode));
+  const picked = new Set(ids);
+  const has = (e: CanvasEdge, end: 'from' | 'to'): boolean => isJoined(e, end) && take.has((end === 'from' ? e.fromNode : e.toNode) as string);
+  const edges: CanvasEdge[] = [];
+  for (const e of canvas.edges) {
+    if (has(e, 'from') && has(e, 'to')) edges.push(e);
+    else if (picked.has(e.id)) {
+      const geo = edgeGeometryOf(canvas, e);
+      if (!geo) continue;
+      let c: CanvasEdge = e;
+      if (!has(e, 'from')) c = { ...c, fromNode: undefined, fromSide: undefined, fromX: geo.from.x, fromY: geo.from.y };
+      if (!has(e, 'to')) c = { ...c, toNode: undefined, toSide: undefined, toX: geo.to.x, toY: geo.to.y };
+      for (const k of ['fromNode', 'fromSide', 'toNode', 'toSide'] as const) if (c[k] === undefined) delete c[k];
+      edges.push(c);
+    }
+  }
   return { nodes, edges };
 }
+
+/** The free ends of arrows, as boxes of no size: what a copy covers besides its nodes. */
+const freePoints = (edges: readonly CanvasEdge[]): Rect[] => {
+  const out: Rect[] = [];
+  for (const e of edges) {
+    if (!isJoined(e, 'from') && typeof e.fromX === 'number' && typeof e.fromY === 'number') out.push({ x: e.fromX, y: e.fromY, width: 0, height: 0 });
+    if (!isJoined(e, 'to') && typeof e.toX === 'number' && typeof e.toY === 'number') out.push({ x: e.toX, y: e.toY, width: 0, height: 0 });
+  }
+  return out;
+};
 
 /**
  * Put copied nodes on a canvas with new ids. Without a point they go a little below and to the right of where they were; with
  * one, they are centred on it. On a grid, the copies land on it.
  */
 export function pasteFragment(canvas: Canvas, frag: { nodes: readonly CanvasNode[]; edges: readonly CanvasEdge[] }, opts: { at?: Point; offset?: number; grid?: number; random?: () => number } = {}): { canvas: Canvas; ids: string[] } {
-  const box = boundsOf(frag.nodes);
+  const box = boundsOf([...frag.nodes, ...freePoints(frag.edges)]);
   if (!box) return { canvas, ids: [] };
   const grid = opts.grid ?? 0;
   const off = opts.offset ?? 30;
@@ -367,8 +500,9 @@ export function parseFragment(text: string): { nodes: CanvasNode[]; edges: Canva
   if (!obj || typeof obj !== 'object' || !Array.isArray(obj.nodes)) return null;
   const isNum = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
   const nodes = (obj.nodes as Array<Record<string, unknown>>).filter((n) => n && typeof n.id === 'string' && ['text', 'file', 'link', 'group'].includes(n.type as string) && isNum(n.x) && isNum(n.y) && isNum(n.width) && isNum(n.height)) as CanvasNode[];
-  if (nodes.length === 0) return null;
-  const edges = (Array.isArray(obj.edges) ? (obj.edges as Array<Record<string, unknown>>) : []).filter((e) => e && typeof e.id === 'string' && typeof e.fromNode === 'string' && typeof e.toNode === 'string') as CanvasEdge[];
+  const end = (e: Record<string, unknown>, k: 'from' | 'to'): boolean => typeof e[`${k}Node`] === 'string' || (isNum(e[`${k}X`]) && isNum(e[`${k}Y`]));
+  const edges = (Array.isArray(obj.edges) ? (obj.edges as Array<Record<string, unknown>>) : []).filter((e) => e && typeof e.id === 'string' && end(e, 'from') && end(e, 'to')) as CanvasEdge[];
+  if (nodes.length === 0 && edges.length === 0) return null;
   return { nodes, edges };
 }
 
@@ -383,13 +517,28 @@ function insertCopies(canvas: Canvas, source: readonly CanvasNode[], sourceEdges
     nodes.push(copy);
     work = { ...work, nodes: [...work.nodes, copy] };
   }
+  // a copied group holds the copies of what its original held, and nothing else it lands on
+  const all = [...canvas.nodes, ...nodes];
+  for (let i = 0; i < nodes.length; i++) {
+    const src = source[i] as CanvasNode;
+    if (src.type !== 'group') continue;
+    const held = new Set(source.filter((m) => holds(src, m)).map((m) => map.get(m.id)));
+    nodes[i] = withNotMembers(nodes[i] as CanvasNode, coveredBy(all, nodes[i] as CanvasNode, (n) => n.id === nodes[i]!.id || held.has(n.id)));
+  }
   const edges: CanvasEdge[] = [];
   for (const e of sourceEdges) {
-    if (!map.has(e.fromNode) || !map.has(e.toNode)) continue;
+    // an end on a node goes to the copy of that node (an arrow to a node that is not copied is left out); a free end moves along
+    const ok = (end: 'from' | 'to'): boolean => !isJoined(e, end) || map.has((end === 'from' ? e.fromNode : e.toNode) as string);
+    if (!ok('from') || !ok('to')) continue;
     const id = newId({ ...work, edges: [...work.edges, ...edges] }, random);
-    edges.push({ ...e, id, fromNode: map.get(e.fromNode) as string, toNode: map.get(e.toNode) as string });
+    const c: CanvasEdge = { ...e, id };
+    if (isJoined(e, 'from')) c.fromNode = map.get(e.fromNode as string) as string;
+    else { c.fromX = (e.fromX as number) + dx; c.fromY = (e.fromY as number) + dy; }
+    if (isJoined(e, 'to')) c.toNode = map.get(e.toNode as string) as string;
+    else { c.toX = (e.toX as number) + dx; c.toY = (e.toY as number) + dy; }
+    edges.push(c);
   }
-  return { canvas: { ...canvas, nodes: [...canvas.nodes, ...nodes], edges: [...canvas.edges, ...edges] }, ids: nodes.map((n) => n.id) };
+  return { canvas: { ...canvas, nodes: [...canvas.nodes, ...nodes], edges: [...canvas.edges, ...edges] }, ids: [...nodes.map((n) => n.id), ...edges.map((e) => e.id)] };
 }
 
 /** Make the nodes line up: `left`, `right`, `top`, `bottom` edges, or `hcenter` / `vcenter` centres. */
@@ -489,7 +638,7 @@ export function objectTree(canvas: Canvas): Array<{ node: CanvasNode; depth: num
     let best: CanvasNode | null = null;
     for (const g of groups) {
       const outer = area(g) > area(n) || (area(g) === area(n) && canvas.nodes.indexOf(g) < canvas.nodes.indexOf(n));
-      if (g.id !== n.id && outer && inside(g, n) && (!best || area(g) < area(best))) best = g;
+      if (g.id !== n.id && outer && holds(g, n) && (!best || area(g) < area(best))) best = g;
     }
     if (best) parentOf.set(n.id, best.id);
   }

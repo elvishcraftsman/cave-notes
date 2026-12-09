@@ -33,7 +33,7 @@ export function CanvasObjects({ ctl, cv }: { ctl: Controller; cv: CanvasView }):
           return (
             <button key={e.id} role="option" aria-selected={selected.has(e.id)} class={`cv-obj ${selected.has(e.id) ? 'on' : ''}`} style={{ paddingLeft: '8px' }} onClick={(ev) => pick(e.id, ev)}>
               <span class="cv-obj-icon" aria-hidden="true">{arrowGlyph(e)}</span>
-              <span class="cv-obj-name">{e.label ? `${e.label}: ` : ''}{a ? describeNode(a) : '?'} → {b ? describeNode(b) : '?'}</span>
+              <span class="cv-obj-name">{e.label ? `${e.label}: ` : ''}{a ? describeNode(a) : e.fromNode === undefined ? '(a point)' : '?'} → {b ? describeNode(b) : e.toNode === undefined ? '(a point)' : '?'}</span>
             </button>
           );
         })}
@@ -155,7 +155,8 @@ function Properties({ cv }: { cv: CanvasView }): JSX.Element | null {
 
 function EdgeProps({ cv, edge, count, off, note }: { cv: CanvasView; edge: CanvasEdge; count: number; off: boolean; note: JSX.Element | null }): JSX.Element {
   const nodes = cv.current.nodes;
-  const name = (id: string): string => { const n = nodes.find((x) => x.id === id); return n ? describeNode(n) : '?'; };
+  // an end not on a card is a free end, at a point of the canvas
+  const name = (id: string | undefined): string => { if (id === undefined) return '(a point)'; const n = nodes.find((x) => x.id === id); return n ? describeNode(n) : '?'; };
   return (
     <div class="cv-props">
       <h3 class="cv-obj-head">{count === 1 ? 'Arrow: properties' : `${count} arrows: properties`}</h3>

@@ -93,14 +93,29 @@ function inline(parent: HTMLElement, text: string, fill?: QueryFill, exprFill?: 
   if (last < text.length) parent.append(text.slice(last));
 }
 
-/** A small, read-only picture of Markdown: headings, paragraphs, lists, task items, quotes and code blocks. */
-export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, exprFill?: ExprFill, run?: RunRule, images?: ImageSrc): DocumentFragment {
+/**
+ * A small, read-only picture of Markdown: headings, paragraphs, lists, task items, quotes and code blocks.
+ * `breaks` (the cards of a canvas): every line break of the text is a line break, and a blank line is an empty line, instead
+ * of the lines of a paragraph running together and blank lines only parting paragraphs.
+ */
+export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, exprFill?: ExprFill, run?: RunRule, images?: ImageSrc, opts: { breaks?: boolean } = {}): DocumentFragment {
   const out = document.createDocumentFragment();
   const lines = text.split('\n');
   let para: string[] = [];
   let list: HTMLElement | null = null;
   const flush = (): void => {
-    if (para.length) { const p = document.createElement('p'); inline(p, para.join(' '), fill, exprFill, run, images); out.append(p); para = []; }
+    if (!para.length) return;
+    const p = document.createElement('p');
+    if (opts.breaks) {
+      para.forEach((l, i) => {
+        if (i > 0) p.append(document.createElement('br'));
+        inline(p, l, fill, exprFill, run, images);
+      });
+      // a last line with nothing on it still takes up a line
+      if (para[para.length - 1] === '') p.append(document.createElement('br'));
+    } else inline(p, para.join(' '), fill, exprFill, run, images);
+    out.append(p);
+    para = [];
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
@@ -140,7 +155,11 @@ export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, 
       inline(item, li[3]!, fill, exprFill, run, images);
       list.append(item);
     } else if (q) { flush(); list = null; const b = document.createElement('blockquote'); inline(b, q[1]!, fill, exprFill, run, images); out.append(b); }
-    else if (line.trim() === '') { flush(); list = null; }
+    else if (line.trim() === '') {
+      list = null;
+      if (opts.breaks) para.push('');
+      else flush();
+    }
     else para.push(line.trim());
   }
   flush();

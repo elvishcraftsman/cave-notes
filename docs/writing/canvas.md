@@ -13,7 +13,7 @@ A canvas is a plain **`.canvas` file** in [JSON Canvas](https://jsoncanvas.org) 
 1. **New ▸ New Canvas…** (the arrow beside the New Page button) asks for a name and makes `Name.canvas` where a page would go. Any `.canvas` file in the workspace is a page: it is in the page tree, can have sub-pages, shows up in search and can be linked to with `[[Name]]`.
 2. **Double-click** the empty canvas to add a note card, and type.
 3. **Drag a page** from the page tree onto the canvas to add a card for it.
-4. Select a card and **drag from the dot beside it** onto another card to join them with an arrow.
+4. Point at a card and **drag from one of the dots that appear beside it** onto another card to join them with an arrow.
 5. Select several cards and press **Ctrl+G** to put a group around them.
 
 Everything you do is saved as you go, and every finished change is one step of **Undo**.
@@ -38,19 +38,19 @@ There are four kinds of cards.
 | 🔗 **Link** | A web address | the 🔗 button |
 | ▣ **Group** | A frame around other cards, with a name | the ▣ button, or select cards and press **Ctrl+G** |
 
-- **Edit a note** by double-clicking it (or select it and press **Enter**); **Esc** finishes.
+- **Edit a note** by double-clicking anywhere on it (or select it and press **Enter**); **Esc** finishes. The text sits in the middle of the card, and every line break you type is a line break (a blank line is an empty line), unlike a page, where the lines of a paragraph run together. When what you type no longer fits, the card grows downward to hold it; a card whose text was already too big for it keeps its size and scrolls.
 - **Show more of a page card.** A page card is small, with its name and place; the ▸ button on it (or making it taller) shows the page itself, ▾ folds it up again. A page card follows its page when that is renamed or moved.
 - **Open what a card shows:** double-click a page card (or press **Enter**) to open the page; a link card opens in your browser.
-- **Groups.** A group holds the cards that lie wholly inside it, and moving the group moves them. Double-click a group's name to rename it.
+- **Groups.** A group holds the cards that lie wholly inside it, and moving the group moves them. A group you make does not take the cards it happens to land on: it takes them when you move or resize it over them, or when you drag a card into it. Drag a card out of a group to take it out. A group is always drawn behind the cards, so a card in it can be clicked and dragged like any other. Double-click a group's name to rename it.
 
 ### Selecting, moving and sizing
 
 | To | Do |
 |---|---|
 | Select | click; **Shift**-click adds; **Shift**-drag draws a box; **Ctrl+A** selects all |
-| Move | drag a card; the arrow keys nudge (**Shift**: further) |
+| Move | drag a card, or its border (also while you are writing in it: the pointer turns into a move cross on the border); the arrow keys nudge (**Shift**: further) |
 | Resize | drag a handle at a corner or side |
-| Snap to a grid | the **⊞** button on the left turns snapping on and off while you move and resize. The grid is the dots of the background. The button remembers how you left it |
+| Snap to a grid | the **⊞** button on the left turns snapping on and off while you move and resize. The grid is the dots of the background: a card you drag or resize lands on the dots or halfway between them. The button remembers how you left it |
 | Duplicate, delete | **Ctrl+D**; **Delete** |
 | Bring to the front, send to the back | right-click ▸ **Bring to Front** / **Send to Back**. Cards are drawn in the order of the file, later ones on top |
 
@@ -76,8 +76,10 @@ The picture is stored by its path, so it follows nothing: if the file is moved o
 
 ## Arrows
 
-- **Join two cards:** select one and drag from the dot beside it onto the other. The four sides of the card under the pointer show; the arrow joins at the nearest one.
-- **Move an end:** select the arrow and drag the dot at either end onto another card or another side of the same one.
+- **Join two cards:** point at one (its four dots appear when the pointer comes near, each joined to the card by a short line) and drag from a dot onto the other. The four sides of the card under the pointer show; the arrow joins at the nearest one. Let go over empty canvas instead and the arrow ends there.
+- **An arrow on its own:** the ↗ button on the left, or **Add Arrow Here** in the right-click menu of empty canvas, puts an arrow on the canvas that joins nothing. Drag it by its line to move it.
+- **Move an end:** select the arrow and drag the dot at either end onto another card or another side of the same one, or onto empty canvas to take it off its card.
+- **Copy, paste, duplicate:** an arrow can be copied and pasted by itself (**Ctrl+C**, **Ctrl+V**, **Ctrl+D**). An end that was on a card that is not copied with it becomes a free end, where it was.
 - **Label it:** double-click the arrow, or **Edit Label** in the right-click menu.
 - **Arrowheads:** select the arrow and press the arrow button in the little bar above it, or the arrowheads button in the sidebar. Each press goes to the next of four looks: `→` an arrowhead at the far end, `←` at the near end, `↔` at both, `—` at neither.
 - **Colour:** the little bar above a selected arrow or card offers the six preset colours; the sidebar offers any colour.
@@ -99,7 +101,7 @@ With a canvas open, the right sidebar's first tab is **Objects** (instead of Out
 | Background picture | a picture behind the card, and how it fits (see [Pictures](#pictures)) |
 | Border colour | one of the six presets, none, or any colour |
 | Fill colour | the inside of the card. A preset colour tints the card softly; any other colour fills it solidly, with black or white text, whichever reads better. *No colour* is the normal card |
-| Shape | rounded (the normal one), square corners, pill, ellipse or diamond. A group is rounded or square |
+| Shape | rounded (the normal one), square corners, pill, ellipse, diamond, triangle, hexagon, parallelogram or star. A group is rounded or square |
 | Border | default, solid, dashed, dotted or none; and its width |
 | Name | of a group |
 | Address | of a link card |
@@ -144,11 +146,11 @@ A Mermaid flowchart written in a page can be made into a canvas laid out like it
 
 ## The file
 
-The file is laid out as Obsidian writes it: tabs, **one card and one arrow per line**. Changing one card changes one line, so a sync can merge two edits to different cards, and a diff stays readable. Anything in the file this app does not know (a field another program added) is kept exactly as it was. A picture behind a card is stored in `background` and `backgroundStyle` (`cover`, `ratio` or `repeat`), the fields JSON Canvas names for the background of a group, here used for every kind of card. The rest of a card's look is stored in four fields of its own, `shape`, `fill`, `borderStyle` and `borderWidth`, and an arrow's line in two, `lineStyle` and `lineWidth`, that Obsidian ignores and keeps. A file that is not valid JSON is shown as text, so it can be repaired and is never overwritten.
+The file is laid out as Obsidian writes it: tabs, **one card and one arrow per line**. Changing one card changes one line, so a sync can merge two edits to different cards, and a diff stays readable. Anything in the file this app does not know (a field another program added) is kept exactly as it was. A picture behind a card is stored in `background` and `backgroundStyle` (`cover`, `ratio` or `repeat`), the fields JSON Canvas names for the background of a group, here used for every kind of card. The rest of a card's look is stored in four fields of its own, `shape`, `fill`, `borderStyle` and `borderWidth`, and an arrow's line in two, `lineStyle` and `lineWidth`, that Obsidian ignores and keeps. JSON Canvas only knows arrows between two cards, so an arrow with a free end (`fromX`, `fromY` or `toX`, `toY` in place of a card) is written under a key of its own, `looseEdges`, next to `edges`. A file that is not valid JSON is shown as text, so it can be repaired and is never overwritten.
 
 ## Limits
 
 - Pictures and page previews are drawn small; a card far off screen is not drawn until you come near it.
 - Edges leave from the middle of a side; a free-floating end is not possible (the format has none).
 - Pages that are not Markdown and are not pictures show their name only.
-- Obsidian shows the colour of a card but not its shape, fill or border style, nor the line style and width of an arrow.
+- Obsidian shows the colour of a card but not its shape, fill or border style, nor the line style and width of an arrow. It does not show arrows with a free end, and may drop them if it saves the file.

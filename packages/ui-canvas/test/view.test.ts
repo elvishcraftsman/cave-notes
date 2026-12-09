@@ -100,11 +100,20 @@ describe('selecting and moving', () => {
     expect(view.selected.sort()).toEqual(['a', 'b']);
   });
 
-  it('grid snaps what is dropped', () => {
+  it('grid snaps what is dropped, to the grid points and halfway between them', () => {
     view.destroy();
     open(make(), { grid: 20 });
     drag(nodeEl('a'), [50, 50], [69, 63]);
-    expect(changes[0]!.nodes[0]).toMatchObject({ x: 20, y: 20 });
+    expect(changes[0]!.nodes[0]).toMatchObject({ x: 20, y: 10 });
+  });
+
+  it('grid snaps a resize to half steps too', () => {
+    view.destroy();
+    open(make(), { grid: 20 });
+    view.select(['a']);
+    const se = nodeEl('a').querySelector('[data-handle="se"]')!;
+    drag(se, [200, 100], [213, 104]);
+    expect(changes[0]!.nodes[0]).toMatchObject({ width: 210, height: 100 });
   });
 });
 
@@ -129,13 +138,18 @@ describe('resizing and connecting', () => {
     expect(view.selected).toEqual([changes[0]!.edges[0]!.id]);
   });
 
-  it('letting go over nothing joins nothing', () => {
+  it('letting go over nothing draws an arrow from the card to there; a click on a dot draws nothing', () => {
     ptr('pointerdown', nodeEl('a'), 50, 50);
     ptr('pointerup', view.root, 50, 50);
     const port = nodeEl('a').querySelector('[data-port="bottom"]')!;
     ptr('pointerdown', port, 100, 110);
-    ptr('pointerup', view.root, 100, 400);
+    ptr('pointerup', view.root, 100, 112);
     expect(changes).toHaveLength(0);
+    ptr('pointerdown', port, 100, 110);
+    ptr('pointerup', view.root, 100, 400);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.edges[0]).toMatchObject({ fromNode: 'a', fromSide: 'bottom', toX: 100, toY: 400 });
+    expect(changes[0]!.edges[0]!.toNode).toBeUndefined();
   });
 });
 
@@ -283,6 +297,159 @@ describe('the selection toolbar under a real mouse', () => {
   });
 });
 
+describe('arrows on their own', () => {
+  it('the arrow button puts an arrow on the canvas by itself, selected, and it can be dragged', () => {
+    const btn = [...parent.querySelectorAll<HTMLElement>('.cv-palette .cv-btn')].find((b) => b.title === 'Add an arrow')!;
+    btn.click();
+    const e = changes[0]!.edges[0]!;
+    expect(e.fromNode).toBeUndefined();
+    expect(e.toX! - e.fromX!).toBe(150);
+    expect(view.selected).toEqual([e.id]);
+    const line = parent.querySelector(`[data-edge="${e.id}"] .cv-edge-hit`)!;
+    drag(line, [500, 300], [540, 320]);
+    expect(changes[1]!.edges[0]).toMatchObject({ fromX: e.fromX! + 40, fromY: e.fromY! + 20 });
+  });
+
+  it('Ctrl+C and Ctrl+V copy a selected arrow by itself', async () => {
+    view.destroy();
+    open({ ...make(), edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] });
+    view.select(['e']);
+    view.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }));
+    view.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    const last = changes[changes.length - 1]!;
+    expect(last.nodes).toHaveLength(2);
+    expect(last.edges).toHaveLength(2);
+    expect(last.edges[1]).toMatchObject({ fromX: 230, fromY: 80, toX: 430, toY: 80 });
+  });
+
+  it('the dots for drawing an arrow show on a card the pointer is near, joined to it by a line', () => {
+    expect(nodeEl('b').querySelector('[data-port]')).toBeNull();
+    ptr('pointermove', view.root, 620, 50);
+    expect(nodeEl('b').querySelectorAll('[data-port]')).toHaveLength(4);
+    ptr('pointermove', view.root, 300, 400);
+    expect(nodeEl('b').querySelector('[data-port]')).toBeNull();
+  });
+});
+
+describe('a selected arrow and the toolbar', () => {
+  const withEdge = (): Canvas => ({ ...make(), edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] });
+
+  it('a selected arrow keeps its width and gets a band around it and its arrowhead', () => {
+    view.destroy();
+    open(withEdge());
+    view.select(['e']);
+    const g = parent.querySelector('[data-edge="e"]')!;
+    expect(g.querySelector('.cv-edge-line')!.getAttribute('style') ?? '').not.toContain('--cv-lw');
+    const halo = g.querySelector('.cv-edge-halo')!;
+    expect(halo.getAttribute('stroke-width')).toBe('8');
+    expect(halo.getAttribute('marker-end')).toBe('url(#cv-halo-e)');
+    expect(g.querySelector('marker#cv-halo-e')!.getAttribute('markerUnits')).toBe('userSpaceOnUse');
+  });
+
+  it('the toolbar stays clear of the selected arrow and of a selected card with its dots', () => {
+    view.destroy();
+    open(withEdge());
+    view.setViewport({ x: 0, y: 200, zoom: 1 });
+    view.select(['e']);
+    const tb = parent.querySelector<HTMLElement>('.cv-toolbar')!;
+    // the arrow runs at y = 250 on the screen, from x 200 to 400; the toolbar is 38px tall in a window without layout
+    expect(parseFloat(tb.style.top) + 38).toBeLessThanOrEqual(250);
+    view.select(['a']);
+    // card a's top is at 200; its dot for arrows reaches 26px above that
+    expect(parseFloat(tb.style.top) + 38).toBeLessThanOrEqual(200 - 26);
+    // no room above: below it
+    view.setViewport({ x: 0, y: 0, zoom: 1 });
+    expect(parseFloat(tb.style.top)).toBeGreaterThanOrEqual(100 + 26);
+  });
+});
+
+describe('picking up by the edge, and double clicks', () => {
+  it('a double click aimed at the canvas over a card (the pointer is held by the canvas) edits the card, and makes nothing', () => {
+    view.root.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 190, clientY: 95 }));
+    expect(changes).toHaveLength(0);
+    expect(nodeEl('a').querySelector('textarea')).not.toBeNull();
+  });
+
+  it('a card can be dragged from just outside its edge', () => {
+    drag(view.root, [202, 50], [302, 50]);
+    expect(changes[0]!.nodes.find((n) => n.id === 'a')).toMatchObject({ x: 100, y: 0 });
+  });
+
+  it('a card being written in can be dragged by its edge', () => {
+    view.startEdit('a');
+    drag(nodeEl('a').querySelector('textarea')!, [198, 50], [298, 50]);
+    expect(changes[changes.length - 1]!.nodes.find((n) => n.id === 'a')).toMatchObject({ x: 100 });
+  });
+
+  it('the pointer shows that the edge picks the card up', () => {
+    ptr('pointermove', view.root, 199, 50);
+    expect(view.root.classList.contains('cv-on-edge')).toBe(true);
+    ptr('pointermove', view.root, 100, 50);
+    expect(view.root.classList.contains('cv-on-edge')).toBe(false);
+  });
+});
+
+describe('a card grows as its text does', () => {
+  /** jsdom has no layout: say how tall the text of card a is, against the room it has. */
+  const textHeight = (content: () => number, room = 100): void => {
+    const body = nodeEl('a').querySelector<HTMLElement>('.cv-body')!;
+    Object.defineProperty(body, 'clientHeight', { configurable: true, get: () => room });
+    Object.defineProperty(body, 'scrollHeight', { configurable: true, get: () => Math.max(room, content()) });
+  };
+  const type = (text: string): void => {
+    const ta = nodeEl('a').querySelector('textarea')!;
+    ta.value = text;
+    ta.dispatchEvent(new Event('input'));
+  };
+  const frame = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
+
+  it('text that outgrows a card that fitted it makes the card taller, downward', async () => {
+    let h = 60;
+    textHeight(() => h);
+    view.startEdit('a');
+    h = 137;
+    type('one\ntwo\nthree');
+    await frame();
+    expect(changes[changes.length - 1]!.nodes[0]).toMatchObject({ y: 0, height: 137 });
+    expect(nodeEl('a').querySelector('textarea')).not.toBeNull();
+  });
+
+  it('a card whose text was already too big stays as it is', async () => {
+    let h = 150;
+    textHeight(() => h);
+    view.startEdit('a');
+    h = 170;
+    type('more');
+    await frame();
+    expect(changes.every((c) => c.nodes[0]!.height === 100)).toBe(true);
+  });
+
+  it('on the grid it grows to the next grid line', async () => {
+    view.destroy();
+    open(make(), { grid: 20 });
+    let h = 60;
+    textHeight(() => h);
+    view.startEdit('a');
+    h = 112;
+    type('longer');
+    await frame();
+    expect(changes[changes.length - 1]!.nodes[0]).toMatchObject({ height: 120 });
+  });
+});
+
+describe('groups', () => {
+  it('a group is drawn beneath the cards in it, and a card in it can be picked up and dragged out alone', () => {
+    view.destroy();
+    open({ nodes: [{ id: 'a', type: 'text', text: 'one', x: 20, y: 20, width: 100, height: 60 }, { id: 'g', type: 'group', x: 0, y: 0, width: 300, height: 200 }], edges: [] });
+    expect(Number(nodeEl('g').style.zIndex)).toBeLessThan(Number(nodeEl('a').style.zIndex));
+    drag(nodeEl('a'), [50, 50], [550, 50]);
+    const last = changes[changes.length - 1]!;
+    expect(last.nodes.find((n) => n.id === 'a')).toMatchObject({ x: 520 });
+    expect(last.nodes.find((n) => n.id === 'g')).toMatchObject({ x: 0 });
+  });
+});
+
 describe('the clipboard and shapes', () => {
   const key = (k: string, extra: KeyboardEventInit = {}): void => void view.root.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
 
@@ -390,18 +557,19 @@ describe('moving the end of an arrow', () => {
     expect(changes[0]!.edges[0]).toMatchObject({ fromNode: 'a', fromSide: 'right', toNode: 'c', toSide: 'top' });
   });
 
-  it('dragging the tail moves the other end, and letting go over nothing changes nothing', () => {
+  it('dragging the tail onto another card moves it there; letting go over nothing takes it off its card', () => {
     view.destroy();
     open(edged());
     view.select(['e']);
     ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="from"]')!, 200, 50);
-    ptr('pointermove', view.root, 500, 700);
-    ptr('pointerup', view.root, 500, 700);
-    expect(changes).toHaveLength(0);
-    ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="from"]')!, 200, 50);
     ptr('pointermove', view.root, 450, 350);
     ptr('pointerup', view.root, 450, 350);
     expect(changes[0]!.edges[0]).toMatchObject({ fromNode: 'c', toNode: 'b' });
+    ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="from"]')!, 500, 300);
+    ptr('pointermove', view.root, 500, 700);
+    ptr('pointerup', view.root, 500, 700);
+    expect(changes[1]!.edges[0]).toMatchObject({ fromX: 500, fromY: 700, toNode: 'b' });
+    expect(changes[1]!.edges[0]!.fromNode).toBeUndefined();
   });
 });
 
@@ -546,7 +714,7 @@ describe('view mode, the menu, snapping and the pieces beside the canvas', () =>
     expect(store.snap).toBe(true);
     expect(view.snapping).toBe(true);
     drag(nodeEl('a'), [50, 50], [69, 63]);
-    expect(changes[0]!.nodes[0]).toMatchObject({ x: 25, y: 25 });
+    expect(changes[0]!.nodes[0]).toMatchObject({ x: 25, y: 12.5 });
   });
 
   it('right-click on several selected cards offers to align them', () => {

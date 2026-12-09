@@ -29,14 +29,23 @@ export interface LinkNode extends NodeBase { type: 'link'; url: string }
 export interface GroupNode extends NodeBase { type: 'group'; label?: string; background?: string; backgroundStyle?: BackgroundStyle }
 export type CanvasNode = TextNode | FileNode | LinkNode | GroupNode;
 
+/**
+ * An arrow. Each end is joined to a node (`fromNode`, with the side it leaves from) or, for an arrow drawn on its own, lies
+ * at a point of the canvas (`fromX`, `fromY`). JSON Canvas only knows arrows between two nodes, so an arrow with a free end
+ * is written under a key of its own, `looseEdges`, which other programs leave alone (see `serializeCanvas`).
+ */
 export interface CanvasEdge {
   id: string;
-  fromNode: string;
+  fromNode?: string;
   fromSide?: Side;
   fromEnd?: EdgeEnd;
-  toNode: string;
+  fromX?: number;
+  fromY?: number;
+  toNode?: string;
   toSide?: Side;
   toEnd?: EdgeEnd;
+  toX?: number;
+  toY?: number;
   color?: string;
   label?: string;
   [extra: string]: unknown;
@@ -52,6 +61,15 @@ export const NODE_TYPES: readonly NodeType[] = ['text', 'file', 'link', 'group']
 export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
 export const emptyCanvas = (): Canvas => ({ nodes: [], edges: [] });
+
+/** The key arrows with a free end are kept under in the file. */
+export const LOOSE_EDGES = 'looseEdges';
+
+/** Is the end of the arrow joined to a node? */
+export const isJoined = (e: CanvasEdge, end: 'from' | 'to'): boolean => typeof (end === 'from' ? e.fromNode : e.toNode) === 'string';
+
+/** Both ends of the arrow are joined to nodes: an arrow JSON Canvas knows. */
+export const isBound = (e: CanvasEdge): boolean => isJoined(e, 'from') && isJoined(e, 'to');
 
 export type ParseResult = { ok: true; canvas: Canvas; problems: string[] } | { ok: false; error: string };
 
@@ -97,8 +115,18 @@ export function parseCanvas(text: string): ParseResult {
     if (!ids.has(e.fromNode) || !ids.has(e.toNode)) problems.push(`Edge ${e.id} joins a node that is not there.`);
     edges.push(e as CanvasEdge);
   }
+  // arrows with a free end: each end is a node or a point
+  const end = (e: Record<string, unknown>, k: 'from' | 'to'): boolean => typeof e[`${k}Node`] === 'string' || (isNum(e[`${k}X`]) && isNum(e[`${k}Y`]));
+  for (const e of Array.isArray(raw[LOOSE_EDGES]) ? (raw[LOOSE_EDGES] as unknown[]) : []) {
+    if (!isObj(e) || typeof e.id !== 'string' || !end(e, 'from') || !end(e, 'to')) {
+      problems.push('An arrow without an id or a place for each end was left out.');
+      continue;
+    }
+    for (const k of ['fromNode', 'toNode'] as const) if (typeof e[k] === 'string' && !ids.has(e[k] as string)) problems.push(`Edge ${e.id} joins a node that is not there.`);
+    edges.push(e as CanvasEdge);
+  }
   const extra: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(raw)) if (k !== 'nodes' && k !== 'edges') extra[k] = v;
+  for (const [k, v] of Object.entries(raw)) if (k !== 'nodes' && k !== 'edges' && k !== LOOSE_EDGES) extra[k] = v;
   return { ok: true, canvas: { nodes, edges, ...extra }, problems };
 }
 
@@ -107,9 +135,11 @@ export function parseCanvas(text: string): ParseResult {
  * then changes one line, which keeps the file readable in a diff and lets a sync merge two edits to different nodes.
  */
 export function serializeCanvas(canvas: Canvas): string {
-  const { nodes, edges, ...extra } = canvas;
+  const { nodes, edges, [LOOSE_EDGES]: _old, ...extra } = canvas;
   const lines = (list: unknown[]): string => (list.length === 0 ? '[]' : `[\n${list.map((x) => `\t\t${JSON.stringify(x)}`).join(',\n')}\n\t]`);
-  const parts = [`\t"nodes":${lines(nodes)}`, `\t"edges":${lines(edges)}`];
+  const loose = edges.filter((e) => !isBound(e));
+  const parts = [`\t"nodes":${lines(nodes)}`, `\t"edges":${lines(edges.filter(isBound))}`];
+  if (loose.length > 0) parts.push(`\t${JSON.stringify(LOOSE_EDGES)}:${lines(loose)}`);
   for (const [k, v] of Object.entries(extra)) parts.push(`\t${JSON.stringify(k)}:${JSON.stringify(v)}`);
   return `{\n${parts.join(',\n')}\n}`;
 }

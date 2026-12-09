@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, distributeNodes, parseFragment, pasteFragment, shapeOf,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -56,6 +56,7 @@ export function plainHost(onChange: (c: Canvas) => void = () => {}): CanvasHost 
   return {
     mountText(el, node, opts) {
       if (!opts.edit) {
+        el.style.whiteSpace = 'pre-wrap'; // every line break of the text is one
         el.textContent = node.text;
         return { update: (t) => void (el.textContent = t), focus() {}, destroy: () => void (el.textContent = '') };
       }
@@ -100,6 +101,11 @@ type Mode =
 interface Target { id: string; side: Side }
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
+/** The band along a card's edge that picks the card up, in pixels of the screen: this far outside it and inside its border. */
+const EDGE_OUT = 4;
+const EDGE_IN = 6;
+/** How far outside a card (pixels of the screen) the pointer shows its dots for arrows: as far as the dots reach. */
+const PORT_REACH = 36;
 /** Shapes drawn by cutting out a polygon (the others are boxes with rounded corners). */
 const POLY_SHAPES = new Set(['diamond', 'triangle', 'hexagon', 'parallelogram', 'star']);
 /** The kind of data a copy of canvas cards is put on the clipboard as (with plain text beside it for other programs). */
@@ -140,6 +146,11 @@ export class CanvasView {
   private pointers = new Map<number, Point>();
   private pinch: { dist: number; vp: Viewport; center: Point } | null = null;
   private toolbarSig = '';
+  /** the text of the card being written in fitted it after the last change: then text that no longer fits makes it taller */
+  private editFits = true;
+  /** the card the pointer is near: its dots for drawing arrows show */
+  private hoverNode: string | null = null;
+  private growQueued = false;
   /** where the pointer last was over the canvas (window coordinates), for pasting there */
   private hover: Point | null = null;
   /** how many times in a row the same copy was pasted without a place, so each paste lands further along */
@@ -232,6 +243,10 @@ export class CanvasView {
     return this.snapOn;
   }
   /** The grid step while moving or resizing: nothing when snapping is off. */
+  /** What a drag or a resize snaps to: the grid points and the points halfway between them. */
+  private get dragGrid(): number {
+    return this.snapOn ? this.step / 2 : 0;
+  }
   private get grid(): number {
     return this.snapOn ? this.step : 0;
   }
@@ -418,7 +433,9 @@ export class CanvasView {
 
   private commit(next: Canvas): void {
     if (next === this.canvas) return;
-    this.canvas = next;
+    // a group moved or resized takes what it now covers; a card moved or resized is held by the group it now lies in
+    this.canvas = settleGroups(this.canvas, next);
+    next = this.canvas;
     this.render();
     this.host.onChange(next);
   }
@@ -449,7 +466,13 @@ export class CanvasView {
     this.root.style.setProperty('--cv-y', `${this.vp.y - half}px`);
     this.root.classList.toggle('cv-readonly', this.readOnly);
     const seen = new Set<string>();
-    let order = 0;
+    // groups are drawn beneath every card (a bigger group beneath a smaller one), so what is in them can always be clicked;
+    // the cards keep the order of the file
+    const zOf = new Map<string, number>();
+    const groups = this.canvas.nodes.filter((n) => n.type === 'group');
+    [...groups].sort((a, b) => b.width * b.height - a.width * a.height).forEach((g, i) => zOf.set(g.id, i + 1));
+    let order = groups.length;
+    for (const n of this.canvas.nodes) if (n.type !== 'group') zOf.set(n.id, ++order);
     for (const n of this.canvas.nodes) {
       seen.add(n.id);
       let rec = this.els.get(n.id);
@@ -470,7 +493,7 @@ export class CanvasView {
       el.style.top = `${n.y}px`;
       el.style.width = `${n.width}px`;
       el.style.height = `${n.height}px`;
-      el.style.zIndex = String(++order);
+      el.style.zIndex = String(zOf.get(n.id) ?? 0);
       const color = cssColor(n.color);
       if (color) el.style.setProperty('--cv-color', color);
       else el.style.removeProperty('--cv-color');
@@ -608,31 +631,53 @@ export class CanvasView {
   private handles(n: CanvasNode, el: HTMLElement): void {
     const wanted = this.selection.has(n.id) && this.selection.size === 1 && !this.readOnly && this.editing !== n.id;
     const have = el.querySelectorAll('[data-handle]').length > 0;
+    if (wanted !== have) {
+      if (!wanted) el.querySelectorAll('[data-handle]').forEach((x) => x.remove());
+      else {
+        for (const h of HANDLES) {
+          const x = el.ownerDocument.createElement('div');
+          x.className = `cv-handle cv-h-${h}`;
+          x.dataset.handle = h;
+          el.append(x);
+        }
+      }
+    }
+    this.ports(n, el);
+  }
+
+  /** The dots to draw an arrow from: on the selected card, on the card the pointer is near, and on the card an arrow is being drawn from. */
+  private ports(n: CanvasNode, el: HTMLElement): void {
+    const m = this.mode;
+    const wanted = !this.readOnly && this.editing !== n.id && ((this.selection.has(n.id) && this.selection.size === 1) || (this.hoverNode === n.id && (m.kind === 'idle' || m.kind === 'connect')) || (m.kind === 'connect' && m.from === n.id));
+    const have = el.querySelectorAll('[data-port]').length > 0;
     if (wanted === have) return;
     if (!wanted) {
-      el.querySelectorAll('[data-handle], [data-port]').forEach((x) => x.remove());
+      el.querySelectorAll('[data-port]').forEach((x) => x.remove());
       return;
     }
-    for (const h of HANDLES) {
+    for (const sd of SIDES) {
       const x = el.ownerDocument.createElement('div');
-      x.className = `cv-handle cv-h-${h}`;
-      x.dataset.handle = h;
-      el.append(x);
-    }
-    for (const s of SIDES) {
-      const x = el.ownerDocument.createElement('div');
-      x.className = `cv-port cv-p-${s}`;
-      x.dataset.port = s;
+      x.className = `cv-port cv-p-${sd}`;
+      x.dataset.port = sd;
       el.append(x);
     }
   }
 
-  private edgeEnds(e: CanvasEdge): { a: CanvasNode; b: CanvasNode; geo: ReturnType<typeof edgeGeometry> } | null {
-    const a = nodeById(this.canvas, e.fromNode);
-    const b = nodeById(this.canvas, e.toNode);
-    if (!a || !b) return null;
-    const auto = sideChoice(a, b);
-    return { a, b, geo: edgeGeometry(a, e.fromSide ?? auto.from, b, e.toSide ?? auto.to) };
+  /** The pointer is near another card (or none): show its dots for arrows, and take them off the card it left. */
+  private setHoverNode(id: string | null): void {
+    if (id === this.hoverNode) return;
+    const was = this.hoverNode;
+    this.hoverNode = id;
+    for (const x of [was, id]) {
+      const n = x ? nodeById(this.canvas, x) : undefined;
+      const rec = x ? this.els.get(x) : undefined;
+      if (n && rec) this.ports(n, rec.el);
+    }
+  }
+
+  private edgeEnds(e: CanvasEdge): { geo: ReturnType<typeof edgeGeometry> } | null {
+    const geo = edgeGeometryOf(this.canvas, e);
+    return geo ? { geo } : null;
   }
 
   /** The node under a point (a little beyond its edge counts, so the dots on its sides can be hit) and its side nearest the point. */
@@ -683,6 +728,37 @@ export class CanvasView {
       const heads = arrowEnds(e);
       if (heads.to) path.setAttribute('marker-end', 'url(#cv-arrow)');
       if (heads.from) path.setAttribute('marker-start', 'url(#cv-arrow)');
+      if (selected) {
+        // the band behind a selected arrow: 3px wider than the line on each side, and as much around each arrowhead
+        const halo = d.createElementNS(ns, 'path');
+        halo.setAttribute('d', ends.geo.d);
+        halo.setAttribute('class', 'cv-edge-halo');
+        halo.setAttribute('stroke-width', String(lw + 6));
+        if (heads.to || heads.from) {
+          // an arrowhead is 8 line widths long (its marker is drawn in line widths); this one is drawn in pixels of the canvas
+          // at the same size, as an outline 6px wide so 3px of it shows outside
+          const mk = d.createElementNS(ns, 'marker');
+          const id = `cv-halo-${e.id}`;
+          mk.setAttribute('id', id);
+          mk.setAttribute('viewBox', '0 0 10 10');
+          mk.setAttribute('refX', '9');
+          mk.setAttribute('refY', '5');
+          mk.setAttribute('markerUnits', 'userSpaceOnUse');
+          mk.setAttribute('markerWidth', String(8 * lw));
+          mk.setAttribute('markerHeight', String(8 * lw));
+          mk.setAttribute('orient', 'auto-start-reverse');
+          mk.setAttribute('overflow', 'visible');
+          const head = d.createElementNS(ns, 'path');
+          head.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
+          head.setAttribute('class', 'cv-edge-halo-head');
+          head.setAttribute('stroke-width', String(6 / (0.8 * lw)));
+          mk.append(head);
+          g.append(mk);
+          if (heads.to) halo.setAttribute('marker-end', `url(#${id})`);
+          if (heads.from) halo.setAttribute('marker-start', `url(#${id})`);
+        }
+        g.append(halo);
+      }
       g.append(hit, path);
       if (typeof e.label === 'string' && e.label !== '') {
         const t = d.createElementNS(ns, 'text');
@@ -805,13 +881,41 @@ export class CanvasView {
     this.placeToolbar(nodes, edges);
   }
 
-  /** Put the toolbar above the selection, or above the middle of the selected arrow. */
+  /**
+   * Put the toolbar clear of what is selected, with its handles, its dots for arrows and the ends of a selected arrow: above
+   * it when there is room in the window, else below it, else on the side with more room.
+   */
   private placeToolbar(nodes: CanvasNode[], edges: CanvasEdge[]): void {
     const tb = this.toolbar;
-    const r = boundsOf(nodes);
-    const at = r ? { x: r.x + r.width / 2, y: r.y } : (() => { const e = edges[0]; const ends = e ? this.edgeEnds(e) : null; return ends ? ends.geo.mid : { x: 0, y: 0 }; })();
-    tb.style.left = `${at.x * this.vp.zoom + this.vp.x}px`;
-    tb.style.top = `${Math.max(8, at.y * this.vp.zoom + this.vp.y - 44)}px`;
+    const z = this.vp.zoom;
+    // the box of the selection on the screen
+    const boxes: Rect[] = nodes.map((n) => ({ x: n.x * z + this.vp.x, y: n.y * z + this.vp.y, width: n.width * z, height: n.height * z }));
+    for (const e of edges) {
+      const ends = this.edgeEnds(e);
+      if (!ends) continue;
+      // a curve lies within the box of its four points (the ends and the two control points of the path)
+      const nums = (ends.geo.d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/gi) ?? []).map(Number);
+      const pts: Rect[] = [];
+      for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i]! * z + this.vp.x, y: nums[i + 1]! * z + this.vp.y, width: 0, height: 0 });
+      const b = boundsOf(pts);
+      if (b) boxes.push(b);
+    }
+    const box = boundsOf(boxes) ?? { x: 0, y: 0, width: 0, height: 0 };
+    // what stands out of a card (the dots for arrows, 26px out) or of an arrow (its ends): a gap that keeps them free
+    const gap = nodes.length === 1 && edges.length === 0 ? 30 : 12;
+    const s = this.size();
+    const h = tb.offsetHeight || 38;
+    const w = tb.offsetWidth || 0;
+    const above = box.y - gap - h;
+    const below = box.y + box.height + gap;
+    let top: number;
+    if (above >= 8) top = above;
+    else if (below + h <= s.height - 8 || s.height === 0) top = below;
+    else top = box.y > s.height - (box.y + box.height) ? Math.max(8, above) : Math.min(s.height - 8 - h, below);
+    let left = box.x + box.width / 2;
+    if (w > 0 && s.width > 0) left = Math.min(Math.max(left, w / 2 + 8), s.width - w / 2 - 8);
+    tb.style.left = `${left}px`;
+    tb.style.top = `${top}px`;
   }
 
   // ---------------------------------------------------------------- the pieces around the canvas
@@ -835,6 +939,7 @@ export class CanvasView {
     add('📝', 'Add a note card', () => this.addText(this.centre()));
     add('📄', 'Add a page or file', () => void this.addFile(this.centre()));
     add('🔗', 'Add a web link', () => void this.addLink(this.centre()));
+    add('↗', 'Add an arrow', () => void this.addArrow(this.centre()));
     const shapes = add('◇', 'Add a shape', () => this.shapeMenu(shapes));
     shapes.setAttribute('aria-haspopup', 'menu');
     add('▣', 'Add a group', () => this.addEmptyGroup(this.centre()));
@@ -938,11 +1043,15 @@ export class CanvasView {
 
   /** Put the selected cards (and the arrows between them) on the clipboard. True when there was something to copy. */
   copySelection(data?: DataTransfer | null): boolean {
-    const ids = this.canvas.nodes.filter((n) => this.selection.has(n.id)).map((n) => n.id);
+    const ids = [...this.selection].filter((id) => nodeById(this.canvas, id) || this.canvas.edges.some((e) => e.id === id));
     if (ids.length === 0) return false;
     const frag = copyFragment(this.canvas, ids);
+    if (frag.nodes.length === 0 && frag.edges.length === 0) return false;
     const json = JSON.stringify(frag);
-    const text = frag.nodes.map((n) => (n.type === 'text' ? n.text : n.type === 'file' ? n.file : n.type === 'link' ? n.url : typeof n.label === 'string' ? n.label : '')).filter((t) => t !== '').join('\n\n');
+    const text = [
+      ...frag.nodes.map((n) => (n.type === 'text' ? n.text : n.type === 'file' ? n.file : n.type === 'link' ? n.url : typeof n.label === 'string' ? n.label : '')),
+      ...(frag.nodes.length === 0 ? frag.edges.map((e) => (typeof e.label === 'string' ? e.label : '')) : []),
+    ].filter((t) => t !== '').join('\n\n');
     lastCopy = { text, json };
     this.pasteRun = { json: '', n: 0 };
     if (data) {
@@ -1044,11 +1153,23 @@ export class CanvasView {
   }
 
   duplicate(): void {
-    const ids = this.canvas.nodes.filter((n) => this.selection.has(n.id)).map((n) => n.id);
-    if (this.readOnly || ids.length === 0) return;
-    const r = duplicateNodes(this.canvas, ids);
+    if (this.readOnly || this.selection.size === 0) return;
+    const r = pasteFragment(this.canvas, copyFragment(this.canvas, [...this.selection]), { offset: 30 });
+    if (r.ids.length === 0) return;
     this.selection = new Set(r.ids);
     this.commit(r.canvas);
+  }
+
+  /** Put an arrow on its own on the canvas, centred on a point, and select it. */
+  addArrow(at: Point): string | null {
+    if (this.readOnly) return null;
+    const half = FREE_EDGE_LENGTH / 2;
+    const g = this.grid;
+    const sn = (v: number): number => (g > 0 ? Math.round(v / g) * g : v);
+    const r = addFreeEdge(this.canvas, { x: sn(at.x - half), y: sn(at.y) }, { x: sn(at.x + half), y: sn(at.y) });
+    this.selection = new Set([r.id]);
+    this.commit(r.canvas);
+    return r.id;
   }
 
   deleteSelection(): void {
@@ -1064,6 +1185,43 @@ export class CanvasView {
     if (this.readOnly || !n || n.type !== 'text') return;
     this.editing = id;
     this.render();
+    // a card whose text is already too big for it stays as it is (and scrolls); one that fits grows as the text does
+    this.editFits = this.overflowOf(id) <= 1;
+  }
+
+  /** How much taller the text of a card is than the room it has, in pixels of the canvas (0 or less: it fits). */
+  private overflowOf(id: string): number {
+    const body = this.els.get(id)?.body;
+    if (!body || body.clientHeight === 0) return 0;
+    return (body.scrollHeight - body.clientHeight);
+  }
+
+  /** After the text of the card being written in changed: once the browser has laid it out, make the card fit it. */
+  private queueGrow(id: string): void {
+    if (this.growQueued) return;
+    this.growQueued = true;
+    const later = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f: () => void) => setTimeout(f, 16);
+    later(() => {
+      this.growQueued = false;
+      this.growToFit(id);
+    });
+  }
+
+  /** Make a card that is being written in taller, downward, by as much as its text no longer fits (rounded up to the grid). */
+  growToFit(id: string): void {
+    if (this.destroyed || this.editing !== id) return;
+    const over = this.overflowOf(id);
+    if (over <= 1) {
+      this.editFits = true;
+      return;
+    }
+    const n = nodeById(this.canvas, id);
+    if (!this.editFits || !n || n.type !== 'text') return;
+    // the body is drawn at the canvas's own size inside the zoomed world, so its pixels are canvas units
+    const g = this.dragGrid;
+    let height = n.height + Math.ceil(over);
+    if (g > 0) height = Math.ceil((n.y + height) / g) * g - n.y;
+    this.commit(updateNode(this.canvas, id, { height }));
   }
 
   stopEdit(): void {
@@ -1080,6 +1238,7 @@ export class CanvasView {
     this.canvas = updateNode(this.canvas, id, { text });
     this.host.onChange(this.canvas);
     this.drawToolbar();
+    this.queueGrow(id);
   }
 
   private editEdgeLabel(e: CanvasEdge): void {
@@ -1147,8 +1306,27 @@ export class CanvasView {
       this.addFiles(paths, toCanvasPoint(this.vp, this.pointOf(e)));
     });
     r.addEventListener('keydown', (e) => this.key(e));
-    r.addEventListener('pointermove', (e) => void (this.hover = this.pointOf(e)));
-    r.addEventListener('pointerleave', () => void (this.hover = null));
+    r.addEventListener('pointermove', (e) => {
+      this.hover = this.pointOf(e);
+      // over the edge of a card: it can be picked up there, so the pointer says so
+      let edge = false;
+      if (!this.readOnly && this.mode.kind === 'idle' && !this.inControl(e.target) && !(e.target as HTMLElement).closest?.('[data-handle], [data-port], [data-end]')) {
+        const cp = toCanvasPoint(this.vp, this.hover);
+        const n = this.nodeAt(cp, EDGE_OUT);
+        edge = !!n && this.onEdge(n, cp);
+      }
+      r.classList.toggle('cv-on-edge', edge);
+      // near a card (as far out as its dots for arrows reach): show them
+      if (!this.readOnly && (this.mode.kind === 'idle' || this.mode.kind === 'connect')) {
+        const near = this.nodeAt(toCanvasPoint(this.vp, this.hover), PORT_REACH);
+        this.setHoverNode(near && near.id !== this.editing ? near.id : null);
+      }
+    });
+    r.addEventListener('pointerleave', () => {
+      this.hover = null;
+      r.classList.remove('cv-on-edge');
+      this.setHoverNode(null);
+    });
     // copy, cut and paste of cards (Ctrl+C, Ctrl+X, Ctrl+V and the Edit menu): text being typed in a card is left to its editor
     r.addEventListener('copy', (e) => {
       if (this.editing || this.inField(e.target)) return;
@@ -1185,7 +1363,10 @@ export class CanvasView {
   }
 
   private hit(ev: Event): { node?: string; edge?: string; handle?: string; port?: Side; end?: 'from' | 'to' } {
-    const t = ev.target as HTMLElement | null;
+    return this.hitEl(ev.target as HTMLElement | null);
+  }
+
+  private hitEl(t: HTMLElement | null): { node?: string; edge?: string; handle?: string; port?: Side; end?: 'from' | 'to' } {
     if (!t || !t.closest) return {};
     const handle = t.closest<HTMLElement>('[data-handle]')?.dataset.handle;
     const port = t.closest<HTMLElement>('[data-port]')?.dataset.port as Side | undefined;
@@ -1195,8 +1376,42 @@ export class CanvasView {
     return { node, edge, handle, port, end };
   }
 
+  /** A point of the canvas, on the grid (or halfway between its points) when snapping is on. */
+  private snapPoint(p: Point): Point {
+    const g = this.dragGrid;
+    return g > 0 ? { x: Math.round(p.x / g) * g, y: Math.round(p.y / g) * g } : p;
+  }
+
+  /** The card at a point of the canvas (a little outside its box counts, `outPx` pixels of the screen): cards before groups, the one in front first. */
+  private nodeAt(cp: Point, outPx = 0): CanvasNode | null {
+    const s = outPx / this.vp.zoom;
+    const inBox = (n: CanvasNode): boolean => cp.x >= n.x - s && cp.x <= n.x + n.width + s && cp.y >= n.y - s && cp.y <= n.y + n.height + s;
+    const cards = this.canvas.nodes.filter((n) => n.type !== 'group');
+    for (let i = cards.length - 1; i >= 0; i--) if (inBox(cards[i]!)) return cards[i]!;
+    const groups = this.canvas.nodes.filter((n) => n.type === 'group' && inBox(n)).sort((a, b) => a.width * a.height - b.width * b.height);
+    return groups[0] ?? null;
+  }
+
+  /** Is the point on the band along the card's edge (its border, and a little either side) that picks it up? */
+  private onEdge(n: CanvasNode, cp: Point): boolean {
+    const z = this.vp.zoom;
+    const bw = typeof n.borderWidth === 'number' && n.borderWidth >= 0 ? n.borderWidth : 2;
+    const out = EDGE_OUT / z;
+    // never more than a third of the card, so a small card still has a middle
+    const inn = Math.min(EDGE_IN / z + bw, n.width / 3, n.height / 3);
+    const outer = cp.x >= n.x - out && cp.x <= n.x + n.width + out && cp.y >= n.y - out && cp.y <= n.y + n.height + out;
+    const inner = cp.x > n.x + inn && cp.x < n.x + n.width - inn && cp.y > n.y + inn && cp.y < n.y + n.height - inn;
+    return outer && !inner;
+  }
+
+  /** Is the pointer on the edge of the card being written in (which picks it up, even over its editor)? */
+  private onEditingEdge(ev: PointerEvent): boolean {
+    const n = this.editing ? nodeById(this.canvas, this.editing) : undefined;
+    return !!n && ev.button === 0 && this.hit(ev).node === n.id && this.onEdge(n, toCanvasPoint(this.vp, this.pointOf(ev)));
+  }
+
   private down(ev: PointerEvent): void {
-    if (this.inControl(ev.target)) return;
+    if (this.inControl(ev.target) && !this.onEditingEdge(ev)) return;
     this.pointers.set(ev.pointerId, this.pointOf(ev));
     if (this.pointers.size === 2) {
       // two fingers: pinch to zoom, drag to pan
@@ -1207,7 +1422,9 @@ export class CanvasView {
     }
     if (this.editing) {
       const h = this.hit(ev);
-      if (h.node !== this.editing) this.stopEdit();
+      const n = nodeById(this.canvas, this.editing);
+      // a card being written in can still be picked up by its edge; anywhere else in it the pointer is the editor's
+      if (h.node !== this.editing || (n && this.onEdge(n, toCanvasPoint(this.vp, this.pointOf(ev))))) this.stopEdit();
       else return;
     }
     this.root.focus({ preventScroll: true });
@@ -1243,6 +1460,11 @@ export class CanvasView {
       this.mode = { kind: 'resize', id: n.id, handle: h.handle, start: cp, rect: { x: n.x, y: n.y, width: n.width, height: n.height }, base: this.canvas };
       return;
     }
+    // just outside a card's edge still picks it up
+    if (!h.node && !h.edge) {
+      const near = this.nodeAt(cp, EDGE_OUT);
+      if (near && this.onEdge(near, cp)) h.node = near.id;
+    }
     if (h.node) {
       const n = nodeById(this.canvas, h.node);
       if (additive) {
@@ -1259,7 +1481,12 @@ export class CanvasView {
       return;
     }
     if (h.edge) {
-      this.selection = additive ? new Set([...this.selection, h.edge]) : new Set([h.edge]);
+      if (additive) {
+        if (this.selection.has(h.edge)) this.selection.delete(h.edge);
+        else this.selection.add(h.edge);
+      } else if (!this.selection.has(h.edge)) this.selection = new Set([h.edge]);
+      // an arrow can be dragged: its free ends move (an end on a card stays on it)
+      this.mode = { kind: 'move', ids: [...this.selection], start: cp, base: this.canvas, moved: false };
       this.render();
       return;
     }
@@ -1300,16 +1527,21 @@ export class CanvasView {
       if (!m.moved && Math.hypot(dx, dy) * this.vp.zoom < 3) return;
       m.moved = true;
       const ids = m.ids.filter((id) => nodeById(m.base, id));
+      const edgeIds = m.ids.filter((id) => m.base.edges.some((e) => e.id === id));
       let sdx = dx, sdy = dy;
+      // what snaps: the first card's corner, or else the first free end of an arrow
       const first = nodeById(m.base, ids[0] ?? '');
-      if (this.grid > 0 && first) {
-        sdx = Math.round((first.x + dx) / this.grid) * this.grid - first.x;
-        sdy = Math.round((first.y + dy) / this.grid) * this.grid - first.y;
+      const e0 = first ? undefined : m.base.edges.find((e) => edgeIds.includes(e.id) && (typeof e.fromX === 'number' || typeof e.toX === 'number'));
+      const ref = first ?? (e0 ? (typeof e0.fromX === 'number' && !e0.fromNode ? { x: e0.fromX, y: e0.fromY as number } : { x: e0.toX as number, y: e0.toY as number }) : null);
+      const snapTo = this.dragGrid;
+      if (snapTo > 0 && ref) {
+        sdx = Math.round((ref.x + dx) / snapTo) * snapTo - ref.x;
+        sdy = Math.round((ref.y + dy) / snapTo) * snapTo - ref.y;
       }
-      this.canvas = moveNodes(m.base, ids, sdx, sdy);
+      this.canvas = moveEdges(moveNodes(m.base, ids, sdx, sdy), edgeIds, sdx, sdy);
       this.render();
     } else if (m.kind === 'resize') {
-      this.canvas = resizeNode(m.base, m.id, resized(m.rect, m.handle, cp.x - m.start.x, cp.y - m.start.y, this.grid));
+      this.canvas = resizeNode(m.base, m.id, resized(m.rect, m.handle, cp.x - m.start.x, cp.y - m.start.y, this.dragGrid));
       this.render();
     } else if (m.kind === 'connect') {
       m.at = cp;
@@ -1318,7 +1550,8 @@ export class CanvasView {
     } else if (m.kind === 'reconnect') {
       m.at = cp;
       const e = this.canvas.edges.find((x) => x.id === m.edge);
-      m.target = this.targetAt(cp, e ? [m.end === 'from' ? e.toNode : e.fromNode] : []);
+      const other = e ? (m.end === 'from' ? e.toNode : e.fromNode) : undefined;
+      m.target = this.targetAt(cp, other ? [other] : []);
       this.drawEdges();
     } else if (m.kind === 'rubber') {
       m.to = p;
@@ -1328,6 +1561,12 @@ export class CanvasView {
       const a = toCanvasPoint(this.vp, { x: box.x, y: box.y });
       const world = { x: a.x, y: a.y, width: box.width / this.vp.zoom, height: box.height / this.vp.zoom };
       const hits = this.canvas.nodes.filter((n) => intersects(world, n)).map((n) => n.id);
+      // an arrow whose two ends are in the box
+      const inBox = (p: Point): boolean => p.x >= world.x && p.x <= world.x + world.width && p.y >= world.y && p.y <= world.y + world.height;
+      for (const e of this.canvas.edges) {
+        const geo = edgeGeometryOf(this.canvas, e);
+        if (geo && inBox(geo.from) && inBox(geo.to)) hits.push(e.id);
+      }
       this.selection = new Set([...(m.add ? m.base : []), ...hits]);
       this.render();
     }
@@ -1365,6 +1604,20 @@ export class CanvasView {
           this.commit(r.canvas);
           return;
         }
+      } else {
+        // let go on empty canvas, some way from the card: an arrow from the card to that point
+        const from = nodeById(this.canvas, m.from);
+        const at = this.snapPoint(toCanvasPoint(this.vp, this.pointOf(ev)));
+        if (from) {
+          const start = anchor(from, m.side);
+          if (Math.hypot(at.x - start.x, at.y - start.y) * this.vp.zoom >= 20) {
+            const made = addFreeEdge(this.canvas, start, at);
+            const next = updateEdge(made.canvas, made.id, { fromNode: m.from, fromSide: m.side, fromX: undefined, fromY: undefined });
+            this.selection = new Set([made.id]);
+            this.commit(next);
+            return;
+          }
+        }
       }
       this.render();
     } else if (m.kind === 'reconnect') {
@@ -1375,6 +1628,10 @@ export class CanvasView {
           this.commit(next);
           return;
         }
+      } else {
+        // let go away from every card: the end comes off and stays where it was put
+        this.commit(detachEnd(this.canvas, m.edge, m.end, this.snapPoint(toCanvasPoint(this.vp, this.pointOf(ev)))));
+        return;
       }
       this.render();
     } else {
@@ -1400,7 +1657,12 @@ export class CanvasView {
   private dbl(ev: MouseEvent): void {
     if (this.readOnly) return;
     if (this.inControl(ev.target)) return;
-    const h = this.hit(ev);
+    // what is under the pointer, not the target of the event: the canvas holds on to the pointer while a button is down, so
+    // a double click on a card can be aimed at the canvas itself
+    const under = this.root.ownerDocument.elementFromPoint?.(ev.clientX, ev.clientY) as HTMLElement | null | undefined;
+    const h = this.hitEl(under && this.root.contains(under) ? under : (ev.target as HTMLElement | null));
+    if (this.inControl(under ?? null)) return;
+    if (!h.node && !h.edge) h.node = this.nodeAt(toCanvasPoint(this.vp, this.pointOf(ev)), EDGE_OUT)?.id;
     if (h.node) {
       const n = nodeById(this.canvas, h.node);
       if (n?.type === 'text') this.startEdit(n.id);
@@ -1506,6 +1768,7 @@ export class CanvasView {
     }
     if (!h.node && !h.edge) {
       sep();
+      items.push({ label: '↗  Add Arrow Here', run: () => void this.addArrow(at) });
       items.push({ label: 'Add Shape', head: true });
       for (const p of SHAPE_PRESETS) items.push({ label: `${p.glyph}  ${p.label}`, run: () => void this.addShape(at, p) });
     }
@@ -1638,8 +1901,9 @@ export class CanvasView {
     const step = ev.shiftKey ? 50 : this.grid > 0 ? this.grid : 10;
     const dir: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     const d = dir[ev.key];
-    if (d && sel.length > 0) {
-      this.commit(moveNodes(this.canvas, sel.map((n) => n.id), d[0], d[1]));
+    const selEdges = this.canvas.edges.filter((e) => this.selection.has(e.id)).map((e) => e.id);
+    if (d && (sel.length > 0 || selEdges.length > 0)) {
+      this.commit(moveEdges(moveNodes(this.canvas, sel.map((n) => n.id), d[0], d[1]), selEdges, d[0], d[1]));
       return handled();
     }
   }

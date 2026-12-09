@@ -6,12 +6,15 @@ export const CANVAS_CSS = `
   background-size: calc(var(--cv-step, 25px) * var(--cv-zoom, 1)) calc(var(--cv-step, 25px) * var(--cv-zoom, 1)); background-position: var(--cv-x, 0) var(--cv-y, 0); }
 .cv-root input, .cv-root textarea, .cv-root .cm-editor { user-select: text; -webkit-user-select: text; }
 .cv-root:active { cursor: grabbing; }
+.cv-root.cv-on-edge, .cv-root.cv-on-edge * { cursor: move !important; }
 .cv-readonly .cv-port, .cv-readonly .cv-handle { display: none; }
 .cv-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .cv-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 0; }
 .cv-edge-hit { fill: none; stroke: transparent; stroke-width: 16px; pointer-events: stroke; cursor: pointer; }
 .cv-edge-line { fill: none; stroke-width: var(--cv-lw, 2px); pointer-events: none; }
-.cv-edge.cv-selected .cv-edge-line { stroke-width: calc(var(--cv-lw, 2px) + 2px); }
+/* a selected arrow keeps its width: a soft band of the accent colour lies around the line and its arrowheads, like a border */
+.cv-edge-halo { fill: none; stroke: var(--accent, #3584e4); stroke-opacity: .45; pointer-events: none; }
+.cv-edge-halo-head { fill: none; stroke: var(--accent, #3584e4); stroke-opacity: .45; stroke-linejoin: round; }
 .cv-edge-draft { stroke: var(--accent, #3584e4); stroke-dasharray: 6 4; }
 .cv-edge-moving .cv-edge-line { opacity: .3; }
 .cv-edge-end { fill: var(--accent, #3584e4); stroke: var(--editor-bg, #fff); stroke-width: 2px; pointer-events: all; cursor: grab; }
@@ -42,7 +45,7 @@ export const CANVAS_CSS = `
 .cv-body { position: absolute; inset: 0; overflow: auto; border-radius: 6px; padding: 6px 10px; }
 .cv-text .cv-body { cursor: text; }
 /* the text of a note card sits in its middle, both ways (\`safe\`: text taller than the card starts at its top and scrolls) */
-.cv-text > .cv-body { display: flex; flex-direction: column; justify-content: safe center; text-align: center; overflow: hidden !important; padding-top: 0; padding-bottom: 0; }
+.cv-text > .cv-body { display: flex; flex-direction: column; justify-content: safe center; text-align: center; overflow: auto; scrollbar-width: thin; padding-top: 0; padding-bottom: 0; }
 .cv-text > .cv-body > * { flex: none; }
 /* only the text is centred: the space a paragraph, heading or list keeps above and below it is dropped at the ends */
 .cv-text > .cv-body > :first-child, .cv-text > .cv-body .cm-content > :first-child { margin-top: 0 !important; padding-top: 0 !important; }
@@ -66,6 +69,10 @@ export const CANVAS_CSS = `
 .cv-port { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--editor-bg, #fff); border: 2px solid var(--accent, #3584e4); box-sizing: border-box; cursor: crosshair; z-index: 3; }
 .cv-p-top { left: calc(50% - 8px); top: -26px; } .cv-p-bottom { left: calc(50% - 8px); bottom: -26px; }
 .cv-p-left { left: -26px; top: calc(50% - 8px); } .cv-p-right { right: -26px; top: calc(50% - 8px); }
+/* each dot is joined to its card by a short line, so it is plain which card a dot belongs to */
+.cv-port::after { content: ''; position: absolute; background: var(--accent, #3584e4); pointer-events: none; }
+.cv-p-top::after { left: 5px; top: 14px; width: 2px; height: 10px; } .cv-p-bottom::after { left: 5px; top: -12px; width: 2px; height: 10px; }
+.cv-p-left::after { left: 14px; top: 5px; width: 10px; height: 2px; } .cv-p-right::after { left: -12px; top: 5px; width: 10px; height: 2px; }
 .cv-file .cv-body, .cv-link .cv-body { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .cv-body, .cv-card-title, .cv-card-sub { white-space: normal; word-break: break-word; }
 .cv-file .cv-body { padding-right: 30px; }

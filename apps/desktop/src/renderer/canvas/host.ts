@@ -38,7 +38,8 @@ export function createCanvasHost(ctl: Controller): CanvasEditorHost {
     mountText(el, node, opts) {
       if (!opts.edit) {
         const draw = (text: string): void => {
-          el.replaceChildren(renderMini(text, undefined, undefined, undefined, undefined, ctl.assetUrl));
+          // in a card every line break is one (Markdown would run the lines of a paragraph together)
+          el.replaceChildren(renderMini(text, undefined, undefined, undefined, undefined, ctl.assetUrl, { breaks: true }));
           el.classList.add('cv-md');
         };
         draw(node.text);
