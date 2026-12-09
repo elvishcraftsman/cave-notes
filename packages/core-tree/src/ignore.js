@@ -14,6 +14,11 @@
 //   (two stars, slash) old    two stars cross folder levels: any "old" anywhere
 //   !keep.md                  a line starting with ! brings back what an earlier line ignored (a `!` line can be
 //                             followed by `file:` or `folder:` too)
+//   *@notes                   `@notes` stands for the endings of every file the app opens itself: the note types of the
+//                             workspace, .canvas and .view (in small or capital letters). `\@notes` is the text itself.
+//
+// So to hide everything in a folder but what the app opens, and keep its folders: `file:attachments/**`, then
+// `!file:attachments/**/*@notes`.
 //
 // A folder that matches is ignored with everything in it, unless a later `!` line brings something in it back. So to keep
 // only the notes of a folder: `attachments/**` (ignore everything in it), `!attachments/**/` (but not its folders, so the
@@ -24,6 +29,7 @@
 // The open workspace's own `.cave-notes` can never be ignored, and a scan for workspaces drops a line that would hide every
 // workspace it finds (see `scanForWorkspaces`).
 import { fs as fsp, path } from '@cave-notes/platform';
+import { noteExtensions } from './paths.js';
 
 export const IGNORE_FILE = '.caveignore';
 
@@ -165,6 +171,38 @@ function globMatcher(glob, anchored) {
   return { source: glob, test: (text) => alts.some((steps) => stepsMatch(steps, text, !anchored)) };
 }
 
+/** `@notes` in a line (not after a backslash, and not the start of a longer word). */
+const NOTES_WORD = /(?<!\\)@notes(?![A-Za-z0-9_])/;
+const NOTES_WORD_ALL = new RegExp(NOTES_WORD.source, 'g');
+
+/** The endings `@notes` stands for: the note types now in force, .canvas and .view, each in small and in capital letters. */
+export function appExtensions() {
+  const out = [];
+  for (const e of [...noteExtensions(), '.canvas', '.view']) for (const v of [e.toLowerCase(), e.toUpperCase()]) if (!out.includes(v)) out.push(v);
+  return out;
+}
+
+/**
+ * A matcher for a line, with `@notes` put in as `{.md,.MD,.canvas,...}`. The note types of a workspace can change while
+ * its rules are kept, so a line with `@notes` is made again whenever they do.
+ */
+function lineMatcher(glob, anchored) {
+  if (!NOTES_WORD.test(glob)) return globMatcher(glob, anchored);
+  let key = null;
+  let m = null;
+  const now = () => {
+    const exts = appExtensions();
+    const k = exts.join(',');
+    if (k !== key) {
+      key = k;
+      m = globMatcher(glob.replace(NOTES_WORD_ALL, `{${k}}`), anchored);
+    }
+    return m;
+  };
+  if (!now()) return null;
+  return { source: glob, test: (text) => now()?.test(text) ?? false };
+}
+
 /**
  * Read the text of one `.caveignore` file.
  * @returns {Array<{ line: string, number: number, negate: boolean, dirOnly: boolean, fileOnly: boolean, re: RegExp }>}
@@ -195,7 +233,7 @@ export function parseIgnore(text, options = {}) {
     const anchored = line.startsWith('/') || (!options.global && line.slice(0, -1).includes('/'));
     line = line.replace(/^\/+/, '');
     if (!line) return;
-    const re = globMatcher(line, anchored);
+    const re = lineMatcher(line, anchored);
     if (!re) return; // a pattern that is not valid is skipped
     rules.push({ line: raw.trim(), number: (options.global ? GLOBAL_BASE : 0) + i + 1, negate, dirOnly, fileOnly, re, ...(options.global ? { global: true } : {}) });
   });

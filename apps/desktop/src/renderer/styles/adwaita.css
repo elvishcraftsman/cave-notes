@@ -1372,6 +1372,10 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .ignore-new { font-size: 11px; opacity: .6; font-style: italic; }
 .ignore-editor { display: flex; flex-direction: column; gap: 6px; flex: 1 1 20rem; min-width: 14rem; }
 .ignore-path { overflow-wrap: anywhere; }
+.ignore-suggest { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ignore-suggest-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px solid var(--border); }
+.ignore-suggest-row .pref-hint { margin: 0; flex: 1 1 auto; }
+.ignore-suggest-name { font-weight: 600; overflow-wrap: anywhere; min-width: 6rem; }
 
 /* Preferences: how a window starts */
 .window-default { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

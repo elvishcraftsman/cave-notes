@@ -3,7 +3,7 @@ export const CANVAS_CSS = `
 .cv-root { position: relative; width: 100%; height: 100%; min-height: 240px; overflow: hidden; outline: none; user-select: none; touch-action: none; cursor: grab;
   background-color: var(--editor-bg, var(--window-bg, #fff)); color: var(--editor-fg, var(--window-fg, #222));
   background-image: radial-gradient(circle, var(--cv-dot, rgba(128,128,128,.35)) 1px, transparent 1px);
-  background-size: calc(var(--cv-step, 24px) * var(--cv-zoom, 1)) calc(var(--cv-step, 24px) * var(--cv-zoom, 1)); background-position: var(--cv-x, 0) var(--cv-y, 0); }
+  background-size: calc(var(--cv-step, 25px) * var(--cv-zoom, 1)) calc(var(--cv-step, 25px) * var(--cv-zoom, 1)); background-position: var(--cv-x, 0) var(--cv-y, 0); }
 .cv-root input, .cv-root textarea, .cv-root .cm-editor { user-select: text; -webkit-user-select: text; }
 .cv-root:active { cursor: grabbing; }
 .cv-readonly .cv-port, .cv-readonly .cv-handle { display: none; }
@@ -42,8 +42,12 @@ export const CANVAS_CSS = `
 .cv-body { position: absolute; inset: 0; overflow: auto; border-radius: 6px; padding: 6px 10px; }
 .cv-text .cv-body { cursor: text; }
 /* the text of a note card sits in its middle, both ways (\`safe\`: text taller than the card starts at its top and scrolls) */
-.cv-text > .cv-body { display: flex; flex-direction: column; justify-content: safe center; text-align: center; }
+.cv-text > .cv-body { display: flex; flex-direction: column; justify-content: safe center; text-align: center; overflow: hidden !important; padding-top: 0; padding-bottom: 0; }
 .cv-text > .cv-body > * { flex: none; }
+/* only the text is centred: the space a paragraph, heading or list keeps above and below it is dropped at the ends */
+.cv-text > .cv-body > :first-child, .cv-text > .cv-body .cm-content > :first-child { margin-top: 0 !important; padding-top: 0 !important; }
+.cv-text > .cv-body > :last-child, .cv-text > .cv-body .cm-content > :last-child { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+.cv-text > .cv-body .cm-scroller { line-height: inherit !important; font-family: inherit; }
 .cv-text > .cv-body .cm-editor { height: auto !important; min-height: 0 !important; background: transparent; }
 .cv-text > .cv-body .cm-scroller { overflow: visible !important; }
 .cv-text > .cv-body .cm-editor .cm-content { max-width: none !important; margin: 0 !important; padding: 0 !important; text-align: center; }

@@ -95,8 +95,8 @@ function Properties({ cv }: { cv: CanvasView }): JSX.Element | null {
         <div class="cv-grid">
           <Num label="X" value={one.x} disabled={off} onSet={(v) => cv.setBox(one.id, { x: v })} />
           <Num label="Y" value={one.y} disabled={off} onSet={(v) => cv.setBox(one.id, { y: v })} />
-          <Num label="Width" value={one.width} min={60} disabled={off} onSet={(v) => cv.setBox(one.id, { width: v })} />
-          <Num label="Height" value={one.height} min={40} disabled={off} onSet={(v) => cv.setBox(one.id, { height: v })} />
+          <Num label="Width" value={one.width} min={1} disabled={off} onSet={(v) => cv.setBox(one.id, { width: v })} />
+          <Num label="Height" value={one.height} min={1} disabled={off} onSet={(v) => cv.setBox(one.id, { height: v })} />
         </div>
       )}
       {one?.type === 'group' && (

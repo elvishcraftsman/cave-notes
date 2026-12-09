@@ -85,7 +85,7 @@ interface Rec { el: HTMLElement; shape: HTMLElement; body: HTMLElement; sig: str
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 
 /** One step of the grid: the distance between the dots of the background. */
-export const GRID = 24;
+export const GRID = 25;
 
 type Mode =
   | { kind: 'idle' }
@@ -124,7 +124,7 @@ export class CanvasView {
   private readonly els = new Map<string, Rec>();
   /** snapping to the grid while moving and resizing (the dots of the background are one grid step apart) */
   private snapOn = false;
-  private step = 24;
+  private step = GRID;
   private fitted = false;
   /** what is true now: no changes can be made (either the app says so, or the person chose view mode) */
   private readOnly = false;
@@ -1670,7 +1670,8 @@ export function resized(r: Rect, handle: string, dx: number, dy: number, grid = 
   if (grid > 0) {
     const sx = Math.round(x / grid) * grid, sy = Math.round(y / grid) * grid;
     width += x - sx; height += y - sy; x = sx; y = sy;
-    width = Math.round(width / grid) * grid; height = Math.round(height / grid) * grid;
+    // never less than one grid step: a box rounded down to nothing could not be picked up again
+    width = Math.max(grid, Math.round(width / grid) * grid); height = Math.max(grid, Math.round(height / grid) * grid);
   }
   return { x, y, width, height };
 }

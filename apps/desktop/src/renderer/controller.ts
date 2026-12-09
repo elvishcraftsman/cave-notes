@@ -11,7 +11,7 @@ import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-
 import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
 import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, hasSlideBlocks, withImageAttrs, type SlideMode, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
-import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, AutomationStatus, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, WindowDefaults } from '../shared/api';
+import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, AutomationStatus, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, IgnoreSuggestion, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
 import type { PermissionPrompt, PermissionStatus } from '../shared/api';
 import { htmlBlocks, shellBlocks } from './scripts';
@@ -6055,6 +6055,14 @@ export class Controller {
   listIgnoreFiles(): Promise<IgnoreFileInfo[]> {
     const a = this.active;
     return this.main.listIgnoreFiles(a && !a.single && !a.config && !a.docs ? a.root : null);
+  }
+
+  /** Folders of the shown workspace that are mostly files the app does not open, with the lines that would hide those files. */
+  async suggestIgnoreFolders(): Promise<IgnoreSuggestion[]> {
+    const a = this.active;
+    if (!a || a.single || a.config || a.docs) return [];
+    const exts = this.noteTypes.value?.effective.exts ?? this.settings.value.noteExts;
+    return this.main.suggestIgnoreFolders(a.root, [...exts]);
   }
 
   /** Save a `.caveignore` (made when it is not there). What it hides is looked at again at once, in open workspaces too. */

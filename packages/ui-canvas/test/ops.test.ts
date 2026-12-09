@@ -56,7 +56,7 @@ describe('adding', () => {
 
   it('a text node is centred on the point and can snap to a grid', () => {
     const { canvas, id } = C.addTextNode(C.emptyCanvas(), { x: 100, y: 100 }, 'hi', { random: seq() });
-    expect(canvas.nodes[0]).toMatchObject({ id, type: 'text', text: 'hi', x: -25, y: 70, width: 250, height: 60 });
+    expect(canvas.nodes[0]).toMatchObject({ id, type: 'text', text: 'hi', x: -25, y: 75, width: 250, height: 50 });
     const g = C.addTextNode(C.emptyCanvas(), { x: 103, y: 97 }, '', { grid: 20, random: seq() });
     expect(g.canvas.nodes[0]).toMatchObject({ x: -20, y: 60 });
   });
@@ -99,8 +99,9 @@ describe('changing', () => {
   });
 
   it('resizing keeps a minimum size', () => {
-    const c = C.resizeNode(base(), 'a', { x: 20, y: 20, width: 5, height: 5 });
-    expect(c.nodes[1]).toMatchObject({ width: C.MIN_WIDTH, height: C.MIN_HEIGHT });
+    expect(C.resizeNode(base(), 'a', { x: 20, y: 20, width: 5, height: 3 }).nodes[1]).toMatchObject({ width: 5, height: 3 });
+    const c = C.resizeNode(base(), 'a', { x: 20, y: 20, width: 0, height: -4 });
+    expect(c.nodes[1]).toMatchObject({ width: C.MIN_SIZE, height: C.MIN_SIZE });
   });
 
   it('updating sets a field, and undefined removes it', () => {

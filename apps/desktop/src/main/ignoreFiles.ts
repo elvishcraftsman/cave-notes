@@ -10,7 +10,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import type { IgnoreFileInfo } from '../shared/api';
+import { createIgnoreSync } from '@cave-notes/core-tree';
+import type { IgnoreFileInfo, IgnoreSuggestion } from '../shared/api';
 
 export const IGNORE_NAME = '.caveignore';
 const SKIP = new Set(['node_modules', '.git', 'proc', 'sys', 'dev', 'lost+found', '__pycache__', 'site-packages', 'venv']);
@@ -129,6 +130,82 @@ export function removeIgnoreFile(file: string): void {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
+}
+
+// ---------------------------------------------------------------- suggestions
+
+/** A folder is suggested when it holds at least this many files the app does not open, */
+const SUGGEST_MIN_OTHER = 20;
+/** and they are at least this share of its files. */
+const SUGGEST_SHARE = 0.8;
+const SUGGEST_MAX = 12;
+
+/** A folder name written so that no character of it is read as a wildcard. */
+const globEscape = (s: string): string => s.replace(/[*?[\]{}\\!#]/g, (c) => `\\${c}`);
+
+/** The lines that hide every file below a folder but those the app opens, and leave its folders alone. */
+export function keepNotesLines(folder: string): string[] {
+  const f = folder.split('/').map(globEscape).join('/');
+  return [`file:${f}/**`, `!file:${f}/**/*@notes`];
+}
+
+/**
+ * The folders of a workspace that are mostly files the app does not open (pictures, data, downloads): what is already
+ * ignored is not counted, and of a folder and the folders in it only the outermost that qualifies is given.
+ */
+export function suggestIgnoreFolders(root: string, exts: readonly string[], globalText: string | null): IgnoreSuggestion[] {
+  const own = new Set(['.canvas', '.view']);
+  for (const e of exts) {
+    const x = e.trim().toLowerCase().replace(/^\.*/, '.');
+    if (/^\.[a-z0-9][a-z0-9_-]*$/.test(x)) own.add(x);
+  }
+  const isNote = (name: string): boolean => {
+    const low = name.toLowerCase();
+    for (const e of own) if (low.endsWith(e) && low.length > e.length) return true;
+    return false;
+  };
+  const ignore = createIgnoreSync(root, (f, enc) => fs.readFileSync(f, enc), { global: () => globalText });
+  const counts = new Map<string, { other: number; notes: number }>();
+  const bump = (rel: string, note: boolean): void => {
+    // every folder from the file's own up to (not including) the top
+    const parts = rel.split('/');
+    for (let n = parts.length - 1; n >= 1; n--) {
+      const dir = parts.slice(0, n).join('/');
+      const c = counts.get(dir) ?? { other: 0, notes: 0 };
+      if (note) c.notes++;
+      else c.other++;
+      counts.set(dir, c);
+    }
+  };
+  const t0 = Date.now();
+  let visited = 0;
+  const queue: string[] = [''];
+  while (queue.length > 0 && visited < MAX_FOLDERS && Date.now() - t0 < MAX_MS) {
+    const rel = queue.shift()!;
+    visited++;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(rel === '' ? root : path.join(root, ...rel.split('/')), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || e.isSymbolicLink()) continue;
+      const r = rel === '' ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) {
+        if (!SKIP.has(e.name) && !ignore.skipDir(r)) queue.push(r);
+      } else if (e.isFile() && !ignore.isIgnored(r, false)) bump(r, isNote(e.name));
+    }
+  }
+  const good = (c: { other: number; notes: number }): boolean => c.other >= SUGGEST_MIN_OTHER && c.other / (c.other + c.notes) >= SUGGEST_SHARE;
+  const picked = [...counts].filter(([, c]) => good(c)).map(([folder]) => folder).sort();
+  const out: IgnoreSuggestion[] = [];
+  for (const folder of picked) {
+    if (out.some((s) => folder.startsWith(`${s.folder}/`))) continue;
+    const c = counts.get(folder)!;
+    out.push({ folder, other: c.other, notes: c.notes, lines: keepNotesLines(folder) });
+  }
+  return out.sort((a, b) => b.other - a.other).slice(0, SUGGEST_MAX);
 }
 
 /** The text of a file for a folder that has none yet. */

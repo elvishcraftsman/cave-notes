@@ -144,7 +144,7 @@ describe('making and removing', () => {
     view.root.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 800, clientY: 400 }));
     expect(changes).toHaveLength(1);
     const made = changes[0]!.nodes.at(-1)!;
-    expect(made).toMatchObject({ type: 'text', text: '', x: 675, y: 370 });
+    expect(made).toMatchObject({ type: 'text', text: '', x: 675, y: 375 });
     expect(parent.querySelector('textarea')).not.toBeNull();
   });
 
@@ -324,8 +324,8 @@ describe('background', () => {
   it('the dots move and scale with the canvas', () => {
     drag(view.root, [800, 500], [850, 530]);
     // half a grid step back, so the dots (drawn in the middle of their tiles) sit on the grid points
-    expect(view.root.style.getPropertyValue('--cv-x')).toBe('38px');
-    expect(view.root.style.getPropertyValue('--cv-y')).toBe('18px');
+    expect(view.root.style.getPropertyValue('--cv-x')).toBe('37.5px');
+    expect(view.root.style.getPropertyValue('--cv-y')).toBe('17.5px');
     view.setViewport({ x: 0, y: 0, zoom: 2 });
     expect(view.root.style.getPropertyValue('--cv-zoom')).toBe('2');
   });
@@ -546,7 +546,7 @@ describe('view mode, the menu, snapping and the pieces beside the canvas', () =>
     expect(store.snap).toBe(true);
     expect(view.snapping).toBe(true);
     drag(nodeEl('a'), [50, 50], [69, 63]);
-    expect(changes[0]!.nodes[0]).toMatchObject({ x: 24, y: 24 });
+    expect(changes[0]!.nodes[0]).toMatchObject({ x: 25, y: 25 });
   });
 
   it('right-click on several selected cards offers to align them', () => {

@@ -9,7 +9,7 @@ import { type Envelope, EVENT_NAMES, MAIN_METHODS, type MainApi, type Settings, 
 import { cleanStyleSet, exportPage, parseDoc, parseStyleSetsYaml, renderHtml } from '@cave-notes/core-export';
 import { cleanDictionary, cleanNoteTypes, portableSettings, SettingsStore } from './settings';
 import { ignoredWorkspaces, scanForWorkspaces, scanRoots } from './scan';
-import { STARTER, findIgnoreFiles, readGlobalIgnore, removeIgnoreFile, writeIgnoreFile } from './ignoreFiles';
+import { STARTER, findIgnoreFiles, readGlobalIgnore, suggestIgnoreFolders, removeIgnoreFile, writeIgnoreFile } from './ignoreFiles';
 import { noLongerWorkspaces, promoteFolder, removeWorkspace, workspaceStatus } from './workspaces';
 import { CONFIG_NOTES, isConfigRoot } from '@cave-notes/service/config-folder';
 import { WorkerClient } from './worker-client';
@@ -1524,6 +1524,12 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     async listIgnoreFiles(workspaceRoot) {
       const s = settings.get();
       return findIgnoreFiles({ appConfigDir: appConfigDir(), workspaceRoot, scanRoots: scanRoots(s.scanFolders), extraFolders: s.ignoreFolders });
+    },
+    async suggestIgnoreFolders(workspaceRoot, exts) {
+      // only for a workspace that is open: the window cannot have any folder of the computer looked through
+      const root = path.resolve(String(workspaceRoot));
+      if (!attached.has(root)) return [];
+      return suggestIgnoreFolders(root, Array.isArray(exts) ? exts.filter((e): e is string => typeof e === 'string') : [], readGlobalIgnore(appConfigDir()));
     },
     async saveIgnoreFile(file, text) {
       writeIgnoreFile(file, text);

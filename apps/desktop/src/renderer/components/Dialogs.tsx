@@ -6,7 +6,7 @@ import { PAGE_CM, SLIDE_PT, paginate, cropFractions, formatLen, parseDoc, pxToLe
 import { logLinesOfDay } from '../logText';
 import { latestOnly } from '../latestOnly';
 import { exportDiagrams } from '../diagrams/mermaid';
-import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, LogSource, PermissionPrompt, PermissionStatus, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
+import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, IgnoreSuggestion, LogSource, PermissionPrompt, PermissionStatus, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
 import { AUTO_FONT_SIZE, type Controller, type DialogSpec, type HelpPage, type NewPageMode } from '../controller';
 import { HELP_TOPICS } from '../helpTopics';
 import { ACCENT_FAMILIES, familyColor, familyOf } from '../color';
@@ -492,6 +492,50 @@ function WindowDefaultsEditor({ ctl, value, onChange, own }: { ctl: Controller; 
 
 const IGNORE_SCOPE_LABEL: Record<IgnoreFileInfo['scope'], string> = { computer: 'Whole computer', workspace: 'This workspace', folder: 'A folder' };
 
+/** The text with lines added at the end (after a blank line), each line only when it is not there yet. */
+export function appendIgnoreLines(text: string, comment: string, lines: readonly string[]): string {
+  const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
+  const add = lines.filter((l) => !have.has(l));
+  if (add.length === 0) return text;
+  const base = text === '' || text.endsWith('\n\n') ? text : text.endsWith('\n') ? `${text}\n` : `${text}\n\n`;
+  return `${base}# ${comment}\n${add.join('\n')}\n`;
+}
+
+/** Folders of the workspace full of files the app does not open, each with the lines that hide those files and keep the notes. */
+function IgnoreSuggestions({ ctl, draft, setDraft }: { ctl: Controller; draft: string; setDraft: (t: string) => void }): JSX.Element {
+  const [list, setList] = useState<IgnoreSuggestion[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void ctl.suggestIgnoreFolders().then((l) => live && setList(l), () => live && setList([]));
+    return () => void (live = false);
+  }, []);
+  const lines = new Set(draft.split(/\r?\n/).map((l) => l.trim()));
+  return (
+    <div class="ignore-suggest">
+      <span class="pref-label">Suggested folders</span>
+      {list === null ? (
+        <p class="pref-hint">Looking for folders full of other files…</p>
+      ) : list.length === 0 ? (
+        <p class="pref-hint">No folder of this workspace is mostly files that Cave Notes does not open.</p>
+      ) : (
+        <>
+          <p class="pref-hint">These folders are mostly pictures, data or other files that Cave Notes does not open. <b>Add</b> puts in lines that hide those files, and keep the folders and the notes, canvases and views in them. Then press <b>Save</b>.</p>
+          {list.map((s) => {
+            const added = s.lines.every((l) => lines.has(l));
+            return (
+              <div class="ignore-suggest-row" key={s.folder}>
+                <span class="ignore-suggest-name" title={s.lines.join('\n')}>{s.folder}</span>
+                <span class="pref-hint">{s.other} other {s.other === 1 ? 'file' : 'files'}, {s.notes} {s.notes === 1 ? 'note' : 'notes'}</span>
+                <button class="pill-button small" disabled={added} onClick={() => setDraft(appendIgnoreLines(draft, `${s.folder}: only the files Cave Notes opens`, s.lines))}>{added ? 'Added' : 'Add'}</button>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The `.caveignore` files: the whole computer's (in the app's config folder), the workspace's and those in any folder, found and edited here. */
 function IgnoreFilesPage({ ctl }: { ctl: Controller }): JSX.Element {
   const [files, setFiles] = useState<IgnoreFileInfo[] | null>(null);
@@ -599,6 +643,10 @@ function IgnoreFilesPage({ ctl }: { ctl: Controller }): JSX.Element {
                 <button class="pill-button destructive" disabled={!current.exists || busy} onClick={() => void remove()}>Delete File</button>
                 {note && <span class="pref-hint" role="status">{note}</span>}
               </div>
+              <p class="pref-hint">
+                To hide everything in a folder except the files Cave Notes opens, and keep the folder and the folders inside it, add two lines like these: <code>file:Pictures/**</code> and then <code>!file:Pictures/**/*@notes</code>. <code>@notes</code> stands for the endings of every file the app opens: your note types ({(ctl.noteTypes.value?.effective.exts ?? ctl.settings.value.noteExts).filter((e) => e !== '.canvas' && e !== '.view').join(', ')}), <code>.canvas</code> and <code>.view</code>.
+              </p>
+              {current.scope === 'workspace' && <IgnoreSuggestions key={current.file} ctl={ctl} draft={draft} setDraft={(t) => { setDraft(t); setNote(null); }} />}
               {current.scope === 'computer' && (
                 <p class="pref-hint">In this file a line is matched wherever it fits: <code>node_modules</code> and <code>*/docs/.cave-notes</code> work in every folder. Start a line with a slash to name one place on the disk, like <code>/home/me/Downloads</code>. A <code>.caveignore</code> in a workspace or folder can bring back what this one hides with a <code>!</code> line.</p>
               )}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openTree, parseIgnore, decideIgnore } from '../src/index.js';
+import { openTree, parseIgnore, decideIgnore, configureNotes } from '../src/index.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'caveignore-'));
 const put = (root, rel, text = '# x\n') => {
@@ -90,6 +90,28 @@ test('only the notes of a folder are kept: the folders stay open, other files ar
   assert.deepEqual(await kids('Papers/Ch1.md'), ['Notes']);
   assert.equal(await tree.isIgnored('Papers/figure.png', false), true);
   assert.equal(await tree.isIgnored('Papers/Ch1/Notes.md', false), false);
+});
+
+test('@notes stands for the endings of the files the app opens, and follows the note types', () => {
+  configureNotes({ exts: ['.md'] });
+  try {
+    const rules = parseIgnore('file:Media/**\n!file:Media/**/*@notes\nliteral\\@notes\n');
+    const rf = (d) => (d === '' ? rules : null);
+    const ig = (p, dir = false) => decideIgnore(rf, p, dir).ignored;
+    assert.equal(ig('Media/photo.jpg'), true);
+    assert.equal(ig('Media/deep/clip.mp4'), true);
+    assert.equal(ig('Media/Notes.md'), false);
+    assert.equal(ig('Media/deep/Board.canvas'), false);
+    assert.equal(ig('Media/deep/Tasks.view'), false);
+    assert.equal(ig('Media/LOUD.MD'), false, 'capital letters too');
+    assert.equal(ig('Media/deep', true), false, 'the folders stay');
+    assert.equal(ig('Media/plain.txt'), true);
+    assert.equal(ig('literal@notes'), true, 'a backslash keeps @notes as text');
+    configureNotes({ exts: ['.md', '.txt'] });
+    assert.equal(ig('Media/plain.txt'), false, 'a note type added later is counted');
+  } finally {
+    configureNotes({ exts: ['.md'] });
+  }
 });
 
 test('the whole-computer file: lines match wherever they fit, a leading slash names one place, a folder\'s own file can bring things back', async () => {

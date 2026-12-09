@@ -24,6 +24,10 @@ You can edit all of them without leaving the app: open **Preferences → Ignore 
 
 Changes take effect as soon as you save: open workspaces look at what the file hides again, and so does the search for workspaces.
 
+### Suggested folders
+
+Under the workspace's own file, the page lists **Suggested folders**: folders of the workspace that are mostly files Cave Notes does not open (pictures, data, downloads), at least 20 of them and four out of five of the files there. Each row says how many other files and how many notes it holds. **Add** puts the lines that keep only the files the app opens (see [Keeping only the files the app opens](#keeping-only-the-files-the-app-opens)) at the end of the file; press **Save** to apply them. What is already hidden is not counted, so a folder you have dealt with is not offered again.
+
 ### The file for the whole computer
 
 It is read first, so a `.caveignore` in a workspace or folder can bring back what it hides with a `!` line. Two things are different from the other files:
@@ -49,8 +53,20 @@ The lines are read in order, and for any file or folder **the last line that mat
 | `*/docs/.cave-notes` | `*` is one folder level here: the `.cave-notes` of any `docs` folder one level down |
 | `**/old` | `**` crosses folder levels: any `old`, anywhere |
 | `!keep.md` | a line that starts with `!` **brings back** what an earlier line ignored. It can be followed by `file:` or `folder:` too |
+| `*@notes` | `@notes` stands for the endings of **every file the app opens**: your note types (`.md` and any others you chose), `.canvas` and `.view`, in small or capital letters. Write `\@notes` for the text itself |
 
 A folder that matches is ignored together with everything in it, **unless a later `!` line brings something in it back**. Names are matched exactly as written (capital letters count).
+
+### Keeping only the files the app opens
+
+A folder of pictures, downloads or data with a few notes among them: to hide the other files and keep the notes, the canvases, the views and every folder, write
+
+```
+file:Pictures/**
+!file:Pictures/**/*@notes
+```
+
+The first line ignores every *file* below `Pictures` (folders are left alone, so the tree still shows them), the second brings back the files that end in one of the app's own endings. `@notes` follows the note types: add `.txt` to them and `.txt` files in there come back too. The **Suggested folders** list writes these lines for you.
 
 ### Keeping only some kinds of file
 

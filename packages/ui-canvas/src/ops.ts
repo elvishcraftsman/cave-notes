@@ -8,9 +8,12 @@ import { type Canvas, type CanvasEdge, type CanvasNode, type FileNode, type Grou
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface Point { x: number; y: number }
 
+/** The smallest box a node made from a diagram gets. */
 export const MIN_WIDTH = 60;
 export const MIN_HEIGHT = 40;
-export const DEFAULT_TEXT_SIZE = { width: 250, height: 60 } as const;
+/** The smallest a node can be resized to, by hand or in the properties pane. */
+export const MIN_SIZE = 1;
+export const DEFAULT_TEXT_SIZE = { width: 250, height: 50 } as const;
 /** A page card starts small: its name and where it is. Expanded it shows the page itself. */
 export const DEFAULT_FILE_SIZE = { width: 260, height: 72 } as const;
 export const EXPANDED_FILE_SIZE = { width: 420, height: 380 } as const;
@@ -30,16 +33,16 @@ export const SHAPE_NAMES: Readonly<Record<Shape, string>> = { rounded: 'Rounded'
 
 /** The shapes that can be put on the canvas from the shape menu: a note card with a `shape`, so it can hold text too. */
 export const SHAPE_PRESETS: ReadonlyArray<{ label: string; glyph: string; shape: Shape; width: number; height: number }> = [
-  { label: 'Rectangle', glyph: '▭', shape: 'rectangle', width: 168, height: 96 },
-  { label: 'Rounded Rectangle', glyph: '▢', shape: 'rounded', width: 168, height: 96 },
-  { label: 'Circle', glyph: '○', shape: 'ellipse', width: 120, height: 120 },
-  { label: 'Ellipse', glyph: '⬭', shape: 'ellipse', width: 168, height: 96 },
-  { label: 'Pill', glyph: '⊂⊃', shape: 'pill', width: 168, height: 72 },
-  { label: 'Diamond', glyph: '◇', shape: 'diamond', width: 144, height: 144 },
-  { label: 'Triangle', glyph: '△', shape: 'triangle', width: 144, height: 120 },
-  { label: 'Hexagon', glyph: '⬡', shape: 'hexagon', width: 168, height: 120 },
-  { label: 'Parallelogram', glyph: '▱', shape: 'parallelogram', width: 192, height: 96 },
-  { label: 'Star', glyph: '☆', shape: 'star', width: 144, height: 144 },
+  { label: 'Rectangle', glyph: '▭', shape: 'rectangle', width: 175, height: 100 },
+  { label: 'Rounded Rectangle', glyph: '▢', shape: 'rounded', width: 175, height: 100 },
+  { label: 'Circle', glyph: '○', shape: 'ellipse', width: 125, height: 125 },
+  { label: 'Ellipse', glyph: '⬭', shape: 'ellipse', width: 175, height: 100 },
+  { label: 'Pill', glyph: '⊂⊃', shape: 'pill', width: 175, height: 75 },
+  { label: 'Diamond', glyph: '◇', shape: 'diamond', width: 150, height: 150 },
+  { label: 'Triangle', glyph: '△', shape: 'triangle', width: 150, height: 125 },
+  { label: 'Hexagon', glyph: '⬡', shape: 'hexagon', width: 175, height: 125 },
+  { label: 'Parallelogram', glyph: '▱', shape: 'parallelogram', width: 200, height: 100 },
+  { label: 'Star', glyph: '☆', shape: 'star', width: 150, height: 150 },
 ];
 export const BORDER_STYLES = ['solid', 'dashed', 'dotted', 'none'] as const;
 export type BorderStyle = (typeof BORDER_STYLES)[number];
@@ -253,7 +256,7 @@ export function moveNodes(canvas: Canvas, ids: readonly string[], dx: number, dy
 
 /** Give a node a new box, no smaller than the minimum. */
 export function resizeNode(canvas: Canvas, id: string, rect: Rect): Canvas {
-  const r = { ...rect, width: Math.max(MIN_WIDTH, rect.width), height: Math.max(MIN_HEIGHT, rect.height) };
+  const r = { ...rect, width: Math.max(MIN_SIZE, rect.width), height: Math.max(MIN_SIZE, rect.height) };
   return mapNodes(canvas, (n) => (n.id === id ? { ...n, ...r } : n));
 }
 

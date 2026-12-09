@@ -689,6 +689,17 @@ export interface IgnoreFileInfo {
   insideWorkspace?: boolean;
 }
 
+/** A folder of a workspace that holds mostly files the app does not open: worth hiding all but its notes. */
+export interface IgnoreSuggestion {
+  /** the folder, from the top of the workspace, with `/` */
+  folder: string;
+  /** files in it (at any depth) that the app does not open, and those it does (notes, canvases, views) */
+  other: number;
+  notes: number;
+  /** the lines of the workspace's `.caveignore` that hide the other files and keep the notes and the folders */
+  lines: string[];
+}
+
 export interface Settings {
   theme: 'dark' | 'light';
   recent: string[];
@@ -900,6 +911,8 @@ export interface MainApi {
   ignoredWorkspaces(roots: string[]): Promise<string[]>;
   /** Every `.caveignore` to show in the settings: the whole computer's, the workspace's and those in other folders. */
   listIgnoreFiles(workspaceRoot: string | null): Promise<IgnoreFileInfo[]>;
+  /** Folders of an open workspace that are mostly files the app does not open (`exts`: the endings it does open). */
+  suggestIgnoreFolders(workspaceRoot: string, exts: string[]): Promise<IgnoreSuggestion[]>;
   /** Write a `.caveignore` (made when it is not there), and have open workspaces and the search for workspaces look again. */
   saveIgnoreFile(file: string, text: string): Promise<void>;
   /** Delete a `.caveignore`. */
@@ -1159,7 +1172,7 @@ export interface RawBridge {
 
 export const MAIN_METHODS = [
   'chooseWorkspace', 'getSettings', 'setSettings', 'attachWorkspace', 'detachWorkspace', 'openPath', 'appConfigFolder', 'showInFolder', 'openExternal', 'updateStatus', 'checkForUpdate', 'checkForLaterUpdate', 'installUpdate', 'restartApp', 'bootInfo', 'restoreTrash', 'rendererReady', 'inspectAt', 'toggleDevTools', 'customCss', 'customCssFile', 'previousVersions',
-  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'frameUrl', 'htmlScriptsKnown', 'allowHtmlScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'exportPdfParts', 'getDisplays', 'presentStart', 'presentGo', 'presentStop', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
+  'workspaceStatus', 'promoteFolder', 'removeWorkspace', 'scanWorkspaces', 'ignoredWorkspaces', 'listIgnoreFiles', 'suggestIgnoreFolders', 'saveIgnoreFile', 'deleteIgnoreFile', 'addIgnoreFolder', 'trash', 'setTitle', 'setTheme', 'closeNow', 'getWindowInit', 'setWindowTabs', 'newWindow', 'moveTabToWindow', 'revealPath', 'fileIcon', 'runScript', 'stopScript', 'forgetScriptApprovals', 'permissionAnswer', 'permissionReview', 'permissionsPending', 'permissionStatus', 'approvePlugin', 'noteScripts', 'frameUrl', 'htmlScriptsKnown', 'allowHtmlScripts', 'setHeaderColor', 'exportSettings', 'exportDocument', 'saveDataFile', 'exportPresentation', 'exportPdfParts', 'getDisplays', 'presentStart', 'presentGo', 'presentStop', 'getGlobalExportStyles', 'setGlobalExportStyles', 'bundledFonts', 'saveFonts', 'installFonts', 'importSettings', 'isFile', 'quickReadFile', 'quickWriteFile', 'docsFolder', 'saveDocsZip', 'getGlobalStyleFiles', 'pickImportFiles', 'readPluginSource', 'logSources', 'readLog',
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
 export const WORKER_METHODS = [
