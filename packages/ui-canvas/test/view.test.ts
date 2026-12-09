@@ -356,15 +356,30 @@ describe('a selected arrow and the toolbar', () => {
     // the arrow runs at y = 250 on the screen, from x 200 to 400; the toolbar is 38px tall in a window without layout
     expect(parseFloat(tb.style.top) + 38).toBeLessThanOrEqual(250);
     view.select(['a']);
-    // card a's top is at 200; its dot for arrows reaches 26px above that
-    expect(parseFloat(tb.style.top) + 38).toBeLessThanOrEqual(200 - 26);
+    // card a's top is at 200; its dot for arrows reaches 18px above that
+    expect(parseFloat(tb.style.top) + 38).toBeLessThanOrEqual(200 - 18);
     // no room above: below it
     view.setViewport({ x: 0, y: 0, zoom: 1 });
-    expect(parseFloat(tb.style.top)).toBeGreaterThanOrEqual(100 + 26);
+    expect(parseFloat(tb.style.top)).toBeGreaterThanOrEqual(100 + 18);
   });
 });
 
 describe('picking up by the edge, and double clicks', () => {
+  it('selecting a card does not draw its text again (a click whose element goes away between press and release is lost)', () => {
+    const body = nodeEl('a').querySelector('.cv-body')!;
+    const before = body.firstChild;
+    ptr('pointerdown', nodeEl('a'), 50, 50);
+    ptr('pointerup', view.root, 50, 50);
+    expect(view.selected).toEqual(['a']);
+    expect(body.firstChild).toBe(before);
+  });
+
+  it('the text of a card can be set from outside (the sidebar)', () => {
+    view.setText('a', 'new words');
+    expect(changes[0]!.nodes[0]).toMatchObject({ text: 'new words' });
+    expect(nodeEl('a').querySelector('.cv-body')!.textContent).toBe('new words');
+  });
+
   it('a double click aimed at the canvas over a card (the pointer is held by the canvas) edits the card, and makes nothing', () => {
     view.root.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 190, clientY: 95 }));
     expect(changes).toHaveLength(0);

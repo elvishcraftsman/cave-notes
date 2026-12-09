@@ -80,6 +80,7 @@ The picture is stored by its path, so it follows nothing: if the file is moved o
 - **An arrow on its own:** the ↗ button on the left, or **Add Arrow Here** in the right-click menu of empty canvas, puts an arrow on the canvas that joins nothing. Drag it by its line to move it.
 - **Move an end:** select the arrow and drag the dot at either end onto another card or another side of the same one, or onto empty canvas to take it off its card.
 - **Copy, paste, duplicate:** an arrow can be copied and pasted by itself (**Ctrl+C**, **Ctrl+V**, **Ctrl+D**). An end that was on a card that is not copied with it becomes a free end, where it was.
+- **Several arrows at one place:** a dot can start any number of arrows, also a second one the same way between the same cards. Arrows that follow exactly the same path are drawn side by side, so each can be seen and picked. Arrows that leave (or reach) the same side of a card for different places meet it at one shared point, unless you set an arrow's **Ends** to *Side by side with other arrows* (in the sidebar, or the right-click menu): then it meets the card at a point of its own beside the others. The choice is stored in a field of the arrow, `separateEnds`, that Obsidian ignores.
 - **Label it:** double-click the arrow, or **Edit Label** in the right-click menu.
 - **Arrowheads:** select the arrow and press the arrow button in the little bar above it, or the arrowheads button in the sidebar. Each press goes to the next of four looks: `→` an arrowhead at the far end, `←` at the near end, `↔` at both, `—` at neither.
 - **Colour:** the little bar above a selected arrow or card offers the six preset colours; the sidebar offers any colour.
@@ -103,6 +104,7 @@ With a canvas open, the right sidebar's first tab is **Objects** (instead of Out
 | Fill colour | the inside of the card. A preset colour tints the card softly; any other colour fills it solidly, with black or white text, whichever reads better. *No colour* is the normal card |
 | Shape | rounded (the normal one), square corners, pill, ellipse, diamond, triangle, hexagon, parallelogram or star. A group is rounded or square |
 | Border | default, solid, dashed, dotted or none; and its width |
+| Text | of a note card or shape: type here or in the card itself, and the other follows |
 | Name | of a group |
 | Address | of a link card |
 | Label, colour, arrowheads | of an arrow |

@@ -1,4 +1,4 @@
-import { BORDER_STYLES, DEFAULT_LINE_WIDTH, LINE_STYLES, lineStyleOf, lineWidthOf, NODE_KIND, PRESET_COLORS, PRESET_NAMES, SHAPES, SHAPE_NAMES, arrowGlyph, borderStyleOf, cssColor, describeNode, objectTree, shapeOf, type CanvasEdge, type CanvasNode, type CanvasView } from '@cave-notes/ui-canvas';
+import { BORDER_STYLES, DEFAULT_LINE_WIDTH, LINE_STYLES, lineStyleOf, lineWidthOf, NODE_KIND, PRESET_COLORS, PRESET_NAMES, SHAPES, SHAPE_NAMES, arrowGlyph, borderStyleOf, cssColor, describeNode, objectTree, separateEnds, shapeOf, type CanvasEdge, type CanvasNode, type CanvasView } from '@cave-notes/ui-canvas';
 import type { JSX } from 'preact';
 import type { Controller } from '../controller';
 
@@ -99,6 +99,21 @@ function Properties({ cv }: { cv: CanvasView }): JSX.Element | null {
           <Num label="Height" value={one.height} min={1} disabled={off} onSet={(v) => cv.setBox(one.id, { height: v })} />
         </div>
       )}
+      {one?.type === 'text' && (
+        <label class="cv-field">
+          <span>Text</span>
+          <textarea
+            class="cv-text-field"
+            rows={4}
+            spellcheck={true}
+            value={one.text}
+            disabled={off}
+            onInput={(e) => cv.setText(one.id, (e.currentTarget as HTMLTextAreaElement).value)}
+            // the keys are the text box's own (Ctrl+Z undoes typing here, not a change of the page)
+            onKeyDown={(e) => e.stopPropagation()}
+          />
+        </label>
+      )}
       {one?.type === 'group' && (
         <label class="cv-field">
           <span>Name</span>
@@ -173,6 +188,13 @@ function EdgeProps({ cv, edge, count, off, note }: { cv: CanvasView; edge: Canva
         <span>Arrowheads</span>
         <button type="button" class="pill-button small" disabled={off} onClick={() => cv.cycleArrowheads()} title="One end, the other end, both, none">{arrowGlyph(edge)} Change</button>
       </div>
+      <label class="cv-field" title="Where several arrows meet a card at the same side: at one shared point, or each at a point of its own. Arrows that follow exactly the same path are always side by side.">
+        <span>Ends</span>
+        <select disabled={off} value={separateEnds(edge) ? 'apart' : 'shared'} onChange={(e) => cv.setSeparateEnds((e.currentTarget as HTMLSelectElement).value === 'apart')}>
+          <option value="shared">Shared point with other arrows</option>
+          <option value="apart">Side by side with other arrows</option>
+        </select>
+      </label>
       <label class="cv-field">
         <span>Line</span>
         <select disabled={off} value={lineStyleOf(edge)} onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; cv.patchSelectedEdges({ lineStyle: v === 'solid' ? undefined : v }); }}>

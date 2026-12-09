@@ -43,7 +43,15 @@ export function createCanvasHost(ctl: Controller): CanvasEditorHost {
           el.classList.add('cv-md');
         };
         draw(node.text);
-        return { update: draw, focus() {}, destroy: () => el.replaceChildren() };
+        // drawn again only when the text changed: the canvas asks on every redraw (a click that selects the card is one), and
+        // an element taken away between the press and the release of a click loses the click, and so the double click
+        let shown = node.text;
+        const update = (text: string): void => {
+          if (text === shown) return;
+          shown = text;
+          draw(text);
+        };
+        return { update, focus() {}, destroy: () => el.replaceChildren() };
       }
       // the page editor in a card: the same editing as anywhere (live preview, lists, links), without the page-only extras
       const ed = new NoteEditor({

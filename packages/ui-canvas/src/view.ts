@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -58,7 +58,7 @@ export function plainHost(onChange: (c: Canvas) => void = () => {}): CanvasHost 
       if (!opts.edit) {
         el.style.whiteSpace = 'pre-wrap'; // every line break of the text is one
         el.textContent = node.text;
-        return { update: (t) => void (el.textContent = t), focus() {}, destroy: () => void (el.textContent = '') };
+        return { update: (t) => void (el.textContent !== t && (el.textContent = t)), focus() {}, destroy: () => void (el.textContent = '') };
       }
       const ta = document.createElement('textarea');
       ta.className = 'cv-plain-edit';
@@ -105,7 +105,7 @@ const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 const EDGE_OUT = 4;
 const EDGE_IN = 6;
 /** How far outside a card (pixels of the screen) the pointer shows its dots for arrows: as far as the dots reach. */
-const PORT_REACH = 36;
+const PORT_REACH = 28;
 /** Shapes drawn by cutting out a polygon (the others are boxes with rounded corners). */
 const POLY_SHAPES = new Set(['diamond', 'triangle', 'hexagon', 'parallelogram', 'star']);
 /** The kind of data a copy of canvas cards is put on the clipboard as (with plain text beside it for other programs). */
@@ -150,6 +150,8 @@ export class CanvasView {
   private editFits = true;
   /** the card the pointer is near: its dots for drawing arrows show */
   private hoverNode: string | null = null;
+  /** where every arrow runs (arrows that meet a card side by side moved apart), for the canvas it was worked out for */
+  private layout: { canvas: Canvas; geo: Map<string, ReturnType<typeof edgeGeometry>> } | null = null;
   private growQueued = false;
   /** where the pointer last was over the canvas (window coordinates), for pasting there */
   private hover: Point | null = null;
@@ -313,6 +315,13 @@ export class CanvasView {
   }
 
   // ---- what the properties pane does to the selection
+
+  /** Set the text of a note card (from the sidebar): the card shows it at once, also while it is being written in. */
+  setText(id: string, text: string): void {
+    const n = nodeById(this.canvas, id);
+    if (this.readOnly || !n || n.type !== 'text' || n.text === text) return;
+    this.commit(updateNode(this.canvas, id, { text }));
+  }
 
   /** Change fields of the selected nodes (colour, shape, border, a group's label ...). A field set to `undefined` is taken out. */
   patchSelectedNodes(patch: Record<string, unknown>): void {
@@ -676,8 +685,14 @@ export class CanvasView {
   }
 
   private edgeEnds(e: CanvasEdge): { geo: ReturnType<typeof edgeGeometry> } | null {
-    const geo = edgeGeometryOf(this.canvas, e);
+    if (this.layout?.canvas !== this.canvas) this.layout = { canvas: this.canvas, geo: layoutEdges(this.canvas) };
+    const geo = this.layout.geo.get(e.id) ?? edgeGeometryOf(this.canvas, e);
     return geo ? { geo } : null;
+  }
+
+  /** Set the selected arrows to meet their cards at points of their own (side by side), or at the points they share with other arrows. */
+  setSeparateEnds(on: boolean): void {
+    this.patchSelectedEdges({ separateEnds: on ? true : undefined });
   }
 
   /** The node under a point (a little beyond its edge counts, so the dots on its sides can be hit) and its side nearest the point. */
@@ -901,8 +916,8 @@ export class CanvasView {
       if (b) boxes.push(b);
     }
     const box = boundsOf(boxes) ?? { x: 0, y: 0, width: 0, height: 0 };
-    // what stands out of a card (the dots for arrows, 26px out) or of an arrow (its ends): a gap that keeps them free
-    const gap = nodes.length === 1 && edges.length === 0 ? 30 : 12;
+    // what stands out of a card (the dots for arrows, 18px out) or of an arrow (its ends): a gap that keeps them free
+    const gap = nodes.length === 1 && edges.length === 0 ? 22 : 12;
     const s = this.size();
     const h = tb.offsetHeight || 38;
     const w = tb.offsetWidth || 0;
@@ -1756,6 +1771,8 @@ export class CanvasView {
     if (edges.length > 0 && nodes.length === 0) {
       const e = edges[0] as CanvasEdge;
       items.push({ label: 'Edit Label', run: () => this.editEdgeLabel(e) }, { label: `Arrowheads (${arrowGlyph(e)}): Next`, run: () => this.cycleArrowheads() });
+      const apart = edges.every((x) => separateEnds(x));
+      items.push({ label: apart ? 'Ends: Share Points with Other Arrows' : 'Ends: Side by Side with Other Arrows', run: () => this.setSeparateEnds(!apart) });
     }
     if (nodes.length > 0 || edges.length > 0) {
       sep();

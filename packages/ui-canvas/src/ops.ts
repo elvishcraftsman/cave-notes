@@ -175,6 +175,101 @@ export function edgeGeometryOf(canvas: Canvas, e: CanvasEdge): EdgeGeometry | nu
   return curveBetween(side(a, e.fromSide, auto.from), side(b, e.toSide, auto.to));
 }
 
+/** How far apart arrows that meet a card side by side are, in canvas units. */
+export const EDGE_SPACING = 14;
+
+/** Does this arrow meet its cards at a point of its own, beside the other arrows there (a field `separateEnds`)? */
+export const separateEnds = (e: Record<string, unknown>): boolean => e.separateEnds === true;
+
+type End = { node: CanvasNode | null; side: Side | null; at: Point };
+
+/** Where the two ends of an arrow are before any are moved apart: the middle of a side of a card, or a free point. */
+function endsOf(canvas: Canvas, e: CanvasEdge): { from: End; to: End } | null {
+  const a = endOf(canvas, e, 'from');
+  const b = endOf(canvas, e, 'to');
+  if (!a || !b) return null;
+  const box = (x: { node: CanvasNode } | { at: Point }): Rect => ('node' in x ? x.node : { ...x.at, width: 0, height: 0 });
+  const auto = sidesBetween(box(a), box(b));
+  const end = (x: typeof a, given: Side | undefined, fallback: Side): End => ('node' in x ? { node: x.node, side: given ?? fallback, at: anchor(x.node, given ?? fallback) } : { node: null, side: null, at: x.at });
+  return { from: end(a, e.fromSide, auto.from), to: end(b, e.toSide, auto.to) };
+}
+
+/**
+ * Where every arrow runs, with arrows that meet a card at the same side moved apart along it where they should not overlap:
+ * - arrows that follow exactly the same path (between the same sides of the same cards, either way) are always drawn side by
+ *   side, so each can be seen and picked;
+ * - arrows that leave or reach a side for different places share its middle, unless an arrow is set to `separateEnds`: then
+ *   it meets the side at a point of its own.
+ * Along a side the points are in the order of where the arrows go, so they do not cross.
+ */
+export function layoutEdges(canvas: Canvas): Map<string, EdgeGeometry> {
+  const ends = new Map<string, { from: End; to: End }>();
+  for (const e of canvas.edges) {
+    const x = endsOf(canvas, e);
+    if (x) ends.set(e.id, x);
+  }
+  // the same path, whichever way the arrow points: the nth arrow on a path that shares has the nth shared point
+  const key = (x: End): string => (x.node ? `${x.node.id}:${x.side}` : `${Math.round(x.at.x)},${Math.round(x.at.y)}`);
+  const seen = new Map<string, number>();
+  const slotOf = new Map<string, string>();
+  for (const e of canvas.edges) {
+    const x = ends.get(e.id);
+    if (!x) continue;
+    if (separateEnds(e)) { slotOf.set(e.id, `own:${e.id}`); continue; }
+    const path = [key(x.from), key(x.to)].sort().join('|');
+    const n = seen.get(path) ?? 0;
+    seen.set(path, n + 1);
+    slotOf.set(e.id, `shared:${n}`);
+  }
+  // the ends at each side of each card, gathered into the points they share
+  const at = new Map<string, Map<string, { ends: Array<{ id: string; end: 'from' | 'to' }>; toward: number[] }>>();
+  for (const e of canvas.edges) {
+    const x = ends.get(e.id);
+    if (!x) continue;
+    for (const end of ['from', 'to'] as const) {
+      const here = x[end];
+      const there = x[end === 'from' ? 'to' : 'from'];
+      if (!here.node || !here.side) continue;
+      const k = key(here);
+      const slots = at.get(k) ?? new Map();
+      at.set(k, slots);
+      const slot = slotOf.get(e.id) as string;
+      const s = slots.get(slot) ?? { ends: [], toward: [] };
+      slots.set(slot, s);
+      s.ends.push({ id: e.id, end });
+      s.toward.push(here.side === 'top' || here.side === 'bottom' ? there.at.x : there.at.y);
+    }
+  }
+  const shift = new Map<string, number>(); // "id:end" -> how far along the side
+  for (const slots of at.values()) {
+    if (slots.size < 2) continue;
+    const first = [...slots.values()][0]!.ends[0]!;
+    const x = ends.get(first.id)![first.end];
+    const n = x.node!;
+    const len = x.side === 'top' || x.side === 'bottom' ? n.width : n.height;
+    const gap = Math.min(EDGE_SPACING, len / (slots.size + 1));
+    const avg = (v: number[]): number => v.reduce((t, y) => t + y, 0) / v.length;
+    const order = [...slots.entries()].sort((p, q) => avg(p[1].toward) - avg(q[1].toward) || (p[0] < q[0] ? -1 : 1));
+    order.forEach(([, s], i) => {
+      const off = (i - (order.length - 1) / 2) * gap;
+      for (const en of s.ends) shift.set(`${en.id}:${en.end}`, off);
+    });
+  }
+  const out = new Map<string, EdgeGeometry>();
+  for (const e of canvas.edges) {
+    const x = ends.get(e.id);
+    if (!x) continue;
+    const place = (end: 'from' | 'to'): Point & { side: Side | null } => {
+      const p = x[end];
+      const off = shift.get(`${e.id}:${end}`) ?? 0;
+      const along = p.side === 'top' || p.side === 'bottom' ? { x: off, y: 0 } : { x: 0, y: off };
+      return { x: p.at.x + along.x, y: p.at.y + along.y, side: p.side };
+    };
+    out.set(e.id, curveBetween(place('from'), place('to')));
+  }
+  return out;
+}
+
 /** The default length of an arrow drawn on its own. */
 export const FREE_EDGE_LENGTH = 150;
 
@@ -342,7 +437,7 @@ export function addEdge(canvas: Canvas, fromNode: string, toNode: string, opts: 
   const auto = sidesBetween(a, b);
   const fromSide = opts.fromSide ?? auto.from;
   const toSide = opts.toSide ?? auto.to;
-  if (canvas.edges.some((e) => e.fromNode === fromNode && e.toNode === toNode && (e.fromSide ?? auto.from) === fromSide && (e.toSide ?? auto.to) === toSide)) return { canvas, id: null };
+  // a second arrow the same way is allowed: arrows on the same path are drawn side by side (see `layoutEdges`)
   const id = newId(canvas, opts.random);
   const edge: CanvasEdge = { id, fromNode, fromSide, toNode, toSide, toEnd: 'arrow' };
   return { canvas: { ...canvas, edges: [...canvas.edges, edge] }, id };

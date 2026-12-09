@@ -75,11 +75,11 @@ describe('adding', () => {
     expect(canvas.nodes.findIndex((n) => n.id === id)).toBeLessThan(canvas.nodes.findIndex((n) => n.id === 'b'));
   });
 
-  it('an edge picks facing sides, and a node cannot be joined to itself or twice the same way', () => {
+  it('an edge picks facing sides, a node cannot be joined to itself, and a second arrow the same way is allowed', () => {
     const one = C.addEdge(base(), 'b', 'a', { random: seq() });
     expect(one.canvas.edges.at(-1)).toMatchObject({ fromNode: 'b', fromSide: 'left', toNode: 'a', toSide: 'right', toEnd: 'arrow' });
     expect(C.addEdge(base(), 'a', 'a').id).toBeNull();
-    expect(C.addEdge(base(), 'a', 'b').id).toBeNull(); // e1 already joins them (sides left unset mean "facing")
+    expect(C.addEdge(base(), 'a', 'b', { random: seq() }).id).not.toBeNull(); // beside e1, which already joins them
     expect(C.addEdge(base(), 'a', 'nope').id).toBeNull();
     expect(C.addEdge(base(), 'a', 'b', { fromSide: 'bottom', toSide: 'bottom', random: seq() }).id).not.toBeNull();
   });
@@ -172,6 +172,31 @@ describe('geometry', () => {
     c.nodes.push({ id: 'half', type: 'text', text: '', x: 450, y: 20, width: 100, height: 60 });
     expect(C.membersOf(c, 'g').map((n) => n.id)).toEqual(['a', 'b']);
     expect(C.membersOf(c, 'a')).toEqual([]);
+  });
+
+  it('arrows on the same path are drawn side by side; arrows to different places share a point unless set apart', () => {
+    const card = (id: string, x: number, y: number): C.CanvasNode => ({ id, type: 'text', text: '', x, y, width: 100, height: 100 });
+    const c: C.Canvas = {
+      nodes: [card('a', 0, 0), card('b', 300, 0), card('c', 300, 300)],
+      edges: [
+        { id: 'ab1', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' },
+        { id: 'ab2', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' },
+        { id: 'ba', fromNode: 'b', fromSide: 'left', toNode: 'a', toSide: 'right' },
+      ],
+    };
+    let L = C.layoutEdges(c);
+    const ys = ['ab1', 'ab2'].map((id) => L.get(id)!.from.y);
+    expect(ys).toEqual([36, 50]); // three arrows on one path: 14 apart, around the middle (50)
+    expect(L.get('ba')!.to.y).toBe(64);
+    for (const id of ['ab1', 'ab2']) expect(L.get(id)!.to.y).toBe(L.get(id)!.from.y); // parallel, not crossing
+
+    const fan: C.Canvas = { nodes: c.nodes, edges: [{ id: 'ab', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }, { id: 'ac', fromNode: 'a', fromSide: 'right', toNode: 'c', toSide: 'left' }] };
+    L = C.layoutEdges(fan);
+    expect(L.get('ab')!.from).toEqual(L.get('ac')!.from); // they share the point they leave from
+    const apart = C.updateEdge(fan, 'ac', { separateEnds: true });
+    L = C.layoutEdges(apart);
+    expect(L.get('ab')!.from.y).toBe(43); // the one going higher is higher
+    expect(L.get('ac')!.from.y).toBe(57);
   });
 
   it('an arrow copied on its own keeps its shape, with free ends where its cards were', () => {

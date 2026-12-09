@@ -66,13 +66,13 @@ export const CANVAS_CSS = `
 .cv-h-sw { left: -6px; bottom: -6px; cursor: nesw-resize; } .cv-h-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
 .cv-h-n { left: calc(50% - 5px); top: -6px; cursor: ns-resize; } .cv-h-s { left: calc(50% - 5px); bottom: -6px; cursor: ns-resize; }
 .cv-h-e { right: -6px; top: calc(50% - 5px); cursor: ew-resize; } .cv-h-w { left: -6px; top: calc(50% - 5px); cursor: ew-resize; }
-.cv-port { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--editor-bg, #fff); border: 2px solid var(--accent, #3584e4); box-sizing: border-box; cursor: crosshair; z-index: 3; }
-.cv-p-top { left: calc(50% - 8px); top: -26px; } .cv-p-bottom { left: calc(50% - 8px); bottom: -26px; }
-.cv-p-left { left: -26px; top: calc(50% - 8px); } .cv-p-right { right: -26px; top: calc(50% - 8px); }
+.cv-port { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--editor-bg, #fff); border: 2px solid var(--accent, #3584e4); box-sizing: border-box; cursor: crosshair; z-index: 3; }
+.cv-p-top { left: calc(50% - 6px); top: -18px; } .cv-p-bottom { left: calc(50% - 6px); bottom: -18px; }
+.cv-p-left { left: -18px; top: calc(50% - 6px); } .cv-p-right { right: -18px; top: calc(50% - 6px); }
 /* each dot is joined to its card by a short line, so it is plain which card a dot belongs to */
 .cv-port::after { content: ''; position: absolute; background: var(--accent, #3584e4); pointer-events: none; }
-.cv-p-top::after { left: 5px; top: 14px; width: 2px; height: 10px; } .cv-p-bottom::after { left: 5px; top: -12px; width: 2px; height: 10px; }
-.cv-p-left::after { left: 14px; top: 5px; width: 10px; height: 2px; } .cv-p-right::after { left: -12px; top: 5px; width: 10px; height: 2px; }
+.cv-p-top::after { left: 3px; top: 10px; width: 2px; height: 6px; } .cv-p-bottom::after { left: 3px; top: -8px; width: 2px; height: 6px; }
+.cv-p-left::after { left: 10px; top: 3px; width: 6px; height: 2px; } .cv-p-right::after { left: -8px; top: 3px; width: 6px; height: 2px; }
 .cv-file .cv-body, .cv-link .cv-body { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .cv-body, .cv-card-title, .cv-card-sub { white-space: normal; word-break: break-word; }
 .cv-file .cv-body { padding-right: 30px; }
