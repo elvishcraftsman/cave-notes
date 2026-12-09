@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, arrowEnds, borderStyleOf, cycleArrows, distributeNodes, shapeOf,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, distributeNodes, parseFragment, pasteFragment, shapeOf,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -100,6 +100,12 @@ type Mode =
 interface Target { id: string; side: Side }
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
+/** Shapes drawn by cutting out a polygon (the others are boxes with rounded corners). */
+const POLY_SHAPES = new Set(['diamond', 'triangle', 'hexagon', 'parallelogram', 'star']);
+/** The kind of data a copy of canvas cards is put on the clipboard as (with plain text beside it for other programs). */
+const CLIP_TYPE = 'application/x-cave-canvas';
+/** The last cards copied, for a clipboard that cannot carry our own kind of data. */
+let lastCopy: { text: string; json: string } | null = null;
 const MARGIN = 200; // how far outside the window nodes keep their content
 
 export class CanvasView {
@@ -134,6 +140,10 @@ export class CanvasView {
   private pointers = new Map<number, Point>();
   private pinch: { dist: number; vp: Viewport; center: Point } | null = null;
   private toolbarSig = '';
+  /** where the pointer last was over the canvas (window coordinates), for pasting there */
+  private hover: Point | null = null;
+  /** how many times in a row the same copy was pasted without a place, so each paste lands further along */
+  private pasteRun = { json: '', n: 0 };
   private sizeObserver: ResizeObserver | null = null;
 
   constructor(parent: HTMLElement, private host: CanvasHost, canvas: Canvas, opts: { readOnly?: boolean; grid?: number; embedded?: boolean } = {}) {
@@ -432,8 +442,11 @@ export class CanvasView {
     this.world.style.transform = `translate(${this.vp.x}px, ${this.vp.y}px) scale(${this.vp.zoom})`;
     // the dots of the background move and scale with the canvas
     this.root.style.setProperty('--cv-zoom', String(this.vp.zoom));
-    this.root.style.setProperty('--cv-x', `${this.vp.x}px`);
-    this.root.style.setProperty('--cv-y', `${this.vp.y}px`);
+    // a dot is drawn in the middle of its tile: shift the tiles by half a step so the dots sit on the grid points things snap to
+    const half = (this.step * this.vp.zoom) / 2;
+    this.root.style.setProperty('--cv-step', `${this.step}px`);
+    this.root.style.setProperty('--cv-x', `${this.vp.x - half}px`);
+    this.root.style.setProperty('--cv-y', `${this.vp.y - half}px`);
     this.root.classList.toggle('cv-readonly', this.readOnly);
     const seen = new Set<string>();
     let order = 0;
@@ -490,7 +503,7 @@ export class CanvasView {
       // the look of the card: its shape, and the style and width of its border (fields other programs leave alone)
       const shape = n.type === 'group' && !['rounded', 'rectangle'].includes(shapeOf(n)) ? 'rounded' : shapeOf(n);
       el.dataset.shape = shape;
-      rec.shape.className = `cv-shape cv-shape-${shape}`;
+      rec.shape.className = `cv-shape cv-shape-${shape}${POLY_SHAPES.has(shape) ? ' cv-shape-poly' : ''}`;
       const bs = borderStyleOf(n);
       if (bs) el.style.setProperty('--cv-bs', bs);
       else el.style.removeProperty('--cv-bs');
@@ -822,6 +835,8 @@ export class CanvasView {
     add('📝', 'Add a note card', () => this.addText(this.centre()));
     add('📄', 'Add a page or file', () => void this.addFile(this.centre()));
     add('🔗', 'Add a web link', () => void this.addLink(this.centre()));
+    const shapes = add('◇', 'Add a shape', () => this.shapeMenu(shapes));
+    shapes.setAttribute('aria-haspopup', 'menu');
     add('▣', 'Add a group', () => this.addEmptyGroup(this.centre()));
     const snap = add('⊞', 'Snap to the grid while moving and resizing', () => this.setSnap(!this.snapOn));
     this.btnSnap = snap;
@@ -896,6 +911,89 @@ export class CanvasView {
     this.commit(r.canvas);
     this.startEdit(r.id);
     return r.id;
+  }
+
+  /** Put a shape on the canvas (a note card of that shape, which can hold text too) and select it. */
+  addShape(at: Point, preset: (typeof SHAPE_PRESETS)[number]): string | null {
+    if (this.readOnly) return null;
+    const r = addShapeNode(this.canvas, at, preset.shape, preset, { grid: this.grid });
+    this.selection = new Set([r.id]);
+    this.commit(r.canvas);
+    return r.id;
+  }
+
+  /** The menu of shapes, opened from the shape button of the palette. */
+  private shapeMenu(anchorEl: HTMLElement): void {
+    if (this.readOnly) return;
+    const r = this.root.getBoundingClientRect();
+    const b = anchorEl.getBoundingClientRect();
+    const at = this.centre();
+    this.openMenu(
+      SHAPE_PRESETS.map((p) => ({ label: `${p.glyph}  ${p.label}`, run: () => void this.addShape(at, p) })),
+      { x: b.right - r.left + 6, y: b.top - r.top },
+    );
+  }
+
+  // ---- the clipboard
+
+  /** Put the selected cards (and the arrows between them) on the clipboard. True when there was something to copy. */
+  copySelection(data?: DataTransfer | null): boolean {
+    const ids = this.canvas.nodes.filter((n) => this.selection.has(n.id)).map((n) => n.id);
+    if (ids.length === 0) return false;
+    const frag = copyFragment(this.canvas, ids);
+    const json = JSON.stringify(frag);
+    const text = frag.nodes.map((n) => (n.type === 'text' ? n.text : n.type === 'file' ? n.file : n.type === 'link' ? n.url : typeof n.label === 'string' ? n.label : '')).filter((t) => t !== '').join('\n\n');
+    lastCopy = { text, json };
+    this.pasteRun = { json: '', n: 0 };
+    if (data) {
+      data.setData(CLIP_TYPE, json);
+      data.setData('text/plain', text);
+    }
+    return true;
+  }
+
+  /** Paste what a paste event carries. True when something was pasted. */
+  paste(data?: DataTransfer | null): boolean {
+    if (!data) return this.pasteFrom('', null);
+    return this.pasteFrom(data.getData(CLIP_TYPE), data.getData('text/plain'));
+  }
+
+  /** Ctrl+V: read the clipboard (the canvas's last copy when it cannot be read) and paste. */
+  private async pasteFromClipboard(): Promise<void> {
+    let plain: string | null = null;
+    try {
+      plain = (await navigator.clipboard?.readText()) ?? null;
+    } catch {
+      plain = null;
+    }
+    if (!this.destroyed) this.pasteFrom('', plain);
+  }
+
+  /**
+   * Paste cards copied from a canvas; plain text becomes a new note card. At the pointer when it is over the canvas, else a
+   * step along from the originals. `plain` null: the clipboard could not be read, so the canvas's own last copy is pasted.
+   */
+  private pasteFrom(own: string, plain: string | null): boolean {
+    if (this.readOnly) return false;
+    // our own copy, or the last one made when what is on the clipboard is still its text (or the clipboard cannot be read)
+    const json = own !== '' ? own : lastCopy && (plain === null || plain === lastCopy.text) ? lastCopy.json : '';
+    const frag = json ? parseFragment(json) : null;
+    const at = this.hover ? toCanvasPoint(this.vp, this.hover) : undefined;
+    if (frag) {
+      // pasting again and again without a place: each copy a step further along
+      this.pasteRun = this.pasteRun.json === json ? { json, n: this.pasteRun.n + 1 } : { json, n: 1 };
+      const step = this.grid > 0 ? this.grid : 30;
+      const r = pasteFragment(this.canvas, frag, at ? { at, grid: this.grid } : { offset: step * this.pasteRun.n, grid: this.grid });
+      if (r.ids.length === 0) return false;
+      this.selection = new Set(r.ids);
+      this.commit(r.canvas);
+      return true;
+    }
+    if (plain === null || plain.trim() === '') return false;
+    const r = addTextNode(this.canvas, at ?? this.centre(), plain, { grid: this.grid });
+    this.selection = new Set([r.id]);
+    this.commit(r.canvas);
+    return true;
   }
 
   async addFile(at: Point): Promise<void> {
@@ -1049,6 +1147,21 @@ export class CanvasView {
       this.addFiles(paths, toCanvasPoint(this.vp, this.pointOf(e)));
     });
     r.addEventListener('keydown', (e) => this.key(e));
+    r.addEventListener('pointermove', (e) => void (this.hover = this.pointOf(e)));
+    r.addEventListener('pointerleave', () => void (this.hover = null));
+    // copy, cut and paste of cards (Ctrl+C, Ctrl+X, Ctrl+V and the Edit menu): text being typed in a card is left to its editor
+    r.addEventListener('copy', (e) => {
+      if (this.editing || this.inField(e.target)) return;
+      if (this.copySelection(e.clipboardData)) { e.preventDefault(); e.stopPropagation(); }
+    });
+    r.addEventListener('cut', (e) => {
+      if (this.editing || this.inField(e.target) || this.readOnly) return;
+      if (this.copySelection(e.clipboardData)) { e.preventDefault(); e.stopPropagation(); this.deleteSelection(); }
+    });
+    r.addEventListener('paste', (e) => {
+      if (this.editing || this.inField(e.target)) return;
+      if (this.paste(e.clipboardData)) { e.preventDefault(); e.stopPropagation(); }
+    });
     r.addEventListener('contextmenu', (e) => {
       if (this.inControl(e.target)) return;
       e.preventDefault();
@@ -1391,6 +1504,15 @@ export class CanvasView {
       sep();
       items.push({ label: 'Select All', run: () => this.select(this.canvas.nodes.map((n) => n.id)) }, { label: 'Show Everything', run: () => this.fit() });
     }
+    if (!h.node && !h.edge) {
+      sep();
+      items.push({ label: 'Add Shape', head: true });
+      for (const p of SHAPE_PRESETS) items.push({ label: `${p.glyph}  ${p.label}`, run: () => void this.addShape(at, p) });
+    }
+    if (!h.node && !h.edge && lastCopy) {
+      sep();
+      items.push({ label: 'Paste Here', run: () => { this.hover = this.pointOf(ev); this.paste(null); } });
+    }
     const d = this.root.ownerDocument;
     // developer mode (the app sets data-developer-mode on <html>): a last item that opens the developer tools on what was right-clicked
     if (d.documentElement.dataset.developerMode === 'true') {
@@ -1398,6 +1520,13 @@ export class CanvasView {
       const where = { x: ev.clientX, y: ev.clientY };
       items.push({ label: 'Inspect', run: () => void setTimeout(() => d.dispatchEvent(new CustomEvent('cave:inspect', { detail: where })), 60) });
     }
+    this.openMenu(items, this.pointOf(ev));
+  }
+
+  /** Show a menu at a point of the window. */
+  private openMenu(items: Array<{ label: string; run?: () => void; danger?: boolean; head?: boolean; sep?: boolean }>, p: Point): void {
+    this.closeMenu();
+    const d = this.root.ownerDocument;
     const menu = d.createElement('div');
     menu.className = 'cv-menu';
     menu.setAttribute('role', 'menu');
@@ -1425,7 +1554,6 @@ export class CanvasView {
         menu.append(b);
       }
     }
-    const p = this.pointOf(ev);
     menu.style.left = `${p.x}px`;
     menu.style.top = `${p.y}px`;
     this.root.append(menu);
@@ -1479,6 +1607,19 @@ export class CanvasView {
     if (ev.key === 'Escape') {
       if (this.selection.size > 0) { this.selection.clear(); this.render(); handled(); }
       return;
+    }
+    if (mod && !ev.shiftKey && !ev.altKey && (ev.key.toLowerCase() === 'c' || ev.key.toLowerCase() === 'x')) {
+      const cut = ev.key.toLowerCase() === 'x';
+      if (cut && this.readOnly) return;
+      if (!this.copySelection(null)) return;
+      void navigator.clipboard?.writeText(lastCopy?.text ?? '').catch(() => {});
+      if (cut) this.deleteSelection();
+      return handled();
+    }
+    if (mod && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'v') {
+      if (this.readOnly) return;
+      void this.pasteFromClipboard();
+      return handled();
     }
     if (ev.key === '+' || ev.key === '=') { this.zoomBy(1.25); return handled(); }
     if (ev.key === '-' || ev.key === '_') { this.zoomBy(0.8); return handled(); }

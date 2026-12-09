@@ -16,6 +16,44 @@ const base = (): C.Canvas => ({
 });
 
 describe('adding', () => {
+  it('on a grid, a new card has all four sides on the grid', () => {
+    const { canvas } = C.addTextNode(C.emptyCanvas(), { x: 7, y: 5 }, '', { grid: 24, random: seq() });
+    const n = canvas.nodes[0]!;
+    for (const v of [n.x, n.y, n.width, n.height]) expect(Math.abs(v % 24)).toBe(0);
+  });
+
+  it('a shape is a note card with that shape', () => {
+    const { canvas } = C.addShapeNode(C.emptyCanvas(), { x: 0, y: 0 }, 'triangle', { width: 144, height: 120 }, { random: seq() });
+    expect(canvas.nodes[0]).toMatchObject({ type: 'text', text: '', shape: 'triangle', width: 144, height: 120, x: -72, y: -60 });
+    const r = C.addShapeNode(C.emptyCanvas(), { x: 0, y: 0 }, 'rounded', { width: 100, height: 100 }, { random: seq() });
+    expect(r.canvas.nodes[0]!.shape).toBeUndefined();
+  });
+
+  it('copying takes a group with what is in it and the arrows between them; pasting gives new ids', () => {
+    const c: C.Canvas = {
+      nodes: [
+        { id: 'g', type: 'group', x: 0, y: 0, width: 300, height: 300 },
+        { id: 'a', type: 'text', text: 'A', x: 10, y: 10, width: 50, height: 50 },
+        { id: 'b', type: 'text', text: 'B', x: 100, y: 100, width: 50, height: 50 },
+        { id: 'z', type: 'text', text: 'Z', x: 900, y: 900, width: 50, height: 50 },
+      ],
+      edges: [{ id: 'ab', fromNode: 'a', toNode: 'b' }, { id: 'az', fromNode: 'a', toNode: 'z' }],
+    };
+    const frag = C.copyFragment(c, ['g']);
+    expect(frag.nodes.map((n) => n.id)).toEqual(['g', 'a', 'b']);
+    expect(frag.edges.map((e) => e.id)).toEqual(['ab']);
+    const back = C.parseFragment(JSON.stringify(frag))!;
+    const r = C.pasteFragment(c, back, { at: { x: 1000, y: 1000 }, grid: 20, random: seq() });
+    expect(r.ids).toHaveLength(3);
+    expect(r.canvas.nodes).toHaveLength(7);
+    const g2 = r.canvas.nodes.find((n) => n.id === r.ids[0])!;
+    expect(g2).toMatchObject({ x: 860, y: 860 });
+    const e2 = r.canvas.edges[2]!;
+    expect(r.ids).toContain(e2.fromNode);
+    expect(r.ids).toContain(e2.toNode);
+    expect(C.parseFragment('hello')).toBeNull();
+  });
+
   it('a text node is centred on the point and can snap to a grid', () => {
     const { canvas, id } = C.addTextNode(C.emptyCanvas(), { x: 100, y: 100 }, 'hi', { random: seq() });
     expect(canvas.nodes[0]).toMatchObject({ id, type: 'text', text: 'hi', x: -25, y: 70, width: 250, height: 60 });
@@ -226,7 +264,8 @@ describe('looks, arrowheads and the list of objects', () => {
 
   it('reads shapes and border styles, ignoring what it does not know', () => {
     expect(shapeOf({ shape: 'diamond' })).toBe('diamond');
-    expect(shapeOf({ shape: 'star' })).toBe('rounded');
+    expect(shapeOf({ shape: 'star' })).toBe('star');
+    expect(shapeOf({ shape: 'blob' })).toBe('rounded');
     expect(borderStyleOf({ borderStyle: 'dotted' })).toBe('dotted');
     expect(borderStyleOf({})).toBeNull();
   });

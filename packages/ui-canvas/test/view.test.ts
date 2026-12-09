@@ -283,11 +283,49 @@ describe('the selection toolbar under a real mouse', () => {
   });
 });
 
+describe('the clipboard and shapes', () => {
+  const key = (k: string, extra: KeyboardEventInit = {}): void => void view.root.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
+
+  it('Ctrl+C and Ctrl+V copy the selected card and paste a copy', async () => {
+    view.select(['a']);
+    key('c', { ctrlKey: true });
+    key('v', { ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 0));
+    const last = changes[changes.length - 1]!;
+    expect(last.nodes).toHaveLength(3);
+    const copy = last.nodes[2]!;
+    expect(copy).toMatchObject({ type: 'text', text: 'one', x: 30, y: 30 });
+    expect(view.selected).toEqual([copy.id]);
+  });
+
+  it('Ctrl+X takes the card away and Ctrl+V puts it back', async () => {
+    view.select(['b']);
+    key('x', { ctrlKey: true });
+    expect(changes[changes.length - 1]!.nodes.map((n) => n.id)).toEqual(['a']);
+    key('v', { ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(changes[changes.length - 1]!.nodes.map((n) => n.type === 'text' && n.text)).toEqual(['one', 'two']);
+  });
+
+  it('the shape button offers shapes, and a shape is added selected', () => {
+    const btn = [...parent.querySelectorAll<HTMLElement>('.cv-palette .cv-btn')].find((b) => b.title === 'Add a shape')!;
+    btn.click();
+    const items = [...parent.querySelectorAll<HTMLElement>('.cv-menu-item')];
+    expect(items.map((i) => i.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Circle'), expect.stringContaining('Triangle'), expect.stringContaining('Rectangle')]));
+    items.find((i) => i.textContent?.includes('Triangle'))!.click();
+    const n = changes[changes.length - 1]!.nodes[2]!;
+    expect(n).toMatchObject({ type: 'text', shape: 'triangle' });
+    expect(view.selected).toEqual([n.id]);
+    expect(nodeEl(n.id).querySelector('.cv-shape')!.className).toContain('cv-shape-poly');
+  });
+});
+
 describe('background', () => {
   it('the dots move and scale with the canvas', () => {
     drag(view.root, [800, 500], [850, 530]);
-    expect(view.root.style.getPropertyValue('--cv-x')).toBe('50px');
-    expect(view.root.style.getPropertyValue('--cv-y')).toBe('30px');
+    // half a grid step back, so the dots (drawn in the middle of their tiles) sit on the grid points
+    expect(view.root.style.getPropertyValue('--cv-x')).toBe('38px');
+    expect(view.root.style.getPropertyValue('--cv-y')).toBe('18px');
     view.setViewport({ x: 0, y: 0, zoom: 2 });
     expect(view.root.style.getPropertyValue('--cv-zoom')).toBe('2');
   });

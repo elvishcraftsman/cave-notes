@@ -17,7 +17,11 @@ const stem = (path: string): string => (path.split('/').pop() ?? path).replace(/
 export function createCanvasHost(ctl: Controller): CanvasEditorHost {
   return {
     pref: {
-      get: (key) => localStorage.getItem(`cave-notes.canvas.${key}`) === '1',
+      // never chosen: snapping to the grid is on, view mode off
+      get: (key) => {
+        const v = localStorage.getItem(`cave-notes.canvas.${key}`);
+        return v === null ? key === 'snap' : v === '1';
+      },
       set: (key, value) => localStorage.setItem(`cave-notes.canvas.${key}`, value ? '1' : '0'),
     },
 

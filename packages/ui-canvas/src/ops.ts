@@ -24,9 +24,23 @@ export const DEFAULT_GROUP_SIZE = { width: 400, height: 300 } as const;
 // ---------------------------------------------------------------- looks
 
 /** Shapes of a card (a field `shape` that other programs ignore): the default is `rounded`. */
-export const SHAPES = ['rounded', 'rectangle', 'pill', 'ellipse', 'diamond'] as const;
+export const SHAPES = ['rounded', 'rectangle', 'pill', 'ellipse', 'diamond', 'triangle', 'hexagon', 'parallelogram', 'star'] as const;
 export type Shape = (typeof SHAPES)[number];
-export const SHAPE_NAMES: Readonly<Record<Shape, string>> = { rounded: 'Rounded', rectangle: 'Square corners', pill: 'Pill', ellipse: 'Ellipse', diamond: 'Diamond' };
+export const SHAPE_NAMES: Readonly<Record<Shape, string>> = { rounded: 'Rounded', rectangle: 'Square corners', pill: 'Pill', ellipse: 'Ellipse', diamond: 'Diamond', triangle: 'Triangle', hexagon: 'Hexagon', parallelogram: 'Parallelogram', star: 'Star' };
+
+/** The shapes that can be put on the canvas from the shape menu: a note card with a `shape`, so it can hold text too. */
+export const SHAPE_PRESETS: ReadonlyArray<{ label: string; glyph: string; shape: Shape; width: number; height: number }> = [
+  { label: 'Rectangle', glyph: '▭', shape: 'rectangle', width: 168, height: 96 },
+  { label: 'Rounded Rectangle', glyph: '▢', shape: 'rounded', width: 168, height: 96 },
+  { label: 'Circle', glyph: '○', shape: 'ellipse', width: 120, height: 120 },
+  { label: 'Ellipse', glyph: '⬭', shape: 'ellipse', width: 168, height: 96 },
+  { label: 'Pill', glyph: '⊂⊃', shape: 'pill', width: 168, height: 72 },
+  { label: 'Diamond', glyph: '◇', shape: 'diamond', width: 144, height: 144 },
+  { label: 'Triangle', glyph: '△', shape: 'triangle', width: 144, height: 120 },
+  { label: 'Hexagon', glyph: '⬡', shape: 'hexagon', width: 168, height: 120 },
+  { label: 'Parallelogram', glyph: '▱', shape: 'parallelogram', width: 192, height: 96 },
+  { label: 'Star', glyph: '☆', shape: 'star', width: 144, height: 144 },
+];
 export const BORDER_STYLES = ['solid', 'dashed', 'dotted', 'none'] as const;
 export type BorderStyle = (typeof BORDER_STYLES)[number];
 
@@ -154,12 +168,24 @@ export const snap = (v: number, grid: number): number => (grid > 0 ? Math.round(
 
 // ---------------------------------------------------------------- adding
 
-const place = (at: Point, size: { width: number; height: number }, grid: number): Rect => ({ x: snap(at.x - size.width / 2, grid), y: snap(at.y - size.height / 2, grid), ...size });
+/** A box of a size centred on a point. On a grid, its size and corner are whole grid steps, so all four sides sit on the grid. */
+const place = (at: Point, size: { width: number; height: number }, grid: number): Rect => {
+  const width = grid > 0 ? Math.max(grid, snap(size.width, grid)) : size.width;
+  const height = grid > 0 ? Math.max(grid, snap(size.height, grid)) : size.height;
+  return { x: snap(at.x - width / 2, grid), y: snap(at.y - height / 2, grid), width, height };
+};
 
 /** Add a text node centred on a point. */
 export function addTextNode(canvas: Canvas, at: Point, text = '', opts: { grid?: number; random?: () => number } = {}): { canvas: Canvas; id: string } {
   const id = newId(canvas, opts.random);
   const node: TextNode = { id, type: 'text', ...place(at, DEFAULT_TEXT_SIZE, opts.grid ?? 0), text };
+  return { canvas: { ...canvas, nodes: [...canvas.nodes, node] }, id };
+}
+
+/** Add a shape: a note card with a `shape` and no text yet, centred on a point. */
+export function addShapeNode(canvas: Canvas, at: Point, shape: Shape, size: { width: number; height: number }, opts: { grid?: number; random?: () => number } = {}): { canvas: Canvas; id: string } {
+  const id = newId(canvas, opts.random);
+  const node: TextNode = { id, type: 'text', ...place(at, size, opts.grid ?? 0), text: '', ...(shape === 'rounded' ? {} : { shape }) };
   return { canvas: { ...canvas, nodes: [...canvas.nodes, node] }, id };
 }
 
@@ -299,7 +325,51 @@ export function sendToBack(canvas: Canvas, ids: readonly string[]): Canvas {
  * they can be selected.
  */
 export function duplicateNodes(canvas: Canvas, ids: readonly string[], dx = 30, dy = 30, random?: () => number): { canvas: Canvas; ids: string[] } {
-  const source = canvas.nodes.filter((n) => ids.includes(n.id));
+  return insertCopies(canvas, canvas.nodes.filter((n) => ids.includes(n.id)), canvas.edges, dx, dy, random);
+}
+
+/** What is copied from a canvas: the nodes (a group with what is inside it) and the edges that join two of them. */
+export function copyFragment(canvas: Canvas, ids: readonly string[]): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const take = new Set(ids.filter((id) => nodeById(canvas, id)));
+  for (const id of [...take]) for (const m of membersOf(canvas, id)) take.add(m.id);
+  const nodes = canvas.nodes.filter((n) => take.has(n.id));
+  const edges = canvas.edges.filter((e) => take.has(e.fromNode) && take.has(e.toNode));
+  return { nodes, edges };
+}
+
+/**
+ * Put copied nodes on a canvas with new ids. Without a point they go a little below and to the right of where they were; with
+ * one, they are centred on it. On a grid, the copies land on it.
+ */
+export function pasteFragment(canvas: Canvas, frag: { nodes: readonly CanvasNode[]; edges: readonly CanvasEdge[] }, opts: { at?: Point; offset?: number; grid?: number; random?: () => number } = {}): { canvas: Canvas; ids: string[] } {
+  const box = boundsOf(frag.nodes);
+  if (!box) return { canvas, ids: [] };
+  const grid = opts.grid ?? 0;
+  const off = opts.offset ?? 30;
+  const to = opts.at ? { x: opts.at.x - box.width / 2, y: opts.at.y - box.height / 2 } : { x: box.x + off, y: box.y + off };
+  const dx = snap(to.x, grid) - box.x;
+  const dy = snap(to.y, grid) - box.y;
+  return insertCopies(canvas, frag.nodes, frag.edges, dx, dy, opts.random);
+}
+
+/** Read what `copyFragment` gave, as text (from the clipboard): null when it is not that. */
+export function parseFragment(text: string): { nodes: CanvasNode[]; edges: CanvasEdge[] } | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const obj = raw as { nodes?: unknown; edges?: unknown } | null;
+  if (!obj || typeof obj !== 'object' || !Array.isArray(obj.nodes)) return null;
+  const isNum = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+  const nodes = (obj.nodes as Array<Record<string, unknown>>).filter((n) => n && typeof n.id === 'string' && ['text', 'file', 'link', 'group'].includes(n.type as string) && isNum(n.x) && isNum(n.y) && isNum(n.width) && isNum(n.height)) as CanvasNode[];
+  if (nodes.length === 0) return null;
+  const edges = (Array.isArray(obj.edges) ? (obj.edges as Array<Record<string, unknown>>) : []).filter((e) => e && typeof e.id === 'string' && typeof e.fromNode === 'string' && typeof e.toNode === 'string') as CanvasEdge[];
+  return { nodes, edges };
+}
+
+function insertCopies(canvas: Canvas, source: readonly CanvasNode[], sourceEdges: readonly CanvasEdge[], dx: number, dy: number, random?: () => number): { canvas: Canvas; ids: string[] } {
   const map = new Map<string, string>();
   let work: Canvas = canvas;
   const nodes: CanvasNode[] = [];
@@ -311,7 +381,7 @@ export function duplicateNodes(canvas: Canvas, ids: readonly string[], dx = 30, 
     work = { ...work, nodes: [...work.nodes, copy] };
   }
   const edges: CanvasEdge[] = [];
-  for (const e of canvas.edges) {
+  for (const e of sourceEdges) {
     if (!map.has(e.fromNode) || !map.has(e.toNode)) continue;
     const id = newId({ ...work, edges: [...work.edges, ...edges] }, random);
     edges.push({ ...e, id, fromNode: map.get(e.fromNode) as string, toNode: map.get(e.toNode) as string });

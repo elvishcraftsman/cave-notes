@@ -3,7 +3,7 @@ export const CANVAS_CSS = `
 .cv-root { position: relative; width: 100%; height: 100%; min-height: 240px; overflow: hidden; outline: none; user-select: none; touch-action: none; cursor: grab;
   background-color: var(--editor-bg, var(--window-bg, #fff)); color: var(--editor-fg, var(--window-fg, #222));
   background-image: radial-gradient(circle, var(--cv-dot, rgba(128,128,128,.35)) 1px, transparent 1px);
-  background-size: calc(24px * var(--cv-zoom, 1)) calc(24px * var(--cv-zoom, 1)); background-position: var(--cv-x, 0) var(--cv-y, 0); }
+  background-size: calc(var(--cv-step, 24px) * var(--cv-zoom, 1)) calc(var(--cv-step, 24px) * var(--cv-zoom, 1)); background-position: var(--cv-x, 0) var(--cv-y, 0); }
 .cv-root input, .cv-root textarea, .cv-root .cm-editor { user-select: text; -webkit-user-select: text; }
 .cv-root:active { cursor: grabbing; }
 .cv-readonly .cv-port, .cv-readonly .cv-handle { display: none; }
@@ -22,18 +22,32 @@ export const CANVAS_CSS = `
 .cv-node[data-node] { --cv-edge-z: 1; }
 .cv-shape { position: absolute; inset: 0; box-sizing: border-box; pointer-events: none; border: var(--cv-bw, 2px) var(--cv-bs, solid) var(--cv-color, var(--cv-border, rgba(128,128,128,.55))); border-radius: 8px; background: var(--cv-bg, var(--cv-card, var(--card-bg, var(--editor-bg, #fff)))); background-image: var(--cv-img, none); background-size: var(--cv-img-size, cover); background-repeat: var(--cv-img-repeat, no-repeat); background-position: center; }
 .cv-shape-rectangle { border-radius: 0; } .cv-shape-pill { border-radius: 9999px; } .cv-shape-ellipse { border-radius: 50%; }
-.cv-shape-diamond { background-image: none; --cv-poly: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); border: 0; border-radius: 0; clip-path: var(--cv-poly); background: var(--cv-color, var(--cv-border, rgba(128,128,128,.55))); }
-.cv-shape-diamond::before { content: ''; position: absolute; inset: var(--cv-bw, 2px); clip-path: var(--cv-poly); background: var(--cv-bg, var(--cv-card, var(--card-bg, var(--editor-bg, #fff)))); background-image: var(--cv-img, none); background-size: var(--cv-img-size, cover); background-repeat: var(--cv-img-repeat, no-repeat); background-position: center; }
-.cv-node[style*="--cv-bs: none"] .cv-shape-diamond::before { inset: 0; }
+.cv-shape-diamond { --cv-poly: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.cv-shape-triangle { --cv-poly: polygon(50% 0, 100% 100%, 0 100%); }
+.cv-shape-hexagon { --cv-poly: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.cv-shape-parallelogram { --cv-poly: polygon(20% 0, 100% 0, 80% 100%, 0 100%); }
+.cv-shape-star { --cv-poly: polygon(50% 0, 61.2% 34.5%, 97.6% 34.5%, 68.2% 55.9%, 79.4% 90.5%, 50% 69.1%, 20.6% 90.5%, 31.8% 55.9%, 2.4% 34.5%, 38.8% 34.5%); }
+.cv-shape-poly { background-image: none; border: 0; border-radius: 0; clip-path: var(--cv-poly); background: var(--cv-color, var(--cv-border, rgba(128,128,128,.55))); }
+.cv-shape-poly::before { content: ''; position: absolute; inset: var(--cv-bw, 2px); clip-path: var(--cv-poly); background: var(--cv-bg, var(--cv-card, var(--card-bg, var(--editor-bg, #fff)))); background-image: var(--cv-img, none); background-size: var(--cv-img-size, cover); background-repeat: var(--cv-img-repeat, no-repeat); background-position: center; }
+.cv-node[style*="--cv-bs: none"] .cv-shape-poly::before { inset: 0; }
 .cv-node[style*="--cv-ink"] > .cv-body { color: var(--cv-ink); }
 .cv-node[data-image] > .cv-body { text-shadow: 0 0 3px var(--cv-card, var(--card-bg, var(--editor-bg, #fff))), 0 0 6px var(--cv-card, var(--card-bg, var(--editor-bg, #fff))); }
 .cv-md img, .cv-node .cv-md-img { max-width: 100%; height: auto; display: block; margin: 4px 0; border-radius: 4px; }
 .cv-node.cv-selected > .cv-shape { box-shadow: 0 0 0 3px var(--accent, #3584e4); }
-.cv-node.cv-selected > .cv-shape-diamond { box-shadow: none; background: var(--accent, #3584e4); }
-.cv-node.cv-selected > .cv-shape-diamond::before { inset: 3px; }
+.cv-node.cv-selected > .cv-shape-poly { box-shadow: none; background: var(--accent, #3584e4); }
+.cv-node.cv-selected > .cv-shape-poly::before { inset: 3px; }
 .cv-node[data-shape="ellipse"] > .cv-body { padding: 10% 14%; } .cv-node[data-shape="diamond"] > .cv-body { padding: 22% 25%; } .cv-node[data-shape="pill"] > .cv-body { padding: 6px 18px; }
+.cv-node[data-shape="triangle"] > .cv-body { padding: 45% 22% 6%; } .cv-node[data-shape="hexagon"] > .cv-body { padding: 8% 22%; }
+.cv-node[data-shape="parallelogram"] > .cv-body { padding: 6px 22%; } .cv-node[data-shape="star"] > .cv-body { padding: 36% 30% 24%; }
 .cv-body { position: absolute; inset: 0; overflow: auto; border-radius: 6px; padding: 6px 10px; }
 .cv-text .cv-body { cursor: text; }
+/* the text of a note card sits in its middle, both ways (\`safe\`: text taller than the card starts at its top and scrolls) */
+.cv-text > .cv-body { display: flex; flex-direction: column; justify-content: safe center; text-align: center; }
+.cv-text > .cv-body > * { flex: none; }
+.cv-text > .cv-body .cm-editor { height: auto !important; min-height: 0 !important; background: transparent; }
+.cv-text > .cv-body .cm-scroller { overflow: visible !important; }
+.cv-text > .cv-body .cm-editor .cm-content { max-width: none !important; margin: 0 !important; padding: 0 !important; text-align: center; }
+.cv-text > .cv-body .cm-line { text-align: center; }
 .cv-editing .cv-body { overflow: auto; }
 .cv-plain-edit { width: 100%; height: 100%; box-sizing: border-box; border: 0; resize: none; background: transparent; color: inherit; font: inherit; outline: none; }
 .cv-group > .cv-shape { background-color: var(--cv-bg, color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 8%, transparent)); border-style: var(--cv-bs, dashed); }
