@@ -60,10 +60,20 @@ keep the frontmatter and line endings, never write into a code block or take fro
 run again. Hostile answers from `run_js` must not pollute anything; hostile page values must reach `run_shell` only as
 environment variables, with the command line exactly as written and `argv` keeping its shape.
 
+**`plugins.harden.js`** starts rules by hand. `runPlugin` gets random text, selections, cursors and hostile answers: it
+never throws or writes to the workspace, a failure gives the text back unchanged, `heading_shift` never touches a fenced
+code block, and a tidy run twice changes nothing the second time. `runButton` refuses what it must and otherwise changes
+only the properties the rule names. `update_pages` gets page values chosen to break its query (`Acme" -kind:person`,
+`x OR kind:person`, `a,b`, `>0`, `$this`, empty): it touches exactly the pages they name, at most `limit`, never the page
+that started it, and finds nothing to do the second time; `renderQuery` is checked against the real query parser.
+
 **`parsing.harden.js`** fuzzes what a person types: any rules file is read into rules or reported mistakes without
 an exception; any expression, template or schedule gives a value or a mistake in words (a plain `Error`), never a
 `TypeError` or a hang; every function of the expression language is called with odd arguments; dates and durations
 add up.
+
+Found so far (`plugins.harden.js`): `heading_shift` changed `#` comment lines in code blocks; a page's value put into
+`update_pages`' query could add terms, negate, widen with commas or `OR`, become `$this`, or (empty) match everything.
 
 ## Known limits
 
@@ -82,4 +92,3 @@ earlier in order has claimed it), at the cost of a slower first action.
   programs (approval, sandbox), is hardened in `apps/desktop/harden` (see its README).
 - **Moves between computers.** `sync-sim.js` leaves out the `archive` rule: a move reaches the other computer as a
   deletion and a new page, which it does not pair up.
-- **Plugins and buttons** (`runPlugin`, `runButton`) and `update_pages`.

@@ -1,9 +1,8 @@
 ---
 order: 6
 ---
-# JavaScript in rules
 
-*Part of [Automations](../automation.md).*
+# JavaScript in rules
 
 The built-in [actions](actions.md) cover the common jobs. When a job needs a little logic of its own, such as renumbering the headings of one section, a rule can run a short piece of JavaScript with `run_js`. The script reads the page and returns what should change; the app makes the change.
 
@@ -19,7 +18,7 @@ JavaScript in rules is **off** until you turn it on, on each computer:
 
 ## A first script
 
-This plugin puts today's date at the top of the page. Plugins are explained under [Plugins](triggers/plugins.md).
+This plugin puts today's date at the top of the page. Plugins are explained under [Plugins](plugins/menu.md).
 
 ```yaml
 rules:
@@ -45,7 +44,7 @@ rules:
 | `ask` | In a plugin: the answers to its questions, `ask.level`. |
 | `today`, `now` | The date and the date with time, as text. |
 | `vars` | Every variable the rule's `${ }` can use (`this`, `old`, `new`, `trigger`, `let` ...), as plain values. |
-| `fn` | Every [function](values/functions.md): `fn.add(today, "7d")`, `fn.slug(page.title)`. |
+| `fn` | Every [function](../reference/functions.md): `fn.add(today, "7d")`, `fn.slug(page.title)`. |
 | `log(...)` | Adds a line to the automation log. Handy while writing a script. |
 
 ### Positions

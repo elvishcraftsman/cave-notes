@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planMove, planRename, applyPlan, describePlan } from '../src/index.js';
+import { planMove, planRename, applyPlan, describePlan, undo } from '../src/index.js';
 import { setup } from './helpers.js';
 
 /** Plan and apply a move, then return the plan. */
@@ -284,4 +284,30 @@ test('an index that is out of date is refreshed before planning', async (t) => {
   await env.w.write('Z.md', '# Z\n[late](A/Grace.md)'); // added after the index was built
   const plan = await planRename({ tree: env.tree, index: env.index, page: 'A/Grace.md', newName: 'Mercy' });
   assert.equal(plan.summary.linksRewritten, 1);
+});
+
+// found by harden/links.harden.js: links in the header (relations, page-valued properties, children: defaults) were left behind
+test('renaming a page rewrites the links to it in other pages’ headers, also where the body has none', async (t) => {
+  const env = await setup(t, {
+    'A.md': '---\nrel: "[[Target]]"\nproject: [[Target]]\nrefs: ["[[Target]]", "[[Other]]"]\nchildren:\n  defaults: "[[Target#Top|t]]"\n---\n# A\n',
+    'B.md': '---\nkind: x\n---\nbody [[Target]]\n',
+    'C.md': '---\nother: "[[Theology::Target]]"\n---\n# C\n',
+    'Target.md': '# T\n',
+    'Other.md': '# O\n',
+  });
+  const plan = await planMove({ tree: env.tree, index: env.index, from: 'Target.md', newParent: null, newName: 'Renamed' });
+  await applyPlan(plan, { tree: env.tree, index: env.index });
+  assert.equal(await env.w.read('A.md'), '---\nrel: "[[Renamed]]"\nproject: [[Renamed]]\nrefs: ["[[Renamed]]", "[[Other]]"]\nchildren:\n  defaults: "[[Renamed#Top|t]]"\n---\n# A\n');
+  assert.equal(await env.w.read('B.md'), '---\nkind: x\n---\nbody [[Renamed]]\n');
+  assert.equal(await env.w.read('C.md'), '---\nother: "[[Theology::Target]]"\n---\n# C\n'); // another workspace's page
+  await undo({ tree: env.tree, index: env.index });
+  assert.equal(await env.w.read('A.md'), '---\nrel: "[[Target]]"\nproject: [[Target]]\nrefs: ["[[Target]]", "[[Other]]"]\nchildren:\n  defaults: "[[Target#Top|t]]"\n---\n# A\n');
+});
+
+test('a header link is left as it is, with a warning, when the new name could change what the YAML line means', async (t) => {
+  const env = await setup(t, { 'A.md': '---\nrel: "[[Target]]"\n---\n# A\n', 'Target.md': '# T\n' });
+  const plan = await planMove({ tree: env.tree, index: env.index, from: 'Target.md', newParent: null, newName: 'Say "hi"' });
+  assert.ok(plan.warnings.some((w) => /header/.test(w.message)));
+  await applyPlan(plan, { tree: env.tree, index: env.index });
+  assert.equal(await env.w.read('A.md'), '---\nrel: "[[Target]]"\n---\n# A\n');
 });

@@ -170,8 +170,8 @@ export const isPresenterNote = (label: string): boolean => /^note/i.test(label);
  * only chooses the look of its slides: a page that is not a presentation can have slides in `::: slide` blocks.)
  */
 export function isPresentationText(text: string): boolean {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
-  return !!m && /^presentation[ \t]*:[ \t]*["']?(?:true|yes|on)["']?[ \t]*(?:#.*)?$/im.test(m[1]!);
+  const m = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  return !!m && /^presentation[ \t]*:[ \t]*["']?(?:true|yes|on)["']?[ \t]*(?:#.*)?$/im.test(m[1] ?? '');
 }
 
 /** Where a page's slides are: the whole page (a presentation), its `::: slide` blocks, or nowhere (null). */

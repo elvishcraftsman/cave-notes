@@ -1,11 +1,10 @@
 ---
-order: 2
+order: 1
 ---
-# Plugins: rules you start from the editor
 
-*Part of [Triggers](../triggers.md).*
+# The Plugins menu: rules you start from the editor
 
-A plugin is a rule that works on the text you are writing. It is listed in the **Plugins** menu next to the main menu button, and runs on the selected text (or on the whole page if nothing is selected). Give it `on: { menu: "Name" }` (`on: { plugin: "Name" }` is the same thing: it is the older name, from before a *plugin* also meant a package you can [add and remove as one thing](../../workspaces/making-plugins.md)), and, if it needs to know something, an `ask:` list: the window shows a small dialog with those questions first, and the answers are `${ask.name}` in the actions.
+A plugin is a rule that works on the text you are writing. It is listed in the **Plugins** menu next to the main menu button, and runs on the selected text (or on the whole page if nothing is selected). Give it `on: { menu: "Name" }` (`on: { plugin: "Name" }` is the same thing: it is the older name, from before a *plugin* also meant a package you can [add and remove as one thing](making.md)), and, if it needs to know something, an `ask:` list: the window shows a small dialog with those questions first, and the answers are `${ask.name}` in the actions.
 
 ```yaml
 rules:
@@ -37,7 +36,7 @@ into
 1. x
 ```
 
-Questions (`ask:`) work the same in a [button](buttons.md#buttons-that-ask-first). They have a `label`, a `type` (`text`, `number`, `select`, `boolean` or `info`), a `default`, and `min` and `max` for numbers or `options` for a select. The changed text is put into the editor as one step that Undo takes back. A plugin may also use other actions (`notify`, `set_property` on the current page); `transform_text` (see [Actions](../actions.md)) and [`run_js`](../javascript.md) are the ones that change the text. A plugin runs on this computer, right away, and does not wait for other computers.
+Questions (`ask:`) work the same in a [button](../triggers/buttons.md#buttons-that-ask-first). They have a `label`, a `type` (`text`, `number`, `select`, `boolean` or `info`), a `default`, and `min` and `max` for numbers or `options` for a select. The changed text is put into the editor as one step that Undo takes back. A plugin may also use other actions (`notify`, `set_property` on the current page); `transform_text` (see [Actions](../actions.md)) and [`run_js`](../javascript.md) are the ones that change the text. A plugin runs on this computer, right away, and does not wait for other computers.
 
 ## Showing a message
 
@@ -55,7 +54,7 @@ rules:
       - log: "page count shown"
 ```
 
-A label can also use the answers to the plugin's other questions (`${ask.name}`) and its `let:` values; it is then worked out again as you type, exactly as for [buttons](buttons.md#messages-that-follow-the-typing). A message keeps its line breaks.
+A label can also use the answers to the plugin's other questions (`${ask.name}`) and its `let:` values; it is then worked out again as you type, exactly as for [buttons](../triggers/buttons.md#messages-that-follow-the-typing). A message keeps its line breaks.
 
 A word is a run of characters with at least one letter or digit, so a lone `-` or `#` of Markdown is not counted. A plugin whose questions are all `info` just shows its message; the `do:` list still runs when you press OK.
 
@@ -103,4 +102,4 @@ A plugin written in JavaScript can ask where the cursor is and put it somewhere 
 
 ---
 
-Previous: [Buttons](buttons.md)
+Previous: [Buttons](../triggers/buttons.md)

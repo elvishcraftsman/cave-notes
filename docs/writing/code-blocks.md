@@ -1,5 +1,5 @@
 ---
-order: 3
+order: 6
 ---
 
 # Code blocks
@@ -95,4 +95,4 @@ Cave Notes tries `ptyxis`, `gnome-terminal`, `kgx`, `konsole`, `xfce4-terminal` 
 - Run is not offered in the built-in documentation: copy the example instead.
 - Inside a Flatpak, scripts run inside its sandbox and see only what the sandbox allows.
 
-Run is for scripts you start by hand. To run a command when something happens in your notes, use an [automation](../automation.md); to start an automation from a button, see [Buttons that run a rule](../automation.md#buttons-that-run-a-rule).
+Run is for scripts you start by hand. To run a command when something happens in your notes, use an [automation](../automation.md); to start an automation from a button, see [Buttons that run a rule](../automation/triggers/buttons.md#buttons-that-run-a-rule).

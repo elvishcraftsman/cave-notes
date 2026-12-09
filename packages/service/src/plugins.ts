@@ -1,5 +1,5 @@
 /**
- * Plugins: installable packages (see docs/workspaces/making-plugins.md).
+ * Plugins: installable packages (see docs/automation/plugins/making.md).
  *
  * A package is a set of files with a `plugin.yaml` at its root (a `.cnplugin` zip, a folder, or a zip of a folder, read by the
  * caller into `files`). Installing one writes **one folder** into the `plugins/` folder of its scope (a workspace's

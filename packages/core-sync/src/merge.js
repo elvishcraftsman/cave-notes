@@ -4,7 +4,7 @@ const TOKEN = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
 export const tokenize = (s) => s.match(TOKEN) ?? [];
 export const splitLines = (s) => (s === '' ? [] : s.split(/(?<=\n)/));
 
-const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
 /** Split a page into its frontmatter block (with its fences, or '') and the rest. */
 export function splitFrontmatter(text) {

@@ -1,10 +1,8 @@
 ---
-order: 11
+order: 4
 ---
 
 # A rule that installs rules
-
-*Part of [Actions](actions.md).*
 
 A rule can put a file of rules into the workspace, which lets a plugin set itself up the first time it is used, and lets the whole thing be removed by deleting one file. The action is `install_automations`:
 

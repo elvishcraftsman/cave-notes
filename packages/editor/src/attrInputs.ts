@@ -28,14 +28,38 @@ function frontmatterLines(doc: Text): { close: number } | null {
   return null;
 }
 
-const keyLine = (text: string): { key: string; rest: string } | null => {
-  const m = /^([^\s#:][^:]*?)\s*:(?:\s+(.*)|\s*)$/.exec(text);
-  if (!m) return null;
-  return { key: m[1]!.replace(/^(["'])(.*)\1$/, '$2'), rest: (m[2] ?? '').trimEnd() };
+/**
+ * A `key: value` line at the top level of the header: the key (unquoted), where its colon is, and the rest of the line.
+ * A quoted key may hold anything, a colon included (`"a:b": 1`), with YAML's escapes (`\"` and `''`).
+ */
+const keyLine = (text: string): { key: string; rest: string; colon: number } | null => {
+  let key: string;
+  let after: number;
+  const dq = /^"((?:[^"\\]|\\.)*)"/.exec(text);
+  const sq = dq ? null : /^'((?:[^']|'')*)'/.exec(text);
+  if (dq) {
+    try {
+      key = JSON.parse(`"${dq[1]}"`) as string;
+    } catch {
+      key = dq[1]!;
+    }
+    after = dq[0].length;
+  } else if (sq) {
+    key = sq[1]!.replace(/''/g, "'");
+    after = sq[0].length;
+  } else {
+    const m = /^([^\s#:"'][^:]*?)\s*:(?=\s|$)/.exec(text);
+    if (!m) return null;
+    key = m[1]!;
+    after = m[1]!.length;
+  }
+  const c = /^\s*:(?:\s+(.*)|\s*)$/.exec(text.slice(after));
+  if (!c) return null;
+  return { key, rest: (c[1] ?? '').trimEnd(), colon: after + c[0].indexOf(':') };
 };
 
 /** Where an attribute is in the frontmatter: its line, and the last line of its value (a block list or text runs on). */
-function findKey(doc: Text, key: string): { line: number; end: number; key: string; rest: string } | null {
+function findKey(doc: Text, key: string): { line: number; end: number; key: string; rest: string; colon: number } | null {
   const fm = frontmatterLines(doc);
   if (!fm) return null;
   const want = key.toLowerCase();
@@ -45,7 +69,7 @@ function findKey(doc: Text, key: string): { line: number; end: number; key: stri
     let end = n;
     // the value goes on over indented lines, and over `- item` lines of a list written under the key
     while (end + 1 < fm.close && /^(?:\s+\S|-\s|-$)/.test(doc.line(end + 1).text)) end++;
-    return { line: n, end, key: k.key, rest: k.rest };
+    return { line: n, end, key: k.key, rest: k.rest, colon: k.colon };
   }
   return null;
 }
@@ -94,8 +118,7 @@ export function setFrontmatterValue(state: EditorState, key: string, text: strin
   const f = findKey(doc, key);
   if (f) {
     const line = doc.line(f.line);
-    const colon = line.text.indexOf(':', line.text.indexOf(f.key) + f.key.length);
-    return { from: line.from + colon + 1, to: doc.line(f.end).to, insert: value === '' ? '' : ` ${value}` };
+    return { from: line.from + f.colon + 1, to: doc.line(f.end).to, insert: value === '' ? '' : ` ${value}` };
   }
   const written = /^[A-Za-z_][\w-]*$/.test(key) ? key : JSON.stringify(key);
   const entry = `${written}:${value === '' ? '' : ` ${value}`}\n`;

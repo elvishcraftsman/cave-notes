@@ -10,7 +10,7 @@ describe('help and fixes on lint problems', () => {
   it('offers the right view type, replacing exactly the value', () => {
     const [p] = lintView('type: tabel\nquery: under:$this');
     expect(p!.severity).toBe('error');
-    expect(p!.help).toEqual({ page: 'organizing/queries.md', heading: 'View settings' });
+    expect(p!.help).toEqual({ page: 'organizing/views.md', heading: 'View settings' });
     const line = 'type: tabel';
     expect(line.slice(0, p!.fix!.from) + p!.fix!.insert + line.slice(p!.fix!.to)).toBe('type: table');
     expect(p!.fix!.label).toBe('Use “table”');
@@ -27,7 +27,7 @@ describe('help and fixes on lint problems', () => {
     const schema = new Map([['status', { key: 'status', declared: true, schemaType: 'enum', values: ['todo', 'doing', 'done'] } as never]]);
     const [p] = lintFrontmatter('status: dne', schema);
     expect(p!.fix!.insert).toBe('done');
-    expect(p!.help!.page).toBe('organizing/attributes.md');
+    expect(p!.help!.page).toBe('organizing/properties.md');
     expect(lintFrontmatter('status: banana', schema)[0]!.fix).toBeUndefined();
   });
 });

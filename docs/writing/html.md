@@ -1,5 +1,5 @@
 ---
-order: 6
+order: 7
 ---
 
 # HTML in a page
@@ -57,8 +57,8 @@ What the frame cannot do, with or without scripts:
 - load or send anything over the internet, post a form, or go to another address;
 - open windows or dialogs, or keep anything in the browser's storage.
 
-A script can ask for the page it is in: `await cave.page()` gives its `title`, `path` and `properties` (the attributes at
-the top of the page). Use this to draw something from the page's own attributes.
+A script can ask for the page it is in: `await cave.page()` gives its `title`, `path` and `properties` (the properties at
+the top of the page). Use this to draw something from the page's own properties.
 
 ### When its scripts run
 

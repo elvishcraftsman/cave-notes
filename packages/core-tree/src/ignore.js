@@ -42,48 +42,127 @@ function globalRules(get) {
 /** The path of a folder as the whole-computer file sees it: from the top of the disk, with `/`, ending with a slash. */
 const absPrefixOf = (root) => path.resolve(root).split(path.sep).filter(Boolean).join('/') + '/';
 
-/** Escape a character for use in a regular expression. */
-const esc = (c) => c.replace(/[.+^${}()|\\]/g, '\\$&');
+/**
+ * The most alternatives `{a,b}` groups may expand to in one line; a line past it is skipped, like a line that is not valid.
+ */
+const MAX_ALTERNATIVES = 256;
 
-/** Turn the glob of one line into a regular expression source (matching a whole relative path). */
-function globSource(glob) {
-  let out = '';
+/**
+ * A glob as a list of steps, one list per `{a,b}` alternative: `{ lit }`, `{ one }` (`?`), `{ star }` (`*`), `{ any }`
+ * (`**`), `{ dirs }` (`**` + `/`: any number of folders, also none) and `{ cls }` (`[...]`, tested one character at a time).
+ * Returns null when the line cannot be read (a class that is not valid, too many alternatives).
+ */
+function globSteps(glob) {
+  let alts = [[]];
+  const add = (step) => {
+    for (const a of alts) a.push(step);
+  };
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === '*') {
       if (glob[i + 1] === '*') {
-        // `**/` = any number of folders (also none); a trailing `/**` or a lone `**` = everything below
         if (glob[i + 2] === '/') {
-          out += '(?:.*/)?';
+          add({ dirs: true });
           i += 2;
         } else {
-          out += '.*';
+          add({ any: true });
           i += 1;
         }
-      } else out += '[^/]*';
-    } else if (c === '?') out += '[^/]';
+      } else add({ star: true });
+    } else if (c === '?') add({ one: true });
     else if (c === '[') {
       const end = glob.indexOf(']', i + 2);
-      if (end === -1) out += '\\[';
+      if (end === -1) add({ lit: '[' });
       else {
         const body = glob.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\');
-        out += `[${body}]`;
+        let cls;
+        try {
+          cls = new RegExp(`^[${body}]$`, 'u');
+        } catch {
+          return null;
+        }
+        add({ cls });
         i = end;
       }
     } else if (c === '{') {
       const end = glob.indexOf('}', i + 1);
-      if (end === -1) out += '\\{';
+      if (end === -1) add({ lit: '{' });
       else {
-        // {a,b}: either one (each part may hold * and ?)
-        out += `(?:${glob.slice(i + 1, end).split(',').map((part) => globSource(part)).join('|')})`;
+        const parts = glob.slice(i + 1, end).split(',').map(globSteps);
+        if (parts.some((p) => p === null)) return null;
+        const next = [];
+        for (const a of alts) for (const part of parts) for (const b of part) next.push([...a, ...b]);
+        if (next.length > MAX_ALTERNATIVES) return null;
+        alts = next;
         i = end;
       }
     } else if (c === '\\' && i + 1 < glob.length) {
-      out += esc(glob[i + 1]);
+      add({ lit: glob[i + 1] });
       i += 1;
-    } else out += esc(c);
+    } else add({ lit: c });
   }
-  return out;
+  return alts;
+}
+
+/**
+ * Whether `text` matches the steps, by walking every way through them at once (a small automaton). The time grows with
+ * the length of the text times the number of steps, whatever the line is: a regular expression built from a line such as
+ * `**a**a**a**a**c` can take minutes on a long path, and a `.caveignore` may come from anywhere a workspace is synced from.
+ * `anywhere`: the match may also start just after any `/` (a line without a slash in it names a file or folder at any depth).
+ */
+function stepsMatch(steps, text, anywhere) {
+  const n = steps.length;
+  // states 0..n: before step i (n: matched); n+1+i: inside the folders of a `dirs` step i
+  const close = (set) => {
+    const stack = [...set];
+    while (stack.length) {
+      const s = stack.pop();
+      if (s < n && (steps[s].star || steps[s].any || steps[s].dirs) && !set.has(s + 1)) {
+        set.add(s + 1);
+        stack.push(s + 1);
+      }
+    }
+    return set;
+  };
+  let now = close(new Set([0]));
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    const next = new Set();
+    for (const s of now) {
+      if (s > n) {
+        const i = s - n - 1;
+        next.add(s);
+        if (c === '/') next.add(i + 1);
+        continue;
+      }
+      if (s === n) continue;
+      const st = steps[s];
+      if (st.lit !== undefined) {
+        if (c === st.lit) next.add(s + 1);
+      } else if (st.one) {
+        if (c !== '/') next.add(s + 1);
+      } else if (st.cls) {
+        if (c !== '/' && st.cls.test(c)) next.add(s + 1);
+      } else if (st.star) {
+        if (c !== '/') next.add(s);
+      } else if (st.any) next.add(s);
+      else if (st.dirs) {
+        next.add(n + 1 + s);
+        if (c === '/') next.add(s + 1);
+      }
+    }
+    if (anywhere && c === '/') next.add(0);
+    now = close(next);
+    if (now.size === 0 && !(anywhere && text.includes('/', k + 1))) return false;
+  }
+  return now.has(n);
+}
+
+/** A matcher for one line's glob, with the `test(text)` of a regular expression. Null when the line cannot be read. */
+function globMatcher(glob, anchored) {
+  const alts = globSteps(glob);
+  if (alts === null) return null;
+  return { source: glob, test: (text) => alts.some((steps) => stepsMatch(steps, text, !anchored)) };
 }
 
 /**
@@ -116,13 +195,8 @@ export function parseIgnore(text, options = {}) {
     const anchored = line.startsWith('/') || (!options.global && line.slice(0, -1).includes('/'));
     line = line.replace(/^\/+/, '');
     if (!line) return;
-    const src = globSource(line);
-    let re;
-    try {
-      re = new RegExp(anchored ? `^${src}$` : `(?:^|/)${src}$`);
-    } catch {
-      return; // a pattern that is not valid is skipped
-    }
+    const re = globMatcher(line, anchored);
+    if (!re) return; // a pattern that is not valid is skipped
     rules.push({ line: raw.trim(), number: (options.global ? GLOBAL_BASE : 0) + i + 1, negate, dirOnly, fileOnly, re, ...(options.global ? { global: true } : {}) });
   });
   return rules;

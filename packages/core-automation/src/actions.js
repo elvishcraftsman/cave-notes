@@ -12,7 +12,7 @@
  */
 import YAML from 'yaml';
 import { DateValue, addDuration, isDateValue, parseDateValue, parseDuration } from './dates.js';
-import { checkTemplate, evaluate, render, stringify, truthy } from './expr.js';
+import { checkTemplate, evaluate, render, renderQuery, stringify, truthy } from './expr.js';
 import { SANDBOX_DEFAULTS } from '#sandbox';
 import { checkJsSyntax } from '#js-syntax';
 
@@ -65,6 +65,8 @@ defAction('set_property', {
 });
 
 defAction('update_pages', {
+  // the query is filled in by renderQuery, which keeps a page's values from changing what it finds
+  raw: ['where'],
   summary: 'Set properties on other pages: every page a query finds, where `$this` in the query means the page that triggered the rule. For keeping related pages in step (a project\'s status on its tasks, an organisation\'s name on the people linked to it).',
   normalize(a) {
     if (!isMap(a)) bad('update_pages needs where and set');
@@ -76,7 +78,8 @@ defAction('update_pages', {
     return { where: a.where, set: a.set, limit };
   },
   async run(ctx, a) {
-    const paths = (await ctx.api.search(String(a.where), ctx.page.path || null)).filter((p) => p !== ctx.page.path);
+    const where = renderQuery(a.where, ctx.vars);
+    const paths = (await ctx.api.search(where, ctx.page.path || null)).filter((p) => p !== ctx.page.path);
     const changes = {};
     for (const [k, v] of Object.entries(a.set)) changes[k] = toStored(v);
     let changed = 0;
@@ -258,7 +261,10 @@ const TEXT_STEPS = {
   heading_shift(a, text) {
     const by = Number(isMap(a) ? a.by : a);
     if (!Number.isInteger(by) || by === 0) bad('heading_shift: by must be a whole number such as 1 or -1');
-    return text.replace(/^(#{1,6})(\s)/gm, (_, h, sp) => `${'#'.repeat(Math.min(6, Math.max(1, h.length + by)))}${sp}`);
+    // a `#` line in a fenced code block is a comment or an example, not a heading
+    const lines = text.split('\n');
+    const code = codeLines(lines);
+    return lines.map((l, i) => (code.has(i) ? l : l.replace(/^(#{1,6})([ \t])/, (_, h, sp) => `${'#'.repeat(Math.min(6, Math.max(1, h.length + by)))}${sp}`))).join('\n');
   },
   trim_lines(_a, text) {
     return text.replace(/[ \t]+$/gm, '');

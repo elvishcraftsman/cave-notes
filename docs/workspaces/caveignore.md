@@ -42,7 +42,7 @@ The lines are read in order, and for any file or folder **the last line that mat
 | `# a comment` | nothing: blank lines and lines that start with `#` are skipped |
 | `secret.md` | ignores a file or folder called `secret.md`, at any depth below this folder |
 | `*.psd` | `*` stands for any characters inside one name; `?` for exactly one |
-| `*.{md,txt}` | `{a,b}` stands for either one: everything that ends in `.md` or in `.txt` |
+| `*.{md,txt}` | `{a,b}` stands for either one: everything that ends in `.md` or in `.txt`. A line may give at most 256 alternatives this way; a line with more is skipped |
 | `attachments/` | with a slash at the end: **folders only** (`folder:attachments` says the same) |
 | `file:*.tmp` | with `file:` at the start: **files only**. `file:*` is every file and no folder |
 | `/archive` | with a slash at the start (or anywhere in the middle): counted from this folder only, not at any depth |

@@ -1,9 +1,8 @@
 ---
 order: 2
 ---
-# Triggers
 
-*Part of [Automations](../automation.md).*
+# Triggers
 
 A trigger says *when* a rule runs. A rule has one trigger or a list of them in its `on:` field.
 
@@ -15,7 +14,7 @@ A trigger says *when* a rule runs. A rule has one trigger or a list of them in i
 | `on: { at: due, offset: -1d, time: "09:00" }` | The date in a property arrives. | `at: due` is the property called `due` (for a property called `deadline` write `at: deadline`). `offset` moves the moment: `-1d` is one day before, `2w` two weeks after, `1mo` a month after. `time` is the time of day when the property is a date without a time (default 09:00); a property that has its own time (`due: 2026-11-01 14:30`) uses that instead. `late` (default `3d`, at most `30d`) is how late a missed date is still acted on: with `late: 3d`, an app that was closed on the due date still acts if it is opened within 3 days, and stays silent after that. It fires again if the date is changed. |
 | `on: created`, `on: modified`, `on: deleted` | A page file is added, saved or removed. | `modified` fires for a save, but not again for the same page in the same ten-minute block: the clock is cut into fixed ten-minute blocks, and a page saved five times in one block fires once. |
 | `on: button` | Someone clicks a button that names the rule. | See [Buttons](triggers/buttons.md). |
-| `on: { plugin: "Name" }` | Someone picks the rule from the **Plugins** menu beside the main menu. | `on: plugin` alone uses the rule's `name`. See [Plugins](triggers/plugins.md). |
+| `on: { plugin: "Name" }` | Someone picks the rule from the **Plugins** menu beside the main menu. | `on: plugin` alone uses the rule's `name`. See [Plugins](plugins/menu.md). |
 
 Several triggers can be listed: `on: [created, { change: status }]`. The older form `trigger: { on: property_change, property: status, to: done }` with `actions:` also works.
 
@@ -55,7 +54,7 @@ The shortcuts mean: `@hourly` = every hour on the hour; `@daily` = every day at 
 ## Triggers that need their own page
 
 - [Buttons that run a rule](triggers/buttons.md): `on: button`, started by a click in a page.
-- [Plugins: rules you start from the editor](triggers/plugins.md): `on: { plugin: "Name" }`, started from the Plugins menu on the text you are writing.
+- [The Plugins menu](plugins/menu.md): `on: { plugin: "Name" }`, started from the Plugins menu on the text you are writing.
 
 ---
 

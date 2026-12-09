@@ -248,3 +248,11 @@ test('on: { menu: "Name" } is the same trigger as on: { plugin: "Name" }', () =>
   assert.deepEqual(r.rules.map((x) => [x.id, x.triggers[0].kind, x.triggers[0].label]), [['m', 'plugin', 'Tidy'], ['p', 'plugin', 'Old']]);
   assert.match(parseAutomations('rules:\n  - id: m\n    on: { menu: "" }\n    do: [ { log: hi } ]\n').warnings.join(' '), /menu is the name/);
 });
+
+test('heading_shift leaves the # lines of fenced code blocks alone (found by harden/plugins.harden.js)', async () => {
+  const world = new World();
+  const ws = new FakeWorkspace(world, { 'A.md': '# A\n' });
+  const { engine } = await makeEngine(world, ws, 'rules:\n  - id: s\n    on: { plugin: "Shift" }\n    do:\n      - transform_text: { steps: [ { heading_shift: { by: 1 } } ] }\n');
+  const r = await engine.runPlugin('s', { path: 'A.md', text: '# Title\n```bash\n# comment\n```\n~~~\n## example\n~~~\n## Next' });
+  assert.equal(r.text, '## Title\n```bash\n# comment\n```\n~~~\n## example\n~~~\n### Next');
+});

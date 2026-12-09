@@ -1,5 +1,5 @@
 ---
-order: 3
+order: 2
 ---
 
 # Troubleshooting and logs
@@ -41,7 +41,7 @@ If the window does not come up, or breaks, a dialog offers to reload it, to rest
 
 **Safe mode** starts the app with the things that can stop it from working turned off:
 
-- the custom CSS files ([Developer mode and themes](developer-mode.md)) are not applied;
+- the custom CSS files ([Themes and developer mode](developer-mode.md)) are not applied;
 - no automation runs (rules, their timers and plugins' rules stay as they are, and run again after a normal start);
 - a message at the start says that it is in safe mode.
 

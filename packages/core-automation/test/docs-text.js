@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-/** The text of the automation documentation: the overview page and every page in the `automation` folder. */
+/** The text of the automation documentation: the overview page, every page in the `automation` folder, and the list of functions. */
 export function automationDocs() {
   const root = new URL('../../../docs/', import.meta.url);
   const parts = [fs.readFileSync(new URL('automation.md', root), 'utf8')];
@@ -11,6 +11,8 @@ export function automationDocs() {
     }
   };
   walk('automation/');
+  // the list of every function is in the Reference section
+  parts.push(fs.readFileSync(new URL('reference/functions.md', root), 'utf8'));
   return parts.join('\n\n');
 }
 

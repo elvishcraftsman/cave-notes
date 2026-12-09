@@ -1,4 +1,4 @@
-/** Every keyboard shortcut, for the Keyboard Shortcuts dialog and docs/writing/shortcuts.md (a test keeps the two in step). */
+/** Every keyboard shortcut, for the Keyboard Shortcuts dialog and docs/reference/shortcuts.md (a test keeps the two in step). */
 export interface ShortcutGroup {
   title: string;
   items: Array<{ keys: string; does: string }>;

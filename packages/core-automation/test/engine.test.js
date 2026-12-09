@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, FakeWorkspace, makeEngine, changed, changedAs, splitFront } from './helpers.js';
+import { substituteThis } from '../src/engine.js';
+import { renderQuery } from '../src/expr.js';
 
 const MIN = 60_000;
 const task = (status, due = '2026-10-15', title = 'Water plants') => `---\nkind: task\nstatus: ${status}\ndue: ${due}\n---\n# ${title}\n`;
@@ -791,4 +793,27 @@ rules:
   assert.equal(host.notifications.length, 0);
   assert.equal(ws.front('Tasks/Water.md').completed_at, undefined);
   assert.deepEqual(engine.status().rules.map((r) => r.off), [true, true]);
+});
+
+test('update_pages: a value from a page stays one value of the query (found by harden/plugins.harden.js)', async () => {
+  for (const name of ['Acme" -kind:person "', '']) {
+    const { world, ws } = setup({
+      'Orgs/Acme.md': `---\nkind: org\nlabel: ${JSON.stringify(name)}\n---\n# Acme\n`,
+      'People/Ann.md': '---\nkind: person\norg: Other\n---\n# Ann\n',
+      'People/Bob.md': '---\nkind: person\norg: Bob Co\n---\n# Bob\n',
+    });
+    const { engine } = await makeEngine(world, ws, `
+rules:
+  - id: r
+    where: kind:org
+    on: button
+    do:
+      - update_pages: { where: 'kind:person org:"\${this.label}"', set: { flagged: true } }
+`);
+    const r = await engine.runButton('r', 'Orgs/Acme.md');
+    assert.deepEqual(['People/Ann.md', 'People/Bob.md'].filter((p) => ws.front(p).flagged === true), [], `${name}: ${r.detail}`);
+    if (name === '') assert.equal(r.status, 'failed'); // an empty value would have meant "every org"
+  }
+  // the words "$this" from a page are not the page
+  assert.equal(substituteThis(renderQuery('org:"${this.label}" under:$this', { this: { label: '$this' } }), 'A/B.md'), 'org:"\\$this" under:"A/B.md"');
 });

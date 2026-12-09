@@ -4,7 +4,7 @@ order: 2
 
 # Making a plugin
 
-A **plugin** is one folder (or one `.cnplugin` file, which is that folder as a zip) that adds several things at once: automations, definitions (attributes, saved searches, relations), export styles, templates, a starter page, pictures. A person adds it through **Plugins → All plugins… → Add from file…**, sees what it does before it goes in, answers its setup questions, and can take it out again in one step.
+A **plugin** is one folder (or one `.cnplugin` file, which is that folder as a zip) that adds several things at once: automations, definitions (properties, saved searches, relations), export styles, templates, a starter page, pictures. A person adds it through **Plugins → All plugins… → Add from file…**, sees what it does before it goes in, answers its setup questions, and can take it out again in one step.
 
 Everything below is also what the app does for you when you add loose files: it makes a plugin of them.
 
@@ -98,4 +98,4 @@ A `styles/` file may also hold `presentation-themes:` (and `presentation-rules:`
 
 ## Not yet
 
-Merging an edited file with the plugin's new version of it (today yours simply stays), and changing the pages made from `managed` templates when the template changes: `managed` only marks those pages (with a `pluginPage` attribute) so that this can come later. `renamed:` is read and ignored for now.
+Merging an edited file with the plugin's new version of it (today yours simply stays), and changing the pages made from `managed` templates when the template changes: `managed` only marks those pages (with a `pluginPage` property) so that this can come later. `renamed:` is read and ignored for now.

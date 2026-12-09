@@ -1,9 +1,8 @@
 ---
-order: 10
+order: 9
 ---
-# Safety nets and the background
 
-*Part of [Automations](../automation.md).*
+# Safety nets and the background
 
 What stops a rule from doing harm, and how rules with a clock keep running.
 
@@ -21,7 +20,6 @@ What stops a rule from doing harm, and how rules with a clock keep running.
 ## Running in the background
 
 A rule with a clock (`schedule` or `at`) only runs while Cave Notes runs. Turn on Preferences → Sync and automation → Automations, "Keep running in the background" and closing the last window leaves the app running for the workspaces that have such rules (a tray icon, where your desktop shows one, opens it or quits it; opening Cave Notes again also shows a window). To have it ready after login, start it with `cave-notes --background`, for example from your desktop's startup applications: it opens the workspaces from last time without windows. When it has been closed, missed schedules and dates run once the next time it starts.
-
 
 ---
 

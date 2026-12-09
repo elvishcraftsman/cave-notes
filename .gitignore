@@ -43,3 +43,4 @@ signing.properties
 .DS_Store
 Thumbs.db
 .aider*
+site/dist/

@@ -44,7 +44,7 @@ describe('the built-in documentation workspace', () => {
 
   it('refuses every change', async () => {
     const s = await open();
-    for (const [method, args] of [['writePage', ['introduction.md', 'x', null]], ['createPage', [null, 'New']], ['planMove', ['organizing/attributes.md', null, 'Other']]] as const) {
+    for (const [method, args] of [['writePage', ['introduction.md', 'x', null]], ['createPage', [null, 'New']], ['planMove', ['organizing/properties.md', null, 'Other']]] as const) {
       await expect(s.call(method, [...args])).rejects.toMatchObject({ code: 'READ_ONLY' });
     }
   });
@@ -55,8 +55,8 @@ describe('the documentation tree', () => {
     const s = await open();
     const top = (await s.listChildren(null)) as Array<{ path: string; name: string }>;
     expect(top.map((i) => i.path).slice(0, 3)).toEqual(['introduction.md', 'writing.md', 'organizing.md']);
-    expect(top[0]!.name).toBe('Introduction to Cave Notes');
-    expect(top[1]!.name).toBe('Writing in Cave Notes');
+    expect(top[0]!.name).toBe('Getting started');
+    expect(top[1]!.name).toBe('Writing');
     const kids = (await s.listChildren('writing.md')) as Array<{ path: string; name: string }>;
     expect(kids.length).toBeGreaterThan(4);
     expect(kids.every((k) => !/^\d\d-/.test(k.name))).toBe(true);

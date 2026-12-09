@@ -1,5 +1,5 @@
 ---
-order: 7
+order: 5
 ---
 
 # Search and replace
@@ -12,7 +12,7 @@ The search pane (the magnifier above the page tree) also replaces. Press **Repla
 - **Look in** decides which parts of a page are searched; turn a part off to keep it out of the results:
   - **Text**: paragraphs, lists, quotations, tables.
   - **Headings**.
-  - **Attributes**: the YAML block at the top of the page.
+  - **Properties**: the YAML block at the top of the page.
   - **Code**: fenced code blocks.
   - **File names**: the names of pages. Matching pages are renamed, and links to them follow.
 - A match never crosses a line, so `^` and `$` are the ends of a line.

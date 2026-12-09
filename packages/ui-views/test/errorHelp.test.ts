@@ -12,7 +12,7 @@ describe('help for errors in a view', () => {
   it('points at the Views section and offers the nearest type for a misspelt one', () => {
     const src = 'type: tabel\nquery: under:$this\n';
     const h = helpForViewError(errorOf(src));
-    expect(h).toMatchObject({ page: 'organizing/queries.md', heading: 'Views' });
+    expect(h).toMatchObject({ page: 'organizing/views.md', heading: 'Views' });
     expect(h.fix?.label).toBe('Use “table”');
     expect(h.fix!.apply(src)).toBe('type: table\nquery: under:$this\n');
     expect(h.fix!.apply('type: other\n')).toBeNull();

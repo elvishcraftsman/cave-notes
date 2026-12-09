@@ -1,10 +1,10 @@
 ---
-order: 1
+order: 2
 ---
 
 # Links, embeds and footnotes
 
-Everything that points from one place to another, in one page. For templates and the `![[@name]]` blocks, see [Templates and dynamic blocks](../organizing/templates.md); for queries, [Queries, saved queries and views](../organizing/queries.md).
+Everything that points from one place to another, in one page. For templates and the `![[@name]]` blocks, see [Templates and dynamic blocks](../organizing/templates.md); for queries, [Queries](../organizing/queries.md).
 
 ## Links to pages
 
@@ -77,7 +77,7 @@ rules:
       - set_property: { status: done, completed_at: "${today}" }
 ```
 
-Clicking **Mark as done** in a task page sets `status: done`. Clicking it in a page that is not a task, or is already done, does nothing and says why. The page is saved before the rule runs, so it sees what you just typed. See [Automation: buttons](../automation.md#buttons-that-run-a-rule) for the details.
+Clicking **Mark as done** in a task page sets `status: done`. Clicking it in a page that is not a task, or is already done, does nothing and says why. The page is saved before the rule runs, so it sees what you just typed. See [Automation: buttons](../automation/triggers/buttons.md#buttons-that-run-a-rule) for the details.
 
 ### Links that a query fills in
 
@@ -88,30 +88,30 @@ Still open: [[?status:todo under:$this]].
 Next: [[?status:todo sort:due|{title} ({due})]]
 ```
 
-After the `|` you say how each page is written. `{title}`, `{name}` and `{path}` are the page, and any attribute can be put in braces. Saved queries work too (`[[?saved:open-tasks]]`), and `$this` means the page it is written in. At most 50 pages are shown. Ctrl+Click one to open it. A query link is not a link to a page, so it never shows as broken.
+After the `|` you say how each page is written. `{title}`, `{name}` and `{path}` are the page, and any property can be put in braces. Saved queries work too (`[[?saved:open-tasks]]`), and `$this` means the page it is written in. At most 50 pages are shown. Ctrl+Click one to open it. A query link is not a link to a page, so it never shows as broken.
 
 **As buttons.** Start the part after the `|` with `=` and each page is drawn as a button, like `[[Page|=Label]]`: `[[?doctrine:scripture|={title}]]`. One click opens it.
 
 **Always current.** The list updates by itself when pages change, including when a file is edited elsewhere (another device, a sync). **In dynamic text.** A query link inside text that another page pulls in with `![[page]]` works the same: `![[systematic-theology]]` where that page holds `Writings: [[?doctrine:scripture|{title}]]` shows the pages. There `$this` means the page *showing* the text, so one shared block can say `under:$this`.
 
-### Values from attributes: `${…}`
+### Values from properties: `${…}`
 
-`${this.writing}` writes the value of the attribute `writing` of the page itself, right in the text. `${[[Grace]].writing}` reads it from another page, here the page Grace. The value is drawn underlined, so you can tell it from text you typed; hover it to see the expression. `${this.title}` is the title of the page. Attribute names are not case-sensitive.
+`${this.writing}` writes the value of the property `writing` of the page itself, right in the text. `${[[Grace]].writing}` reads it from another page, here the page Grace. The value is drawn underlined, so you can tell it from text you typed; hover it to see the expression. `${this.title}` is the title of the page. Property names are not case-sensitive.
 
 ```
 My latest work is ${this.writing}.
 Grace says: ${[[Grace]].summary}
 ```
 
-- **A page is a link.** When the attribute names a page (`writing: [[On Grace]]`), the value is drawn as a link to it, written with the page's title. Ctrl+Click opens it. A list gives each value, separated by commas.
+- **A page is a link.** When the property names a page (`writing: [[On Grace]]`), the value is drawn as a link to it, written with the page's title. Ctrl+Click opens it. A list gives each value, separated by commas.
 - **As a button.** To make a link out of the page an expression names, put the expression where the page name goes: `[[${this.writing}|={title}]]`. The part after `|` says how it is written, as in a [query link](#links-that-a-query-fills-in): `{title}` is the page, and `=` at the start draws it as a button, which opens the page with one click. Without a label, `[[${this.writing}]]` is a plain link. If the value is not the name of a page, it is shown in red.
-- **Live.** The value is worked out again whenever the page, or the page it reads, changes. Edit the attribute and the text follows once the change is saved. An expression that cannot be worked out says why (no such page, or the page has no file yet); an attribute the page does not have is shown as *(empty)*.
-- **While you write.** Put the cursor in an expression to see it as text and change it. Expressions inside code and in the attributes block at the top are left alone.
+- **Live.** The value is worked out again whenever the page, or the page it reads, changes. Edit the property and the text follows once the change is saved. An expression that cannot be worked out says why (no such page, or the page has no file yet); a property the page does not have is shown as *(empty)*.
+- **While you write.** Put the cursor in an expression to see it as text and change it. Expressions inside code and in the properties block at the top are left alone.
 - **In dynamic text.** Inside text that another page pulls in with `![[page]]`, `this` is the page *showing* the text, as `$this` is, so one shared block can say `${this.writing}` and show each page's own value. `${[[Page]].name}` works there too.
-- **Other workspaces and files.** When the attribute holds a link to a page of another workspace (`[[Theology::Grace]]`) or to a file in one (`[[Sync::1. Main Document.odt]]`), the value is drawn as a link marked ⧉ that opens that page, or the file with its own program. A link to a file of this workspace that is not a note is shown by the file's name only. Reading an attribute *of* a page in another workspace (`${[[Theology::Grace]].summary}`) is not possible yet.
-- **Typing a value in.** `${=this.writing}` (with `=` in front) is drawn as a box: type in it and press Enter or Tab, and the attribute at the top of the page changes. See [Typing values in](../organizing/expressions.md#typing-values-in-thisname).
-- **Drawing attention.** `${highlight(this.diff, abs(this.diff) > 5)}` colours the value when the test is true. See [Colouring a value](../organizing/expressions.md#colouring-a-value-highlight).
-- **More than an attribute.** An expression can also calculate: `${sum("under:$this", "cost")}` adds up an attribute over the pages a query finds, `${count("status:open")}` counts them, and there are `avg`, `min`, `max` and many more. See [Expressions and formulas](../organizing/expressions.md).
+- **Other workspaces and files.** When the property holds a link to a page of another workspace (`[[Theology::Grace]]`) or to a file in one (`[[Sync::1. Main Document.odt]]`), the value is drawn as a link marked ⧉ that opens that page, or the file with its own program. A link to a file of this workspace that is not a note is shown by the file's name only. Reading a property *of* a page in another workspace (`${[[Theology::Grace]].summary}`) is not possible yet.
+- **Typing a value in.** `${=this.writing}` (with `=` in front) is drawn as a box: type in it and press Enter or Tab, and the property at the top of the page changes. See [Typing values in](../organizing/formulas.md#typing-values-in-thisname).
+- **Drawing attention.** `${highlight(this.diff, abs(this.diff) > 5)}` colours the value when the test is true. See [Colouring a value](../organizing/formulas.md#colouring-a-value-highlight).
+- **More than a property.** An expression can also calculate: `${sum("under:$this", "cost")}` adds up a property over the pages a query finds, `${count("status:open")}` counts them, and there are `avg`, `min`, `max` and many more. See [Formulas and expressions](../organizing/formulas.md).
 - An expression is not a link to a page, so it does not show in backlinks and is never reported as broken.
 
 ## Links to other workspaces
@@ -126,7 +126,7 @@ Following one (**Ctrl+Click**, or a click on a button-style link) opens that wor
 
 **Dragging.** Drag a page from the page tree, the sub-page bar or the search results into the text of a page to make a link; you can drop it anywhere in the editor, also on the empty space below a short page. Dragged from another window (another workspace), it becomes a link to that workspace. A file that is not a note, dragged from the sub-page bar, becomes an ordinary Markdown link to it, written relative to the page (an image can be embedded instead; you are asked). A file of another workspace cannot be linked this way.
 
-**Saved queries of another workspace.** A view whose query is `saved:Theology::open-tasks` shows the pages that saved query of the *Theology* workspace finds. They are marked with ⧉, open that workspace when clicked, and cannot be edited from here. It can be joined to a query of this workspace by `OR`, like `status:todo OR saved:Theology::open-tasks`; see [Queries, saved queries and views](../organizing/queries.md#saved-queries). A `[[?…]]` query link in text can use them too: `[[?status:todo OR saved:Theology::open-tasks]]` lists the pages of both workspaces. Pages of the other workspace are marked with ⧉ and open that workspace when clicked; `{workspace}` in the template (`[[?saved:Theology::open-tasks|{title} ({workspace})]]`) writes its name.
+**Saved queries of another workspace.** A view whose query is `saved:Theology::open-tasks` shows the pages that saved query of the *Theology* workspace finds. They are marked with ⧉, open that workspace when clicked, and cannot be edited from here. It can be joined to a query of this workspace by `OR`, like `status:todo OR saved:Theology::open-tasks`; see [Queries](../organizing/saved-queries.md#saved-queries). A `[[?…]]` query link in text can use them too: `[[?status:todo OR saved:Theology::open-tasks]]` lists the pages of both workspaces. Pages of the other workspace are marked with ⧉ and open that workspace when clicked; `{workspace}` in the template (`[[?saved:Theology::open-tasks|{title} ({workspace})]]`) writes its name.
 
 ## Files and web addresses
 
@@ -138,7 +138,7 @@ Following one (**Ctrl+Click**, or a click on a button-style link) opens that wor
 
 A file opens in its own program only when it is in an open workspace. Cave Notes never opens a program or a launcher (a file that can be run, or a `.desktop`, `.AppImage`, `.sh`, `.exe` and the like): it says "Cave Notes does not open programs. Open it from your file manager if you trust it." A link that leads outside the workspace through a symbolic link is not followed. See [What protects your computer](../the-app/security.md).
 
-Files that are not notes are listed in the bottom bar of the page and can have attributes through a `files:` block (see [Attributes and inheritance](../organizing/attributes.md)).
+Files that are not notes are listed in the bottom bar of the page and can have properties through a `files:` block (see [Properties](../organizing/properties.md#properties-for-files-that-are-not-notes)).
 
 ## Embeds: showing something kept elsewhere
 
@@ -146,7 +146,7 @@ Files that are not notes are listed in the bottom bar of the page and can have a
 
 | Write | It shows |
 |---|---|
-| `![[Page]]` | The whole page, without its attributes. |
+| `![[Page]]` | The whole page, without its properties. |
 | `![[Page#Heading]]` | The text under that heading. |
 | `![[@name]]` | A template block called *name*. |
 | `![[@name#Heading]]` | Only that part of the block. |
@@ -155,7 +155,7 @@ Hover an embed and click **Edit** to change its source; every page that shows it
 
 ## Linked blocks and views
 
-A `view` block shows a live list of pages (see [Queries, saved queries and views](../organizing/queries.md)). Ctrl+Click the **saved query** chip on a view to open the definition of that query and edit it.
+A `view` block shows a live list of pages (see [Queries](../organizing/queries.md)). Ctrl+Click the **saved query** chip on a view to open the definition of that query and edit it.
 
 ## Footnotes
 

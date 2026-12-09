@@ -82,7 +82,7 @@ interface Data {
 export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source: string; api: ViewBlockApi; self?: string | null }): JSX.Element {
   const parsed = useMemo(() => parseViewSet(source), [source]);
   const set = parsed.ok ? parsed.set : null;
-  // a block can hold several views (see `view:` in docs/organizing/queries.md); one is shown at a time
+  // a block can hold several views (see `view:` in docs/organizing/views.md); one is shown at a time
   const tagged = set ? set.views.some((v) => v.open === true) : false;
   const tabKey = set ? rememberedKey(ctl.current.value?.path ?? null, set.views) : '';
   const [activeIdx, setActiveIdx] = useState(set ? (tagged ? set.openIndex : readRemembered(tabKey, set.views.length)) : 0);

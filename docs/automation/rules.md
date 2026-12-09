@@ -1,9 +1,8 @@
 ---
 order: 1
 ---
-# Writing a rule
 
-*Part of [Automations](../automation.md).*
+# Writing a rule
 
 Every rule is a few lines of YAML with the same fields. This page lists the fields and explains how the four conditions (`where`, `require`, `unless`, `if`) differ.
 
@@ -18,7 +17,7 @@ Every rule is a few lines of YAML with the same fields. This page lists the fiel
 | `unless` | A query that must find **no page at all**. `$this` stands for the page the rule is looking at. |
 | `if` | An expression that must be true. It can use `this`, `old`, `new`, `now`, `today`. Written bare, without `${ }`. |
 | `let` | Named values worked out once and used by several actions: `let: { days: "${...}" }`, then `${let.days}`. They are worked out in order, after `if`. |
-| `ask` | Questions a plugin puts to the person before it runs. See [Plugins](triggers/plugins.md). |
+| `ask` | Questions a plugin puts to the person before it runs. See [Plugins](plugins/menu.md). |
 | `do` | The actions, run in order. |
 | `runs` | `once`: only one of your computers does the work (the default for rules that change files). `everywhere`: every computer does it (the default for rules that only notify or log). See [Several computers](computers.md). |
 | `device` | Run only on the computer with this name, for example `device: desktop`. The name is set in Preferences → Sync and automation → Automations; if you never set one, it is the computer's own name. |
@@ -65,7 +64,7 @@ rules: !global
       - set_property: { completed_at: "${today}" }
 ```
 
-To share just some rules, put `- !global` on those rules instead of tagging the whole section; the others stay private. It works like the other shared sections (see *Settings shared with every workspace* in [Attributes and inheritance](../organizing/attributes.md)): a workspace is asked first, and what it answers is kept on this computer only. Things to know:
+To share just some rules, put `- !global` on those rules instead of tagging the whole section; the others stay private. It works like the other shared sections (see [Settings shared with every workspace](../organizing/inheritance.md#settings-shared-with-every-workspace-global)): a workspace is asked first, and what it answers is kept on this computer only. Things to know:
 
 - A shared rule is **added to the workspace's own rules**. If both have a rule with the same `id`, the workspace's own wins. A `rules:` section that is present but empty switches the shared rules off for that workspace.
 - The rules apply in each workspace that took them, to that workspace's pages. The rule stays in the workspace that offers it; edit it there.
@@ -74,7 +73,7 @@ To share just some rules, put `- !global` on those rules instead of tagging the 
 
 ## Queries in rules
 
-Rules use the search language (see [Queries, saved queries and views](../organizing/queries.md)). Two parts matter most for rules: `$this` (the page the rule is looking at, in `require`, `unless` and `update_pages`) and `mtime:` for when a file was last changed: `mtime:<$now.day-30` is "not touched for 30 days".
+Rules use the search language (see [Queries](../organizing/queries.md)). Two parts matter most for rules: `$this` (the page the rule is looking at, in `require`, `unless` and `update_pages`) and `mtime:` for when a file was last changed: `mtime:<$now.day-30` is "not touched for 30 days".
 
 ---
 

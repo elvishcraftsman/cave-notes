@@ -56,7 +56,7 @@ All three are **vertical gaps** (a length; a bare number counts in points) and t
 
 So `after` and `spaceAfter` are the same kind of gap on different things: `spaceAfter` is the one for body text (there is no `body.before`), and `after` is a heading's (or a named style's) own. Word and OpenDocument add the gap below one block to the gap above the next; HTML and PDF let the two gaps share the space (the larger one wins), so a heading with a large `before` right under a paragraph with a large `spaceAfter` can sit a little tighter in a PDF.
 
-Presentation themes read the same `body:`, `h1` … `h6` and `list:` entries, so you can copy them from an export style into a theme; see [Body text, headings and spacing](presentations.md#body-text-headings-and-spacing) for what differs on a slide.
+Presentation themes read the same `body:`, `h1` … `h6` and `list:` entries, so you can copy them from an export style into a theme; see [Body text, headings and spacing](presentations/themes-and-layouts.md#body-text-headings-and-spacing) for what differs on a slide.
 
 ### Page and text
 
@@ -255,7 +255,7 @@ The export window's preview shows each page's header and footer. They work in Wo
 
 ## Page and slide counts
 
-Give a page the attribute `exportStyle: My Report` and the sidebar under the outline counts its **pages** (laid out as an export in that style would, with the engine that prints PDFs) as well as its words. The export window then starts with that style. Choosing another style there and exporting writes it into the page's `exportStyle` attribute, so the page remembers it; **Cancel, but save theme** (beside Cancel) saves the choice without exporting. The attribute can be handed down by `children:` to a whole folder (see [Attributes and inheritance](../organizing/attributes.md)). A page without it shows only words; a presentation (a page with `presentationTheme:`) shows **slides** instead. Word and LibreOffice may break a page or two differently from the PDF, so the count is exact for PDF and close for the others.
+Give a page the property `exportStyle: My Report` and the sidebar under the outline counts its **pages** (laid out as an export in that style would, with the engine that prints PDFs) as well as its words. The export window then starts with that style. Choosing another style there and exporting writes it into the page's `exportStyle` property, so the page remembers it; **Cancel, but save theme** (beside Cancel) saves the choice without exporting. The property can be handed down by `children:` to a whole folder (see [Handing properties down](../organizing/inheritance.md)). A page without it shows only words; a presentation (a page with `presentationTheme:`) shows **slides** instead. Word and LibreOffice may break a page or two differently from the PDF, so the count is exact for PDF and close for the others.
 
 ## Fonts
 

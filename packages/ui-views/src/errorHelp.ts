@@ -12,7 +12,8 @@ export interface ErrorHelp {
   fix?: { label: string; apply: (source: string) => string | null };
 }
 
-const QUERIES = 'organizing/queries.md';
+const VIEWS = 'organizing/views.md';
+const SAVED = 'organizing/saved-queries.md';
 
 /** Help for an error that `parseViewSet` or `parseViewConfig` reported. */
 export function helpForViewError(error: string): ErrorHelp {
@@ -22,7 +23,7 @@ export function helpForViewError(error: string): ErrorHelp {
     const bad = unknown[1]!;
     const near = closestName(bad, VIEW_TYPES);
     return {
-      page: QUERIES,
+      page: VIEWS,
       heading: 'Views',
       ...(near
         ? {
@@ -40,19 +41,19 @@ export function helpForViewError(error: string): ErrorHelp {
   }
   if (/^A view needs settings like/.test(text)) {
     return {
-      page: QUERIES,
+      page: VIEWS,
       heading: 'Views',
       fix: { label: 'Start from a table of the sub-pages', apply: (src) => (/\S/.test(src) && /:/.test(src) ? null : 'type: table\nquery: under:$this\n') },
     };
   }
-  if (/^Several views are written as a list/.test(text) || /"views:"/.test(text)) return { page: QUERIES, heading: 'Several views in one block' };
-  if (/"(columns|newFields|computed|formats|footer|colors|limit|pageSize|wrap|freeze)"/.test(text) || /colour rule/.test(text)) return { page: QUERIES, heading: 'View settings' };
-  return { page: QUERIES, heading: 'View settings' };
+  if (/^Several views are written as a list/.test(text) || /"views:"/.test(text)) return { page: VIEWS, heading: 'Several views in one block' };
+  if (/"(columns|newFields|computed|formats|footer|colors|limit|pageSize|wrap|freeze)"/.test(text) || /colour rule/.test(text)) return { page: VIEWS, heading: 'View settings' };
+  return { page: VIEWS, heading: 'View settings' };
 }
 
 /** Help for a note a query gave (a saved query that is missing or loops, a saved query of another workspace). */
 export function helpForQueryNote(note: string): ErrorHelp | null {
-  if (/saved query|saved:/i.test(note)) return { page: QUERIES, heading: 'Saved queries' };
-  if (/another workspace/i.test(note)) return { page: QUERIES, heading: 'Relations that reach other workspaces' };
+  if (/saved query|saved:/i.test(note)) return { page: SAVED, heading: 'Saved queries' };
+  if (/another workspace/i.test(note)) return { page: SAVED, heading: 'Relations that reach other workspaces' };
   return null;
 }

@@ -3,7 +3,7 @@ import { type EditorState, type Extension, type Range, StateEffect, StateField }
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import YAML from 'yaml';
 import { yamlTokens } from './yamlHighlight';
-import { type LintProblem, lintFrontmatter, lintView } from './yamlLint';
+import { type FrontmatterHost, type LintProblem, lintFrontmatter, lintView } from './yamlLint';
 
 /** What the workspace's schema says about an attribute (from the index's list of attribute names). */
 export interface SchemaHint {
@@ -169,7 +169,7 @@ function addColours(state: EditorState, out: Array<Range<Decoration>>, from: num
 }
 
 /** What the linter needs from outside: the names of saved queries, and a check of a whole view block by the view code itself. */
-export interface YamlLintHost {
+export interface YamlLintHost extends FrontmatterHost {
   savedQueries?: () => string[];
   /** a problem the views' own reader finds in the block's text (shown when the YAML itself is fine), or null */
   viewProblem?: (source: string) => string | null;
@@ -210,7 +210,7 @@ function build(state: EditorState, getSchema?: () => SchemaHint[], lint?: YamlLi
         const body = frontmatterBody(text);
         const problem = yamlProblem(body);
         if (problem) flag(ref.from, ref.to, problem);
-        else lintMarks(lintFrontmatter(body, schema), doc.lineAt(ref.from).number + 1);
+        else lintMarks(lintFrontmatter(body, schema, lint ?? {}), doc.lineAt(ref.from).number + 1);
         const first = doc.lineAt(ref.from);
         const last = doc.lineAt(Math.max(ref.from, ref.to - 1));
         const closed = last.number > first.number && /^(---|\.\.\.)\s*$/.test(last.text);

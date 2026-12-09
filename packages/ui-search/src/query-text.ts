@@ -101,11 +101,15 @@ export function chips(text: string): Chip[] {
   return out;
 }
 
-const tidy = (s: string): string => s.replace(/\s{2,}/g, ' ').trim();
 
-/** The text without the chip's token. */
+/**
+ * The text without the chip's token. Only the spaces where it was are joined: tidying the whole text would also squeeze
+ * the spaces inside another filter's quotes (`title:"a  b"`), and change what it searches for.
+ */
 export function removeChip(text: string, chip: Pick<Chip, 'start' | 'end'>): string {
-  return tidy(text.slice(0, chip.start) + ' ' + text.slice(chip.end));
+  const left = text.slice(0, chip.start).trimEnd();
+  const right = text.slice(chip.end).trimStart();
+  return left && right ? `${left} ${right}` : left + right;
 }
 
 /** Add `token` (e.g. `status:draft`) to the query, or remove it if it is already there. */
@@ -123,7 +127,10 @@ export function setSort(text: string, sort: string | null): string {
   return sort ? `${out.trimEnd()} sort:${sort} `.trimStart() : out;
 }
 
-/** Quote a value for use in a token when it contains spaces or commas. */
+/**
+ * Quote a value for use in a token when it contains spaces, commas, quotes, backslashes or brackets (a `)` would end the
+ * token inside a group). Between quotes, `\` and `"` are escaped, as the tokenizer reads them.
+ */
 export function quoteValue(v: string): string {
-  return /[\s,"]/.test(v) ? `"${v.replace(/"/g, '\\"')}"` : v;
+  return /[\s,"\\()]/.test(v) ? `"${v.replace(/[\\"]/g, '\\$&')}"` : v;
 }

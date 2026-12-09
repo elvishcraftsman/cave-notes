@@ -4,9 +4,16 @@ order: 3
 
 # Organizing your notes
 
-Properties, queries and views that arrange notes in ways the folders do not, and templates to start pages from.
+Properties, views and queries arrange your pages in ways the folders do not: every open task in the workspace, this month's reading, the total of a budget.
 
-- [Attributes and inheritance](organizing/attributes.md) — properties of a page and how they are handed down
-- [Queries, saved queries and views](organizing/queries.md) — finding pages; saved queries, tables, boards and relations
-- [Expressions and formulas](organizing/expressions.md) — sums, counts and formulas
-- [Templates and dynamic blocks](organizing/templates.md) — starting pages from templates
+Read them in this order the first time:
+
+1. [Properties](organizing/properties.md): the values in a page's header, and their types
+2. [Handing properties down](organizing/inheritance.md): `children:` blocks, so sub-pages get values from the pages above them
+3. [Views](organizing/views.md): tables, boards, lists, galleries and calendars of pages, inside a page
+4. [Queries](organizing/queries.md): the text that says which pages a view or a search finds
+5. [Saved queries and relations](organizing/saved-queries.md): named queries, and properties that link pages to each other
+6. [Formulas and expressions](organizing/formulas.md): sums, counts and other values worked out from pages
+7. [Templates and dynamic blocks](organizing/templates.md): starting pages from templates, and text shared between pages
+
+Every reserved property is listed in [Reserved properties](reference/reserved-properties.md).

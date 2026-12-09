@@ -19,7 +19,7 @@ Open **Preferences** from the main menu (the button at the right of the title ba
 | Presentations | which screen the slides are shown on, and whether a presenter window opens (and on which screen); see [Presentations](../exporting/presentations.md) |
 | Sync and automation | what to do with Syncthing conflict copies, shell commands, JavaScript (**Let automations run JavaScript**, and **Ask before running a rule's JavaScript**, which is on until you turn it off) and background running of automations, and **Forget all approvals and refusals** (the commands and scripts automations may run, and the ones you refused, and the workspaces whose scripts the Run button of a [code block](../writing/code-blocks.md) may run) |
 | Updates | how often and whether the AppImage looks for a newer version and replaces itself, the address it looks at, and how many earlier versions are kept next to it; see [Updating the app](../the-app/updates.md) |
-| Developer | developer mode (an *Inspect* item in right-click menus and the developer tools) and the custom CSS files; see [Developer mode and themes](../the-app/developer-mode.md) |
+| Developer | developer mode (an *Inspect* item in right-click menus and the developer tools) and the custom CSS files; see [Themes and developer mode](../the-app/developer-mode.md) |
 | Import and export | export styles, and saving your preferences to a file or loading them from one |
 
 ## Help
@@ -32,7 +32,7 @@ The main menu's **Help** (also `F1`) opens a window laid out like Preferences, w
 |---|---|
 | Appearance | the workspace's accent colour, how a window starts for it, page text and icon |
 | File types | note types for this workspace only |
-| YAML | the workspace's attributes, schema, queries and other settings as text |
+| YAML | the workspace's properties, schema, queries and other settings as text |
 
 ## Accidental double capitals
 
@@ -56,7 +56,7 @@ The word lists work offline and are part of the app. They come from WordNet 3.0 
 
 With **Preferences → Workspaces → Keep all workspaces indexed** on (the default), Cave Notes opens every workspace it knows on this computer quietly in the background after it starts: the one you are working in first, and only once its own index is ready, then the others one at a time. They stay open, watched for changes, and every ten minutes each one is also asked to look for changes a watcher can miss (a sync tool replacing files, a network folder). A workspace that cannot be opened (a drive that is not plugged in) is tried again later.
 
-This keeps what one workspace asks of another accurate: views with `saved:Workspace::name` and relations that name pages of another workspace (see [Queries, saved queries and views](../organizing/queries.md#relations-that-reach-other-workspaces)) read the other workspace's current index, and a view here refreshes when it changes. The progress of the workspaces in the background is not shown in the page tree's indexing indicator; the indicator is for the one in front.
+This keeps what one workspace asks of another accurate: views with `saved:Workspace::name` and relations that name pages of another workspace (see [Queries](../organizing/saved-queries.md#relations-that-reach-other-workspaces)) read the other workspace's current index, and a view here refreshes when it changes. The progress of the workspaces in the background is not shown in the page tree's indexing indicator; the indicator is for the one in front.
 
 Each open workspace is a process of its own and uses some memory, so up to thirty are kept. Switch the setting off to open workspaces only when you use them (a view that reaches into one still opens it, as before); the ones kept only for this are then closed.
 

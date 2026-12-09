@@ -1165,6 +1165,21 @@ export async function openIndex(rootDir, options = {}) {
                   WHERE l.syntax = 'wiki' AND l.target_name IN (SELECT value FROM json_each(?))`)
         .all(JSON.stringify(names.map((n) => n.toLowerCase())))) out.add(r.path);
     }
+    // links in the header (`project: [[Plan]]`, `defaults: "[[Chapter Template]]"` in a children: block) are not in `links`:
+    // look for them in what each page holds and hands down, by the last part of the name they use
+    const wanted = new Set(names.filter(Boolean).map((n) => String(n).toLowerCase()));
+    for (const p of paths) wanted.add(p.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase());
+    if (wanted.size) {
+      for (const r of db.prepare(`SELECT path, eff_json AS eff FROM pages WHERE eff_json LIKE '%[[%'`).all()) {
+        for (const m of String(r.eff).matchAll(/\[\[([^\]\n]+?)\]\]/g)) {
+          const name = m[1].split(/[|#]/)[0].replace(/\\"/g, '"').trim().toLowerCase();
+          if (wanted.has(name) || wanted.has(name.split('/').pop().replace(/\.[^.]+$/, ''))) {
+            out.add(r.path);
+            break;
+          }
+        }
+      }
+    }
     return [...out].sort();
   }
 

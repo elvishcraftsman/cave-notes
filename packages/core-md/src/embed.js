@@ -29,7 +29,7 @@ export function parseEmbeds(text) {
 
 /** The text without a leading frontmatter block. */
 export function stripFrontmatter(text) {
-  const m = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
   return m ? text.slice(m[0].length) : text;
 }
 

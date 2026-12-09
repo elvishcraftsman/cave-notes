@@ -3069,7 +3069,7 @@ export function toWireError(e: unknown): WireError {
   };
 }
 
-const FRONTMATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
 /** Set or remove one frontmatter key, leaving the rest of the file (comments, order, body) as it was. */
 export function setFrontmatterValue(text: string, key: string, value: AttrValue | null): string {
@@ -3082,7 +3082,7 @@ export function setFrontmatterValue(text: string, key: string, value: AttrValue 
     if (value === null) return text;
     const doc = new YAML.Document({});
     doc.setIn(key.split('.'), value);
-    return `---${eol}${doc.toString({ lineWidth: 0, flowCollectionPadding: false }).trimEnd()}${eol}---${eol}${text}`;
+    return `---${eol}${withEol(doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n+$/, ''), eol)}${eol}---${eol}${text}`;
   }
   const doc = YAML.parseDocument(m[1] ?? '');
   if (doc.errors.length > 0) return bad();
@@ -3090,11 +3090,48 @@ export function setFrontmatterValue(text: string, key: string, value: AttrValue 
     if ((m[1] ?? '').trim() === '') doc.contents = doc.createNode({}) as never;
     else return bad();
   }
-  const path = key.split('.');
-  if (value === null) doc.deleteIn(path);
-  else doc.setIn(path, value);
-  const body = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).trimEnd();
+  const path = spelledAsInDoc(doc, key.split('.'));
+  if (value === null) {
+    // removing what is not there (also `a.b` where there is no `a`) leaves the page as it is
+    let there = false;
+    try {
+      there = doc.hasIn(path);
+    } catch {
+      there = false;
+    }
+    if (!there) return text;
+    doc.deleteIn(path);
+  } else {
+    try {
+      doc.setIn(path, value);
+    } catch {
+      throw Object.assign(new Error(`“${key}” cannot be set: ${path.slice(0, -1).join('.')} holds a value, not properties.`), { code: 'BAD_PROPERTY' });
+    }
+  }
+  const body = withEol(doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n+$/, ''), eol);
   return `---${eol}${body ? body + eol : ''}---${eol}${text.slice(m[0].length)}`;
+}
+
+/** YAML is written with \n; a page that uses \r\n keeps \r\n in its header too. */
+const withEol = (yaml: string, eol: string): string => (eol === '\n' ? yaml : yaml.replace(/\r?\n/g, eol));
+
+/**
+ * Property names are not case-sensitive in Cave Notes: setting `status` on a page that says `Status: todo` changes that
+ * line instead of adding a second `status:` beside it. Each part of the path takes the spelling the page already uses.
+ */
+function spelledAsInDoc(doc: YAML.Document, path: string[]): string[] {
+  const out: string[] = [];
+  let node: unknown = doc.contents;
+  for (const part of path) {
+    let name = part;
+    if (YAML.isMap(node) && !node.has(part)) {
+      const hit = node.items.find((it) => YAML.isScalar(it.key) && String(it.key.value).toLowerCase() === part.toLowerCase());
+      if (hit) name = String((hit.key as YAML.Scalar).value);
+    }
+    out.push(name);
+    node = YAML.isMap(node) ? node.get(name, true) : undefined;
+  }
+  return out;
 }
 
 /** The names a page may use for a file in its `files:` block, most readable first. */
@@ -3118,7 +3155,7 @@ function filesDoc(text: string): { doc: YAML.Document; m: RegExpExecArray | null
 }
 
 /** The attributes the `files:` block of a page's frontmatter lists for a file (under any of `names`), or null. */
-function readFileEntry(text: string, names: string[]): Record<string, unknown> | null {
+export function readFileEntry(text: string, names: string[]): Record<string, unknown> | null {
   try {
     const { doc } = filesDoc(text);
     const files = doc.get('files');
@@ -3134,7 +3171,7 @@ function readFileEntry(text: string, names: string[]): Record<string, unknown> |
 }
 
 /** Set (or, for null, remove) attributes of one file in the `files:` map of the frontmatter; an emptied entry goes away. */
-function setFileEntryText(text: string, names: string[], attrs: Record<string, AttrValue | null | unknown>): string {
+export function setFileEntryText(text: string, names: string[], attrs: Record<string, AttrValue | null | unknown>): string {
   const { doc, m, eol } = filesDoc(text);
   let files = doc.get('files', true);
   if (files !== undefined && !YAML.isMap(files)) {
@@ -3142,17 +3179,35 @@ function setFileEntryText(text: string, names: string[], attrs: Record<string, A
   }
   const existing = YAML.isMap(files) ? names.find((n) => (files as YAML.YAMLMap).has(n)) : undefined;
   const key = existing ?? names[0]!;
+  // an entry written with nothing under it (`map.png:`) becomes a map when something is set in it
+  if (YAML.isMap(files) && files.has(key) && !YAML.isMap(files.get(key, true)) && Object.values(attrs).some((v) => v !== null)) files.set(key, doc.createNode({}));
+  // a page may list one file under two of its names (`map.png` and `/Trip/map.png`): a removal takes it from each of them,
+  // or the value would show through from the other entry
+  const listed = YAML.isMap(files) ? names.filter((n) => (files as YAML.YAMLMap).has(n)) : [];
   for (const [k, v] of Object.entries(attrs)) {
-    if (v === null) doc.deleteIn(['files', key, k]);
-    else doc.setIn(['files', key, k], v);
+    if (v === null) {
+      for (const n of listed.length ? listed : [key]) {
+        // the name as the entry already spells it (names are not case-sensitive)
+        const path = spelledAsInDoc(doc, ['files', n, k]);
+        let there = false;
+        try {
+          there = doc.hasIn(path);
+        } catch {
+          there = false;
+        }
+        if (there) doc.deleteIn(path);
+      }
+    } else doc.setIn(spelledAsInDoc(doc, ['files', key, k]), v);
   }
   files = doc.get('files', true);
   if (YAML.isMap(files)) {
-    const entry = files.get(key, true);
-    if (YAML.isMap(entry) && entry.items.length === 0) files.delete(key);
+    for (const n of new Set([key, ...listed])) {
+      const entry = files.get(n, true);
+      if (YAML.isMap(entry) && entry.items.length === 0) files.delete(n);
+    }
     if (files.items.length === 0) doc.delete('files');
   }
-  const body = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).trimEnd();
+  const body = withEol(doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n+$/, ''), eol);
   const bodyText = body === '{}' ? '' : body;
   if (!m) return bodyText ? `---${eol}${bodyText}${eol}---${eol}${text}` : text;
   return `---${eol}${bodyText ? bodyText + eol : ''}---${eol}${text.slice(m[0].length)}`;

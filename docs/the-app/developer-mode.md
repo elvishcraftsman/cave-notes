@@ -1,8 +1,8 @@
 ---
-order: 5
+order: 4
 ---
 
-# Developer mode and themes
+# Themes and developer mode
 
 Cave Notes is a web page in a window, so its look is CSS and its parts are HTML. **Developer mode** lets you see them, and **custom CSS** lets you change them, for a colour you like better, a bigger text, or a whole theme.
 

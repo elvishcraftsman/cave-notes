@@ -8,9 +8,12 @@
     ".": "./src/index.js",
     "./paths": "./src/paths.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "harden": "node --test --test-concurrency=1 \"harden/*.harden.js\""
   },
   "dependencies": {
     "@cave-notes/platform": "0.1.0"

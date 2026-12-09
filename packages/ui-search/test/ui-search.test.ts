@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 // @ts-expect-error plain JS package without types
 import { tokenize as coreTokenize } from '@cave-notes/core-index/query';
 import { SearchSession, breadcrumb, chips, removeChip, segments, setSort, toggleToken, tokenize, type SearchOutcome } from '../src/index';
+import { quoteValue } from '../src/query-text';
 
 describe('tokenize', () => {
   const samples = [
@@ -137,5 +138,20 @@ describe('SearchSession', () => {
     s.dispose();
     await vi.advanceTimersByTimeAsync(50);
     expect(s.state.results).toEqual([]);
+  });
+});
+
+// found by harden/query-text.harden.ts
+describe('query text cases the hardening run found', () => {
+  it('quoteValue escapes backslashes and quotes brackets, so the value comes back', () => {
+    for (const v of ['a\\ b', '"\\', 'x)', 'end\\']) {
+      const toks = coreTokenize(`(status:${quoteValue(v)})`).filter((t: { punct?: string }) => !t.punct);
+      expect(toks.map((t: { value: string }) => t.value)).toEqual([v]);
+    }
+  });
+  it('removing a chip leaves the spaces inside other quotes alone', () => {
+    const q = 'title:"a  b" status:draft';
+    const chip = chips(q).find((c) => c.key === 'status')!;
+    expect(removeChip(q, chip)).toBe('title:"a  b"');
   });
 });

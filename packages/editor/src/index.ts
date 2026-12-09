@@ -21,7 +21,7 @@ export { closeFormatMenu, formatMenu, showFormatMenu, misspeltAt, synonymsAt, wo
 export { isViewportSelection, selectAll, selectAllAsHtml, selectAllAsText, isHtmlSelection, type HtmlRenderer } from './selectAll';
 export { yamlTokens, type YamlToken, type YamlTokenClass } from './yamlHighlight';
 export { insertItems, slashCompletionSource, slashExtras } from './slashMenu';
-export { lintFrontmatter, lintView, nearestName, type LintProblem } from './yamlLint';
+export { lintFrontmatter, lintView, nearestName, type FrontmatterHost, type LintProblem } from './yamlLint';
 export { yamlCompletionSource, yamlContextAt, type YamlCompleteHost } from './yamlComplete';
 export { refreshHints, schemaTip, type SchemaHint } from './yamlHints';
 export { yamlHints, yamlDocument, yamlProblem, frontmatterBody, reservedFrontmatter, RESERVED_FRONTMATTER, RESERVED_VALUES, RESERVED_VIEW } from './yamlHints';

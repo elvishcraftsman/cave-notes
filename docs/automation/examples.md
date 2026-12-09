@@ -1,9 +1,8 @@
 ---
 order: 5
 ---
-# Examples
 
-*Part of [Automations](../automation.md).*
+# Examples
 
 Each example is a complete rules file; put several rules under one `rules:`.
 

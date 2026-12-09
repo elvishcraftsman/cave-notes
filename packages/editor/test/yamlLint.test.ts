@@ -55,3 +55,34 @@ describe('view linter', () => {
     expect(v('query: "!Open tasks"', ['Open tasks'])).toEqual(['There is no view or saved query called \u201cOpen\u201d.']);
   });
 });
+
+describe('names the app knows', () => {
+  const host = { presentationThemes: () => ['Plain', 'Chalk'], exportStyles: () => ['Clean', 'College Paper'], iconNames: () => ['book', 'book-open', 'cave'] };
+  const lint = (body: string) => lintFrontmatter(body, schema, host);
+  it('accepts names that exist, in any case for themes and styles', () => {
+    expect(lint('presentationTheme: chalk\nexportStyle: college paper\nicon: book-open')).toEqual([]);
+  });
+  it('warns about a theme, style or icon that does not exist, with the nearest as the fix', () => {
+    const [t] = lint('presentationTheme: Chalky');
+    expect(t!.message).toContain('no slide theme called “Chalky”');
+    expect(t!.fix?.insert).toBe('Chalk');
+    expect(t!.help?.page).toBe('exporting/presentations/themes-and-layouts.md');
+    const [s] = lint('exportStyle: Fancy');
+    expect(s!.message).toContain('no export style called');
+    expect(s!.fix).toBeUndefined();
+    const [i] = lint('icon: bok');
+    expect(i!.message).toContain('no icon called');
+    expect(i!.fix?.insert).toBe('book');
+    expect(lint('icon: Book')[0]!.message).toContain('no icon');
+  });
+  it('checks them inside children: too, and leaves keywords, links and empty values alone', () => {
+    expect(lint('children:\n  exportStyle: Nope')[0]!.message).toContain('no export style');
+    expect(lint('children:\n  exportStyle: inherit\npresentationTheme:\nicon: none')).toEqual([]);
+  });
+  it('does not check what the app gave no list for', () => {
+    expect(lintFrontmatter('presentationTheme: Whatever\nicon: zzz', schema, {})).toEqual([]);
+  });
+  it('wants presentation to be true or false', () => {
+    expect(lint('presentation: sometimes')[0]!.message).toContain('true or false');
+  });
+});

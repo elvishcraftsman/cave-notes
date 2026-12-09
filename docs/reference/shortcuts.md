@@ -1,5 +1,5 @@
 ---
-order: 8
+order: 1
 ---
 
 # Keyboard shortcuts
@@ -63,15 +63,17 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 | `Ctrl+K` | Insert a link |
 | `Ctrl+Alt+V` | Insert a database view |
 | `Ctrl+Alt+F` | Insert a footnote: a reference after the cursor or selection and the note itself at the end of the page, with the cursor in it. The selection toolbar has the same button (**Insert footnote**) |
-| `Ctrl+Alt+M` | Comment: highlights the selected text and adds a comment to it, with the cursor in the comment (with nothing selected, a comment at the cursor). With the cursor in a highlight or comment already, takes it away. See [Highlights and comments](comments.md) |
+| `Ctrl+Alt+M` | Comment: highlights the selected text and adds a comment to it, with the cursor in the comment (with nothing selected, a comment at the cursor). With the cursor in a highlight or comment already, takes it away. See [Highlights and comments](../writing/comments.md) |
 | `Tab / Shift+Tab` | Indent / outdent a list item |
 | `Enter` at the start of a list item's text | Leaves an empty item and moves the text down to the next one, at the same level (also in `I.` / `A.` / `1.` lists) |
 | `[[` and a name | Suggests pages. When no page has that name, the last choice is **Create page “name”**: the link stays as typed, the page is made under this page and opened |
 | `<!--` | Closes itself with ` -->` |
-| `{>>` / `{==` | A comment / highlight closes itself with `<<}` / `==}` (see [Highlights and comments](comments.md)) |
-| ```` ``` ```` | Adds the closing fence under the line, also on an indented line in a list item or right after an item's number (see [Code blocks ▸ In a list](code-blocks.md#in-a-list)) |
-| `Alt+Up / Alt+Down` | Move a list item up / down, with its sub-items. At the first or last place of its level it moves on past the next line, taking the level of the items it passes, so it is never glued onto the item above it and never takes another item along |
+| `{>>` / `{==` | A comment / highlight closes itself with `<<}` / `==}` (see [Highlights and comments](../writing/comments.md)) |
+| ```` ``` ```` | Adds the closing fence under the line, also on an indented line in a list item or right after an item's number (see [Code blocks ▸ In a list](../writing/code-blocks.md#in-a-list)) |
+| `Alt+Up / Alt+Down` | Move a list item up / down |
 | `Ctrl+Click` | Open the link under the pointer |
+
+**Moving list items.** `Alt+Up` and `Alt+Down` move an item with its sub-items. At the first or last place of its level it moves on past the next line, taking the level of the items it passes, so it is never glued onto the item above it and never takes another item along
 
 ## Settings boxes (YAML)
 
@@ -91,5 +93,4 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 
 **Find bar.** It shows how many matches there are and which one is selected ("3 of 12"); typing jumps to the first match at or after the cursor, and Enter / Shift+Enter step through them. The × or Esc closes it.
 
-
-**Slash menu.** On a computer, typing `/` at the start of a line (after any indentation) or on an empty list item (`3. /`) lists the same items as the formatting menu: text styles, headings, quote and code block, bulleted and numbered lists, tasks, table, database view and your saved views, a Mermaid diagram, and a few things that are not formatting: **Link to a page** (`[[`, with the page list open), **Embed a page or file** (`![[`), **Embed a template** (`![[@`, with the list of templates open; see [Templates and dynamic blocks](../organizing/templates.md)), **Embed an image** (pick pictures: each is copied into the page, as a dropped picture is, unless it is already in the page's folder, and shown in the text), **Divider**, **Page break** (`+++`, a new page in a Word, OpenDocument or PDF export), **Slide** (a `::: slide` block with its title ready to type; see [Presentations](../exporting/presentations.md)), **Two columns** (`::: column-left` and `::: column-right`, the two columns of a slide), **Today’s date**, **Date and time**, **Properties** (the block at the top of a page, offered only when the page has none) and three **starter pages**: *Task board*, *Reading list* and *Budget with totals* (see [Queries, saved queries and views](../organizing/queries.md#working-in-a-view)). The shortcut of an item, where it has one, is shown beside it. Keep typing to narrow the list (`/h2`, `/task`), press Enter or click to choose, Esc to leave it. The slash and what you typed are removed and the item is applied. It does not open in code, a table or front matter. A touch screen has its own bar along the bottom instead.
+**Slash menu.** On a computer, typing `/` at the start of a line (after any indentation) or on an empty list item (`3. /`) lists the same items as the formatting menu: text styles, headings, quote and code block, bulleted and numbered lists, tasks, table, database view and your saved views, a Mermaid diagram, and a few things that are not formatting: **Link to a page** (`[[`, with the page list open), **Embed a page or file** (`![[`), **Embed a template** (`![[@`, with the list of templates open; see [Templates and dynamic blocks](../organizing/templates.md)), **Embed an image** (pick pictures: each is copied into the page, as a dropped picture is, unless it is already in the page's folder, and shown in the text), **Divider**, **Page break** (`+++`, a new page in a Word, OpenDocument or PDF export), **Slide** (a `::: slide` block with its title ready to type; see [Presentations](../exporting/presentations.md)), **Two columns** (`::: column-left` and `::: column-right`, the two columns of a slide), **Today’s date**, **Date and time**, **Properties** (the block at the top of a page, offered only when the page has none) and three **starter pages**: *Task board*, *Reading list* and *Budget with totals* (see [Queries](../organizing/views.md#working-in-a-view)). The shortcut of an item, where it has one, is shown beside it. Keep typing to narrow the list (`/h2`, `/task`), press Enter or click to choose, Esc to leave it. The slash and what you typed are removed and the item is applied. It does not open in code, a table or front matter. A touch screen has its own bar along the bottom instead.

@@ -137,8 +137,43 @@ function termFromToken(t) {
  * Incomplete tokens such as "status:" (while typing) are skipped. Terms are ANDed. A group, an OR, or a NOT in front
  * of one is a term of type "group": { op: "and" | "or", negated, children, raw }.
  */
+/** How deep brackets may nest; deeper ones are read as if they were not there (the parser and the SQL recurse). */
+const MAX_DEPTH = 64;
+
+/**
+ * Keep the tokens to a depth the parser can take: brackets past MAX_DEPTH (and the `)` that close them) are dropped, and a
+ * run of NOTs becomes one NOT or none. Pasted or generated text can be anything; typed text never comes near this.
+ */
+function boundDepth(toks) {
+  const out = [];
+  let depth = 0;
+  const dropped = [];
+  for (const t of toks) {
+    if (t.punct === '(') {
+      if (depth >= MAX_DEPTH) {
+        dropped.push(depth);
+        if (t.negated) out.push({ ...t, punct: undefined, kw: 'NOT', raw: '-' });
+        continue;
+      }
+      depth++;
+    } else if (t.punct === ')') {
+      if (dropped.length && dropped[dropped.length - 1] === depth) {
+        dropped.pop();
+        continue;
+      }
+      if (depth > 0) depth--;
+    }
+    if (t.kw === 'NOT' && out.length && out[out.length - 1].kw === 'NOT') {
+      out.pop();
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
 export function parseQuery(input) {
-  const toks = tokenize(String(input ?? ''));
+  const toks = boundDepth(tokenize(String(input ?? '')));
   let pos = 0;
   const peek = () => toks[pos];
 
@@ -217,7 +252,8 @@ export function parseQuery(input) {
   return { terms };
 }
 
-const ftsQuote = (s) => `"${s.replace(/"/g, '""')}"`;
+// FTS5 cannot take NUL inside a quoted string ("unterminated string"): a NUL is a space here
+const ftsQuote = (s) => `"${s.replace(/\u0000/g, ' ').replace(/"/g, '""')}"`;
 const escapeLike = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 function numeric(value) {

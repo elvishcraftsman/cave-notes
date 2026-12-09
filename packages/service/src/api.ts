@@ -789,7 +789,7 @@ export interface Settings {
   keepPreviousVersions: number;
   /** developer mode: the Inspect item in right-click menus and the developer tools (F12) */
   developerMode: boolean;
-  /** apply the custom CSS files (see docs/the-app/developer-mode-and-themes.md); turning this off is the quick way to get the plain look back */
+  /** apply the custom CSS files (see docs/the-app/developer-mode.md); turning this off is the quick way to get the plain look back */
   customCss: boolean;
   /** the screen a presentation is shown on: `auto` (a screen other than the one with the app, if there is one), `ask` (pick a screen each time), or a screen's id */
   presentScreen: string;

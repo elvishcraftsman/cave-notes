@@ -1449,6 +1449,8 @@ export class Controller {
 
   /** The YAML of the export style files: for all workspaces, and for this one. */
   readonly exportYaml = signal<{ global: string; workspace: string; shared?: string; globalFiles?: string }>({ global: '', workspace: '', shared: '', globalFiles: '' });
+  /** slide themes and export styles named in frontmatter are checked against these, so check again when they change */
+  private readonly namesWatch = [this.looks.subscribe(() => this.editorRef?.refreshHints()), this.exportYaml.subscribe(() => this.editorRef?.refreshHints())];
   /** @font-face rules of the bundled fonts (for previews) */
   readonly fontCss = signal('');
   readonly bundledFamilies = signal<string[]>([]);
@@ -5475,7 +5477,7 @@ export class Controller {
     const r = await this.ws.templateText(path, name);
     if (!r.ok) { this.toast(r.error); return; }
     const text = view.state.doc.toString();
-    const body = text.replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '').replace(/^#[ \t].*$/m, '').trim();
+    const body = text.replace(/^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '').replace(/^#[ \t].*$/m, '').trim();
     const hasFrontmatter = /^---[ \t]*\r?\n/.test(text);
     if (body !== '' || hasFrontmatter) {
       const go = await new Promise<boolean>((resolve) => {

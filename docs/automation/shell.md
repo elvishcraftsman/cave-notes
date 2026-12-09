@@ -1,9 +1,8 @@
 ---
 order: 7
 ---
-# Shell commands
 
-*Part of [Automations](../automation.md).*
+# Shell commands
 
 Rules can run programs. Because that is powerful, it is guarded.
 

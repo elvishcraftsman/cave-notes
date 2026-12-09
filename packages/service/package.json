@@ -50,7 +50,8 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "harden": "vitest run --config vitest.harden.config.ts"
   },
   "devDependencies": {
     "esbuild": "*",

@@ -12,7 +12,7 @@ import { ChildrenBar } from './ChildrenBar';
 import { FloatingMenu, MenuItem, StatusPage } from './Overlays';
 import { parseViewSet, savedViewTemplate } from '@cave-notes/ui-views';
 import { stripExt } from '../paths';
-import { Icon, WorkspaceIcon } from './icons';
+import { ALL_ICON_NAMES, Icon, WorkspaceIcon } from './icons';
 import { narrow } from '../layout';
 
 /** Where an attribute comes from, in words. */
@@ -193,6 +193,11 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       onSelection: (t) => ctl.onEditorSelection(t),
       schemaAttributes: () => ctl.facetKeys.value,
       savedQueryNames: () => ctl.saved.value.queries.map((q) => q.name),
+      knownNames: {
+        presentationThemes: () => ctl.presentationThemes().map((t) => t.name),
+        exportStyles: () => ctl.exportStyleSets().map((x) => x.set.name),
+        iconNames: () => ALL_ICON_NAMES,
+      },
       onFootnoteOrphan: (o) => void ctl.askOrphanFootnote(o),
       slashMenu: !ctl.caps.softKeyboard,
       slashItems: ctl.slashMenuItems(),

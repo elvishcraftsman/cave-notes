@@ -41,19 +41,38 @@ export function nearestName(name: string, names: Iterable<string>): string | nul
   return best ? best.n : null;
 }
 
-const HELP_FRONTMATTER = { page: 'organizing/attributes.md', heading: 'Help while you type: hints, completion and checks' };
-const HELP_VIEW = { page: 'organizing/queries.md', heading: 'View settings' };
+const HELP_FRONTMATTER = { page: 'organizing/properties.md', heading: 'Help while you type: hints, completion and checks' };
+const HELP_VIEW = { page: 'organizing/views.md', heading: 'View settings' };
 
 export interface LintHost {
   /** the names of saved queries (for `query: !Name`) */
   savedQueries?: string[];
 }
 
+/**
+ * What the app knows about the values some reserved attributes name, so the linter can tell a name that exists from one
+ * that does not. Each is asked only when a page uses that attribute; one that is missing (or gives null) is not checked.
+ */
+export interface FrontmatterHost {
+  /** the slide themes this workspace has (built in, then its own) */
+  presentationThemes?: () => string[] | null;
+  /** the export style sets this workspace can use */
+  exportStyles?: () => string[] | null;
+  /** the names of the bundled icon set */
+  iconNames?: () => string[] | null;
+}
+
+const HELP_THEMES = { page: 'exporting/presentations/themes-and-layouts.md', heading: 'Themes' };
+const HELP_STYLES = { page: 'exporting/export-styles.md', heading: 'Where they are kept' };
+const HELP_RESERVED = { page: 'reference/reserved-properties.md', heading: 'Reserved properties' };
+
 const KEY = /^(\s*)(- +)?([A-Za-z_][\w.-]*)(\s*:)[ \t]*(.*)$/;
 const VIEW_TYPES = ['table', 'list', 'gallery', 'kanban', 'calendar'];
 const HIDDEN_WORDS = new Set(['tree', 'files', 'children', 'search', 'queries', 'query', 'all', 'true', 'false']);
 const KEYWORDS = new Set(['inherit', 'default', 'original', 'none']);
 const BOOL = new Set(['true', 'false', 'yes', 'no']);
+/** reserved attributes that are true or false */
+const BOOL_KEYS = new Set(['template', 'ignoreindicators', 'presentation']);
 
 interface Entry {
   line: number;
@@ -99,18 +118,49 @@ const isDate = (s: string): boolean => /^\d{4}-\d{1,2}-\d{1,2}([T ].*)?$/.test(s
 const isLink = (s: string): boolean => /^\[\[.+\]\]$/.test(s) || /^\[.*\]\(.*\)$/.test(s);
 
 /** Mistakes in the names and values Cave Notes reads from a page's frontmatter, and values that do not fit the schema. */
-export function lintFrontmatter(body: string, schema: Map<string, SchemaHint>): LintProblem[] {
+export function lintFrontmatter(body: string, schema: Map<string, SchemaHint>, host: FrontmatterHost = {}): LintProblem[] {
   const out: LintProblem[] = [];
-  const add = (e: Entry, from: number, to: number, message: string, severity: 'error' | 'warning' = 'warning', fix?: LintProblem['fix']): void => void out.push({ line: e.line, from, to, message, severity, help: HELP_FRONTMATTER, ...(fix ? { fix } : {}) });
+  const add = (e: Entry, from: number, to: number, message: string, severity: 'error' | 'warning' = 'warning', fix?: LintProblem['fix'], help = HELP_FRONTMATTER): void => void out.push({ line: e.line, from, to, message, severity, help, ...(fix ? { fix } : {}) });
+  // the lists the app gives are asked once, and only if a line needs them
+  const lists = new Map<string, Set<string> | null>();
+  const known = (which: keyof FrontmatterHost, caseless: boolean): { names: string[]; has: (v: string) => boolean } | null => {
+    if (!lists.has(which)) {
+      const got = host[which]?.() ?? null;
+      lists.set(which, got && got.length > 0 ? new Set(got) : null);
+    }
+    const set = lists.get(which);
+    if (!set) return null;
+    const names = [...set];
+    const lower = caseless ? new Set(names.map((n) => n.toLowerCase())) : null;
+    return { names, has: (v) => (lower ? lower.has(v.toLowerCase()) : set.has(v)) };
+  };
+  /** A value that must be one of the names the app knows: say so when it is not, with the nearest name as the fix. */
+  const mustName = (e: Entry, which: keyof FrontmatterHost, caseless: boolean, message: (near: string | null) => string, help: LintProblem['help']): void => {
+    const k = known(which, caseless);
+    if (!k || k.has(e.value)) return;
+    const near = nearestName(e.value, k.names);
+    add(e, e.valueFrom, e.valueTo, message(near), 'warning', near ? { label: `Use \u201c${near}\u201d`, from: e.valueFrom, to: e.valueTo, insert: near } : undefined, help);
+  };
   const all = entries(body);
   const lines = body.split('\n');
   for (const e of all) {
     const key = e.key.toLowerCase();
     const top = e.indent === 0 && !e.dash;
     const empty = e.value === '';
+    // names of things the app has (also inside children: and files:, which hand them down)
+    const plain = !empty && !KEYWORDS.has(e.value.toLowerCase()) && !/^[[{|>&*!]/.test(e.value);
+    if (plain && key === 'presentationtheme') {
+      mustName(e, 'presentationThemes', true, (near) => `There is no slide theme called \u201c${e.value}\u201d, so the first theme is used.${near ? ` Did you mean \u201c${near}\u201d?` : ''}`, HELP_THEMES);
+    }
+    if (plain && key === 'exportstyle') {
+      mustName(e, 'exportStyles', true, (near) => `There is no export style called \u201c${e.value}\u201d, so exports use the one chosen in Preferences and pages are not counted.${near ? ` Did you mean \u201c${near}\u201d?` : ''}`, HELP_STYLES);
+    }
+    if (plain && key === 'icon') {
+      mustName(e, 'iconNames', false, (near) => `There is no icon called \u201c${e.value}\u201d in the bundled set, so none is shown.${near ? ` Did you mean \u201c${near}\u201d?` : ' Right-click the page and choose Set Icon\u2026 to pick one.'}`, HELP_RESERVED);
+    }
     if (top) {
       if (key === 'order' && !empty && !isNumber(e.value)) add(e, e.valueFrom, e.valueTo, '\u201corder\u201d must be a number, such as 3.');
-      if ((key === 'template' || key === 'ignoreindicators') && !empty && !BOOL.has(e.value.toLowerCase())) add(e, e.valueFrom, e.valueTo, `\u201c${e.key}\u201d is true or false.`);
+      if (BOOL_KEYS.has(key) && !empty && !BOOL.has(e.value.toLowerCase())) add(e, e.valueFrom, e.valueTo, `\u201c${e.key}\u201d is true or false.`);
       if (key === 'hidden' && !empty && !e.value.startsWith('[')) {
         for (const w of e.value.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)) {
           if (!HIDDEN_WORDS.has(w)) add(e, e.valueFrom, e.valueTo, `\u201c${w}\u201d does not hide anything. Use tree, children, search, queries, all or true.`);

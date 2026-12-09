@@ -449,3 +449,14 @@ test('pages hidden from queries stay out of results unless the query names hidde
   assert.deepEqual(q(idx, 'has:hidden word'), ['B.md', 'C.md', 'D.md', 'E.md', 'F.md']);
   assert.deepEqual(q(idx, 'word -hidden:query'), ['A.md', 'C.md', 'E.md']);
 });
+
+// found by harden/query.harden.js
+test('a NUL in the text and brackets nested very deep do not break the search', async (t) => {
+  const idx = await setup(t);
+  assert.deepEqual(idx.search('grace \u0000').errors, []);
+  assert.doesNotThrow(() => parseQuery('('.repeat(20000) + 'x'));
+  assert.doesNotThrow(() => parseQuery('NOT '.repeat(20001) + 'x'));
+  assert.equal(parseQuery('NOT NOT status:draft').terms[0].negated, false);
+  assert.equal(parseQuery('NOT NOT NOT status:draft').terms[0].negated, true);
+  assert.deepEqual(idx.search('(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((status:draft))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))').errors, []);
+});

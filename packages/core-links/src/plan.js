@@ -150,7 +150,7 @@ async function tryPlan({ tree, index, move, step = () => {}, attempt = 1 }) {
     if (needRefresh) continue; // we will start over anyway
     // The hash matches the index, and the index found no links in this file: nothing to rewrite.
     // (Parsing a huge plain-text file as Markdown can take minutes and blocks the whole workspace.)
-    if (index.linkCount?.(X) === 0) {
+    if (index.linkCount?.(X) === 0 && !/^---[ \t]*\r?\n[\s\S]*?\[\[/.test(frontmatterOf(utf8Text(buf.subarray(0, 65536))))) {
       step(`plan: ${X}: the index holds no links for it; not parsing`);
       continue;
     }
@@ -175,7 +175,7 @@ async function tryPlan({ tree, index, move, step = () => {}, attempt = 1 }) {
       const wikis = forText({ ...parsed, links: parsed.links.filter((l) => l.syntax === 'wiki') });
       edits = [...files.edits, ...wikis.edits.map((e) => ({ ...e, newText: jsonEscape(e.newText) }))].sort((p, q) => p.start - q.start);
       w = [...files.warnings, ...wikis.warnings];
-    } else ({ edits, warnings: w } = forText(parsed));
+    } else ({ edits, warnings: w } = forText({ ...parsed, links: [...parsed.links, ...frontmatterLinks(text)] }));
     step(`plan: ${X}: edits computed (${ms(tf)} ms so far)`);
     warnings.push(...w);
     if (edits.length) {
@@ -287,6 +287,11 @@ function editsFor({ X, X2, text, row, parsed, mapPath, byPath, beforeLookup, aft
         message: `[[${link.target}]] now needs a path to keep pointing at ${intended.path}`,
       });
     }
+    if (link.inFrontmatter && /["'\\#:\[\]{}|]/.test(chosen.text)) {
+      // the header is YAML: a name with these in it could change what the line means
+      warnings.push({ file: X, line: link.line, message: `[[${link.target}]] in the header could not be changed safely to “${chosen.text}”; left as is` });
+      continue;
+    }
     push(link, chosen.text, 'wiki');
   }
 
@@ -294,6 +299,34 @@ function editsFor({ X, X2, text, row, parsed, mapPath, byPath, beforeLookup, aft
     edits: [...edits.values()].filter((e) => !e.conflict).sort((a, b) => a.start - b.start),
     warnings,
   };
+}
+
+const FRONT = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+/** The header of a page's text ('' when it has none). */
+const frontmatterOf = (text) => FRONT.exec(text)?.[0] ?? '';
+
+/**
+ * Wikilinks in the header: page-valued properties and relations (`project: [[Plan]]`), and `defaults: "[[Chapter Template]]"`
+ * in a children: block. The Markdown parser leaves the header alone, so they are found here, in the same shape as its links.
+ * A link to another workspace (`[[Theology::Grace]]`) is not this workspace's to rewrite.
+ */
+function frontmatterLinks(text) {
+  const head = frontmatterOf(text);
+  const out = [];
+  for (const m of head.matchAll(/\[\[([^\]\n]+?)\]\]/g)) {
+    const inner = m[1];
+    const cut = inner.search(/[|#]/);
+    const written = cut < 0 ? inner : inner.slice(0, cut);
+    const target = written.trim();
+    if (target === '' || target.includes('::')) continue;
+    const pathStart = m.index + 2 + (written.length - written.trimStart().length);
+    const hash = inner.indexOf('#');
+    const fragment = hash >= 0 ? inner.slice(hash + 1).split('|')[0] : null;
+    const before = head.slice(0, m.index);
+    const line = before.split('\n').length;
+    out.push({ syntax: 'wiki', kind: 'page', target, raw: inner, fragment, pathStart, pathEnd: pathStart + target.length, line, column: m.index - before.lastIndexOf('\n'), inFrontmatter: true });
+  }
+  return out;
 }
 
 /** A rooted path a wikilink can use: "A/B" normally, "/B" for a top-level page (a bare name would be a name lookup). */

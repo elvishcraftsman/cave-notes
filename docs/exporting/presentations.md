@@ -4,7 +4,7 @@ order: 2
 
 # Presentations
 
-Any page can be a presentation. Put `presentation: true` in its attributes (the YAML at the top), and `presentationTheme:` to name a theme (without it, the first theme, **Clean**, is used):
+Any page can be a presentation. Put `presentation: true` in its properties (the YAML at the top), and `presentationTheme:` to name a theme (without it, the first theme, **Clean**, is used):
 
 ```yaml
 ---
@@ -17,7 +17,7 @@ In a presentation, the outline in the right sidebar lists the **slides** instead
 
 That is all there is to it: the theme decides how the slides look, and the page gets a **Present** button beside the Plugins button.
 
-`presentationTheme:` alone does not make a page a presentation: it only says how the page's slides look, so a page that is not a presentation can have one too (see the next section). A page that was made a presentation with `presentationTheme:` alone, before there was a `presentation:` attribute, needs `presentation: true` added. **Preview slides…** shows the slides one at a time and lets you change the theme and the layout of each slide; **Present** (or **Present full screen**) shows them full screen in a window of their own (Right and Down arrows, Page Down, Space or a click go to the next slide; Left and Up arrows, Page Up or Backspace go back; `Esc` ends the show). The preview takes the same keys; **Export as PDF…** and **Export as HTML…** save a file with the pictures inside. PowerPoint (`.pptx`) and OpenDocument (`.odp`) export are planned; everything here is designed so that it will carry over.
+`presentationTheme:` alone does not make a page a presentation: it only says how the page's slides look, so a page that is not a presentation can have one too (see the next section). A page that was made a presentation with `presentationTheme:` alone, before there was a `presentation:` property, needs `presentation: true` added. **Preview slides…** shows the slides one at a time and lets you change the theme and the layout of each slide; **Present** (or **Present full screen**) shows them full screen in a window of their own (Right and Down arrows, Page Down, Space or a click go to the next slide; Left and Up arrows, Page Up or Backspace go back; `Esc` ends the show). The preview takes the same keys; **Export as PDF…** and **Export as HTML…** save a file with the pictures inside. PowerPoint (`.pptx`) and OpenDocument (`.odp`) export are planned; everything here is designed so that it will carry over.
 
 ## Slides in an ordinary page
 
@@ -57,7 +57,7 @@ A page with slide blocks gets the **Present** button: the preview, **Present** a
 
 ## Slides
 
-A horizontal rule on a line of its own, `---`, ends a slide. So does `+++` on a line of its own, the line that starts a new page in a Word, OpenDocument or PDF export, so the same page can be exported both ways. A `---` or `+++` inside a code block, a table or the attributes is not a break. Inside a `::: name` block (such as `left` or `right`, below), a `---` on a line of its own **does** start a new slide, but a `+++` or a heading does not. A `---` right under a line of text ends the slide too: in a presentation or a `::: slide` block it is not the underline of a heading, as it is elsewhere in Markdown.
+A horizontal rule on a line of its own, `---`, ends a slide. So does `+++` on a line of its own, the line that starts a new page in a Word, OpenDocument or PDF export, so the same page can be exported both ways. A `---` or `+++` inside a code block, a table or the properties is not a break. Inside a `::: name` block (such as `left` or `right`, below), a `---` on a line of its own **does** start a new slide, but a `+++` or a heading does not. A `---` right under a line of text ends the slide too: in a presentation or a `::: slide` block it is not the underline of a heading, as it is elsewhere in Markdown.
 
 **Blank slides.** Nothing but white space before a `---` (or `+++`), after one, or between two, is a blank slide: the theme's background and nothing on it. So `---` twice, with only an empty line between, puts a blank slide there, and a `---` at the end of a `::: slide` block adds a blank slide after the block's last one. Footnotes written after the last `---` are not a slide.
 
@@ -146,208 +146,6 @@ It is a gift[^note], not a wage.
 
 Notes never show on the slides the audience sees. In the presenter window and the presenter pane each one appears as a small superscript letter in the text where it is referred to (**a**, **b**, … **z**, **aa**, **ab**, …, starting again on each slide), without taking up any room, so the lines break exactly as they do on the audience's screen, and its text is listed under the slide. Other footnotes are not shown on slides.
 
-## Presenting, screens and the presenter's view
-
-**Preferences, Presentations** chooses the screen the slides are shown on (*Automatic* takes a screen other than the one the app is on, when there is one; *Ask each time* lists the screens by their names and sizes each time you present, with a box to keep the one you pick). `Esc` in the slides ends the show.
-
-While you present, a **presenter's view** shows you the slide on the screen, your notes for it and a clock, and lets you move the slides. It comes in two forms:
-
-- **The presenter pane**, in this window. A page that only has a few `::: slide` blocks always gets it: the pane opens by itself when you present, and goes when the show ends. For a presentation page, switch on **Presenter's view for presentations** and choose **Show it in: A pane in this window**.
-- **The presenter window**, a window of its own with the slide on the screen, the next one, your notes and a clock: for a presentation page, switch on **Presenter's view for presentations** and choose **Show it in: Its own window**. **Presenter window on** chooses its screen (by default the one with the app). With one screen only, the slides fill it and this window is behind them (`Alt+Tab` reaches it).
-
-### The presenter pane
-
-The pane is along the **bottom of the page** or in the **right-hand sidebar** (**Presenter pane at** in the preferences, or the button in the pane itself, which moves it there and then). At the bottom it is a tab beside the page's sub-pages; in the sidebar, a tab beside the outline and the links. It opens on its own tab, and the other tabs stay a click away while you present.
-
-It shows:
-
-- **The slides**, all in one strip and each as large as the pane allows: across the pane at the bottom of the page, down it in the sidebar. The slide on the screen is highlighted (with the letters of its notes) and comes to the front of the strip, with the next one after it, then the rest. Scroll the strip to look ahead or back (at the bottom the mouse wheel scrolls it sideways); click a slide to show it.
-- **The notes** of the slide on the screen, lettered as on the slide (see [Notes for the presenter](#notes-for-the-presenter)), in a box of their own that scrolls: at the right of the strip at the bottom, below it in the sidebar.
-- **The controls**: back and on (‹ ›), the slide's number, the time since the show started, the button that moves the pane, and **End**, which ends the show.
-
-The pane and the slides follow each other: a slide changed in the slides (keys, a click) shows in the pane, and one picked in the pane shows on the screen. With the keyboard in the pane, the arrow keys, `Page Up`/`Page Down`, `Home` and `End` move the slides too.
-
-## Layouts
-
-A layout is how a slide is arranged. These come with every theme:
-
-| Layout | Used when the slide has |
-|---|---|
-| `title` | A title and a subtitle |
-| `section` | Only a title |
-| `title-content` | A title and text (the default). `content`, its old name, still works |
-| `content-only` | Text and no title: the text has the slide to itself |
-| `quote` | A quotation, large and in the middle, with who said it under it (and perhaps a title) |
-| `compare` | Blocks on both the left and the right |
-| `image-right`, `image-left` | Text and one image (on the left if it says so, otherwise on the right) |
-| `picture` | An image (and perhaps a title and caption) |
-| `gallery` | Several images: they are arranged to fill the slide as well as they can |
-
-**Choosing a layout yourself.** In the preview, pick a layout from **Layout of this slide**. It wraps the slide in a block, which you can also write by hand (four colons, so that it can hold blocks marked `left` and `right`):
-
-```markdown
-:::: {layout=compare}
-# Two ways
-...
-::::
-```
-
-Choose **Automatic** to take the wrapper away and let the rules decide again.
-
-## Which kinds get which layout
-
-The table of rules is a short YAML list in the workspace's settings (any file in `.cave-notes`), under `presentation-rules:`. The first rule a slide fits is used; your rules come before the built-in ones.
-
-```yaml
-presentation-rules:
-  - when: [title, text+, caption]      # a title, some text and a caption
-    layout: figure
-  - when: [title?, text+]
-    sides: none                        # no left or right blocks
-    layout: title-content
-```
-
-`when` lists the kinds a slide may have, in any order (a slide with a kind that is not listed does not fit):
-
-| Written | Means |
-|---|---|
-| `title` | exactly one |
-| `text+` | one or more |
-| `caption*` | any number, even none |
-| `subtitle?` | none or one |
-| `text\|text-left\|text-right+` | one or more of any of those |
-| `image` | `landscape` or `portrait` |
-
-`sides` is optional: `left` or `right` (a block is marked that side and none the other), `both`, or `none`.
-
-## Themes
-
-A theme is colours, fonts and a set of layouts. The built-in themes have wide margins (10% of the slide at the sides and the top) and large text (52 pt for the body on a 13.3 in slide), with 1.5 lines between paragraphs and the same small gap between all items of a list, at any level; a theme can change them (see [Body text, headings and spacing](#body-text-headings-and-spacing), below). Four come with the app: **Clean**, **Midnight**, **Paper** and **Bold**. They are kept in a plugin that comes with the app, **Presentation themes**, as an ordinary `presentation-themes:` file (`styles/presentation-themes.yaml`) in the app's config folder, so you can read them there and change them, and a theme of the same name in a workspace wins over it. A theme's title is always larger than its text: text never grows past 80% of the size the title shrank to, and headings inside the text are larger and bold. Write your own under `presentation-themes:`, starting from one of them with `base:`:
-
-```yaml
-presentation-themes:
-  Church:
-    base: Paper
-    accent: "#6b2d5c"
-    font: Crimson Pro
-    background: "#fffdf8"
-    layouts:
-      title-content:
-        regions:
-          body: { size: 32 }          # change one box, keep the rest
-```
-
-Theme settings: `size` (`16:9` or `4:3`), `background`, `color`, `font`, `headingFont`, `fontSize`, `accent`, `imageWidth`, `body:`, `h1` … `h6`, `list:`, `title:`, `subtitle:` and `caption:` (all below), `css`, and `layouts`. Anything you leave out comes from the base theme.
-
-### Body text, headings and spacing
-
-A theme styles its text with the same entries an [export style](export-styles.md) uses — `body:`, `h1` … `h6` and `list:` — and they mean the same things. Everything here is for the whole theme, in every layout; a region can still set its own (see [One box at a time](#one-box-at-a-time)).
-
-```yaml
-presentation-themes:
-  Lecture:
-    base: Paper
-    body: { font: Libre Baskerville, size: 44pt, lineHeight: 1.35, spaceAfter: 0.6em, justify: true }
-    h2: { size: 1.1em, color: "#8a3b12", italic: true, bold: false, before: 0.8em, after: 0.2em }
-    list: { spacing: 0.3em, indent: 1.5em }
-    title: { font: Crimson Pro, italic: true, lineHeight: 1.0 }
-    subtitle: { color: "#555555" }
-```
-
-#### Body text
-
-| Setting | Meaning | Default |
-|---|---|---|
-| `body.font`, `body.size`, `body.color` | The type of the text: the same as the theme's `font`, `fontSize` and `color`. | from the base theme |
-| `body.lineHeight` | Line spacing, as a multiple of the type size: `1.5` is one and a half lines, `2` is double. | `1.25` |
-| `body.spaceAfter` | The gap **below each paragraph**, list, quotation, table or code block, before whatever comes next. | `1.875em` (1.5 lines) |
-| `body.firstLineIndent` (or `body.indent`) | How far the **first line** of each paragraph is pushed in. Not used in lists, quotations, tables, titles, subtitles or captions. | `0` |
-| `body.justify` | `true` spreads each line of the text to both edges of its box. Titles, subtitles, captions and quotations keep their own alignment. | `false` |
-| `list.spacing` | The gap **between the items** of a list, at every level. | `0.4em` |
-| `list.indent` | How far each level of a list is moved in; the bullet or number hangs in that space. | `1.3em` |
-
-The spacing settings can also be written at the top of the theme, without `body:` (`lineHeight: 1.4`, `spaceAfter: 0.8em`); one written at the top wins over the same one in `body:`. `body.indentAfterHeading` is not used on slides.
-
-#### Headings in the text: `h1` … `h6`
-
-These style the headings **inside** a slide's text, such as a heading in a `left` or `right` block (elsewhere, a heading after text starts a new slide). The slide's own title and subtitle are not these: they are boxes of their own (below).
-
-| Setting | Meaning | Default |
-|---|---|---|
-| `size` | The heading's size. In `em`, times the text's size; in `pt` (or a bare number), its size when the text is at the theme's `fontSize`. Either way it shrinks with the text when the text is made smaller to fit. | `1.4em`, `1.25em`, `1.12em`, then `1em` |
-| `font`, `color` | The heading's font and colour. | the text's |
-| `bold`, `italic` | | bold, not italic |
-| `lineHeight` | Line spacing of the heading, as for the body. | `1.15` |
-| `before` | The gap **above** the heading. None at the top of a box. | `0` |
-| `after` | The gap **below** the heading, in place of `spaceAfter`. | `0.4em` |
-
-A heading's `before` and `after` in `em` are times **the heading's own size**, as in CSS; in `pt` they are fixed.
-
-#### The title, subtitle and caption of every layout: `title:`, `subtitle:`, `caption:`
-
-The slide's title, subtitle and caption are boxes of each layout. Written at the top of a theme, `title:`, `subtitle:` and `caption:` set those boxes in **every** layout at once. They take every region setting except where the box is and what it holds (`at`, `holds`, `side`, `anchor` and `grid` stay the layout's): `font`, `size`, `color`, `bold`, `italic`, `align`, `valign`, `background`, `padding`, `fit`, `lineHeight`, `css`. A layout that sets the box itself still wins:
-
-```yaml
-presentation-themes:
-  Lecture:
-    title: { color: "#8a3b12", lineHeight: 1.0 }   # every layout's title…
-    layouts:
-      section:
-        regions:
-          title: { color: "#000000" }              # …except this one's colour
-```
-
-An export style's `title:` (`fromPage:`) means something else and is not used here.
-
-#### Units
-
-On a slide the text shrinks to fit its box, so a length written in **`em`** (times the text's size) is the one to use: it shrinks with the text and keeps the slide in proportion. A length in **`pt`**, or a bare number, is points, as in an export style. Gaps in points stay that size however small the text gets; a heading's `size` in points is the exception, described above. `cm`, `mm` and `in` are not used on slides. `lineHeight` is a plain number, as in an export style.
-
-#### One box at a time
-
-Every region takes the spacing settings (`lineHeight`, `spaceAfter`, `firstLineIndent` and `list:`) for its own text only, over the theme's:
-
-```yaml
-    layouts:
-      title-content:
-        regions:
-          body: { lineHeight: 1.15, spaceAfter: 0.4em, list: { spacing: 0.2em } }
-```
-
-#### How this differs from an export style
-
-A slide is not a page, so a few things work differently:
-
-- The slide's title and subtitle are styled with `title:` and `subtitle:`, not `h1` and `h2`: on a slide the largest heading is the title whatever its level, and it sits in a box of its own.
-- An export style's lengths in `cm` or `in` have no meaning on a slide, whose size is fixed; use `em` or `pt`.
-- When text is made smaller to fit its box (`fit: shrink`), the spacing and the headings' sizes are part of the reckoning: wider spacing or larger headings give smaller text, and tighter spacing larger.
-
-All of these carry over to PowerPoint and OpenDocument presentations when those exports come (as fonts, sizes, line spacing, space before and after a paragraph, and indents), so they are not CSS and the preview does not warn about them. If you set the same things in `css:`, through the variables the slides use (`--lh`, `--para`, `--indent`, `--item`, `--list`, and `--tlh` for a title box's line height), the CSS wins in the preview, the PDF and the HTML.
-
-### Writing your own layout
-
-A layout is a list of named boxes, **regions**, each placed with four numbers: `at: [x, y, width, height]`, in percent of the slide. That is the whole model:
-
-```yaml
-presentation-themes:
-  Church:
-    layouts:
-      trio:
-        regions:
-          title:  { at: [5, 5, 90, 15], size: 36, bold: true, valign: middle }
-          left:   { at: [5, 25, 28, 65], side: left }
-          middle: { at: [36, 25, 28, 65], holds: [text] }
-          right:  { at: [67, 25, 28, 65], side: right }
-```
-
-Use it with `:::: {layout=trio}` or from a rule. A region takes the blocks it **holds**: by default what its name says (`title`, `subtitle`, `body`, `left`, `right`, `image`, `images`, `caption`), or what you list in `holds:`. `side: left` or `right` makes it take blocks of that side.
-
-Region settings: `at`, `holds`, `side`, `font`, `size` (pt), `color`, `bold`, `italic`, `align` (`left`, `center`, `right`, `justify`), `valign` (`top`, `middle`, `bottom`), `background`, `padding` (percent of the slide's width), `fit` (`shrink`, the default for text, makes text smaller until it fits; or `none`), `grid` (arrange several images to fill the box), `lineHeight`, `spaceAfter`, `firstLineIndent` and `list:` (see [One box at a time](#one-box-at-a-time)), and `css`. A region set to `null` is taken away from a layout you start from.
-
-### CSS, and what will carry over
-
-`css:` on a theme (a whole stylesheet: slides are `.slide`, with `.layout-NAME`, and boxes are `.r.r-NAME`), on a layout, or on a region (declarations such as `border-left: 4px solid red`) can do anything a web page can. It shows in the preview, the PDF and the HTML, but **not** in PowerPoint or OpenDocument files when those formats come: they only have boxes, positions, fonts and colours. The preview warns you when a theme uses CSS. A theme made only of regions and the settings above carries over completely.
-
 ## Pictures
 
 A picture written at the end of a line of text goes on the right of that text, and one at the start of it on the left:
@@ -389,6 +187,7 @@ fills the whole slide behind its text (`dim` darkens it so the text can be read)
 
 `[^note]`, `[^note2]`, … are the presenter's notes. In the editor they are lettered a, b, c … afresh on each slide, as in the presenter's window, and they take no part in the numbering of the other footnotes.
 
-## Screens on Wayland
+## More about slides
 
-A program on Wayland cannot choose where its window goes, so choosing a screen works differently there: the slide window asks the browser engine for full screen on the chosen screen. If that is not available the window opens full screen on whichever screen the desktop picks. To get exact placement, start the app with `--ozone-platform=x11`, which runs it through XWayland.
+- [Presenting](presentations/presenting.md): full screen, the presenter's view and screens
+- [Themes and layouts](presentations/themes-and-layouts.md): how slides look, and writing your own

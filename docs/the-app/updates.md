@@ -32,7 +32,7 @@ The result has **exactly the same file name and place** as before (`Cave_Notes-0
 
 Only an AppImage can replace itself. A copy started some other way (from source, or unpacked) is only told that a newer version exists.
 
-Which file of a release is taken: the project makes three kinds of AppImage, which differ in how they start (see [Packaging](packaging.md)). Cave Notes picks the same kind as the one that runs, for the same processor.
+Which file of a release is taken: the project makes three kinds of AppImage, which differ in how they start (see [Packaging](../developers/packaging.md)). Cave Notes picks the same kind as the one that runs, for the same processor.
 
 ## The earlier version
 

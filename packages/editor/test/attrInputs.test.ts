@@ -185,3 +185,18 @@ describe('highlight()', () => {
     expect(el.style.getPropertyValue('--cm-mark')).toBe('');
   });
 });
+
+// found by harden/attrInputs.harden.ts: a quoted name with a colon in it was not found again, so a second line was added
+describe('a quoted property name holding a colon', () => {
+  it('is found again, and changed in place', () => {
+    const write = (doc: string, key: string, text: string): string => {
+      const s = EditorState.create({ doc });
+      return s.update({ changes: setFrontmatterValue(s, key, text) }).state.doc.toString();
+    };
+    const once = write('', 'a:b', '5');
+    expect(once).toBe('---\n"a:b": 5\n---\n');
+    expect(frontmatterValue(EditorState.create({ doc: once }).doc, 'a:b')).toBe('5');
+    expect(write(once, 'a:b', '6')).toBe('---\n"a:b": 6\n---\n');
+    expect(write("---\n'it''s': 1\n---\n", "it's", '2')).toBe("---\n'it''s': 2\n---\n");
+  });
+});

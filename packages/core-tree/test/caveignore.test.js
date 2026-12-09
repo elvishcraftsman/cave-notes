@@ -111,3 +111,21 @@ test('the whole-computer file: lines match wherever they fit, a leading slash na
   const around = openTree(root, { globalIgnore: () => path.basename(root) });
   assert.equal(await around.isIgnored('plain.md', false), false);
 });
+
+// found by harden/caveignore.harden.js: lines like these took minutes on a long path, as regular expressions
+test('no line makes matching slow', () => {
+  const long = Array.from({ length: 60 }, (_, i) => `a${i % 3 ? 'a' : 'b'}`).join('/') + '/file.txt';
+  for (const l of ['**/**/**/**/**/**/**/**/**/**/x', '**a**a**a**a**a**a**a**a**c', '*a*a*a*a*a*a*a*a*a*a*a*b']) {
+    const rules = parseIgnore(l);
+    const t0 = performance.now();
+    assert.equal(decideIgnore((d) => (d === '' ? rules : null), long, false).ignored, false);
+    assert.ok(performance.now() - t0 < 200, `${l} took ${Math.round(performance.now() - t0)} ms`);
+  }
+  // and they still match what they should
+  const r = parseIgnore('**/**/x\n**a**c\n{p,q}{1,2}.md');
+  const ig = (p) => decideIgnore((d) => (d === '' ? r : null), p, false).ignored;
+  assert.equal(ig('m/n/x'), true);
+  assert.equal(ig('zaz/yc'), true);
+  assert.equal(ig('d/q2.md'), true);
+  assert.equal(ig('d/q3.md'), false);
+});

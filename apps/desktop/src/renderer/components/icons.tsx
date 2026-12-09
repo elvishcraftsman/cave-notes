@@ -91,6 +91,9 @@ export function searchIcons(query: string): string[] {
   });
 }
 
+/** Every name an `icon:` attribute may give: the Lucide set and the app's own icons. */
+export const ALL_ICON_NAMES: string[] = [...new Set([...Object.keys(PATHS), ...Object.keys(LUCIDE)])];
+
 export const isIconName = (n: string | null | undefined): n is string => !!n && (n in LUCIDE || n in PATHS);
 
 /**

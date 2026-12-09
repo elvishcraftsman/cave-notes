@@ -1,9 +1,8 @@
 ---
 order: 1
 ---
-# Buttons that run a rule
 
-*Part of [Triggers](../triggers.md).*
+# Buttons that run a rule
 
 A rule can wait for a click instead of a change. Give it `on: button`, then put a button in any page that names the rule's `id` after `automation:`:
 
@@ -33,7 +32,7 @@ How it works, step by step:
 
 ## Buttons that ask first
 
-A button's rule can have an `ask:` list, just like a [plugin](plugins.md): the click opens a small dialog with the questions, and the rule runs when the person presses **Run**. The answers are `${ask.name}` in the actions (and `ask.name` in a [script](../javascript.md)). **Cancel** runs nothing.
+A button's rule can have an `ask:` list, just like a [plugin](../plugins/menu.md): the click opens a small dialog with the questions, and the rule runs when the person presses **Run**. The answers are `${ask.name}` in the actions (and `ask.name` in a [script](../javascript.md)). **Cancel** runs nothing.
 
 ```yaml
   - id: pay-rent
@@ -72,4 +71,4 @@ A rule can only be started by a button if it lists `button` in its `on:`. This i
 
 ---
 
-Next: [Plugins](plugins.md)
+Next: [Plugins](../plugins/menu.md)

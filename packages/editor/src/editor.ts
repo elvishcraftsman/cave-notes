@@ -8,6 +8,7 @@ import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { createSearchPanel } from './searchPanel';
 import { type SchemaHint, refreshHints, yamlDocument, yamlHints } from './yamlHints';
 import { yamlCompletionSource } from './yamlComplete';
+import type { FrontmatterHost } from './yamlLint';
 import { slashCompletionSource, slashExtras } from './slashMenu';
 import type { FootnoteOrphan } from './footnotes';
 import { addFrontmatter, attributeBar, hasFrontmatter } from './attributes';
@@ -111,6 +112,8 @@ export interface EditorOptions {
   savedQueryNames?: () => string[];
   /** A check of a whole ```view block by the views' own reader: the problem it finds in the block's text, or null. */
   viewProblem?: (source: string) => string | null;
+  /** The slide themes, export styles and icons the app has, so that frontmatter naming one that does not exist gets a warning. */
+  knownNames?: FrontmatterHost;
   /** A reference or a footnote was deleted and the other one is still there: the host may ask whether to delete that too (and call `remove`). */
   onFootnoteOrphan?: (o: FootnoteOrphan) => void;
   /** A slash at the start of a line lists what the selection menu offers (for a keyboard; a touch screen has its own bar). */
@@ -193,6 +196,7 @@ function withoutWorkspace(o: EditorOptions): EditorOptions {
     wikilinkCompletions: _wikilinkCompletions, createLinkedPage: _createLinkedPage, schemaAttributes: _schemaAttributes, savedQueryNames: _savedQueryNames,
     viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onDropPage: _onDropPage, onDropFile: _onDropFile,
     onRunAutomation: _onRunAutomation, onPreviewSlide: _onPreviewSlide, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
+    knownNames: _knownNames,
     ...rest
   } = o;
   return rest;
@@ -440,7 +444,7 @@ export class NoteEditor {
       indentGuide(),
       criticMarkup(),
       o.attributeBar === false ? [] : attributeBar(),
-      yamlHints(o.schemaAttributes, { ...(o.savedQueryNames ? { savedQueries: o.savedQueryNames } : {}), ...(o.viewProblem ? { viewProblem: o.viewProblem } : {}) }),
+      yamlHints(o.schemaAttributes, { ...(o.savedQueryNames ? { savedQueries: o.savedQueryNames } : {}), ...(o.viewProblem ? { viewProblem: o.viewProblem } : {}), ...(o.knownNames ?? {}) }),
       // Ctrl+F finds, Ctrl+H finds and replaces (the panel has both fields); F3 / Ctrl+G step through the matches
       search({ top: true, createPanel: createSearchPanel }),
       EditorView.lineWrapping,

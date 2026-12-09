@@ -1,9 +1,8 @@
 ---
 order: 4
 ---
-# Values and expressions
 
-*Part of [Automations](../automation.md).*
+# Values and expressions
 
 Any text in an action can contain `${expression}`. This page covers the syntax, dates and durations, and the variables you can use.
 
@@ -43,7 +42,7 @@ Dates and durations, with `today` = 2026-10-26 and `this.due` = 2026-10-29:
 | `let` | The names defined in the rule's `let:`. |
 | `ask` | In a plugin or a button: the answers to its `ask:` questions, `${ask.level}`. In the labels of the questions themselves, the answers as they stand while the dialog is open (see [Buttons](triggers/buttons.md#messages-that-follow-the-typing)). |
 | `selection` | In a plugin: `true` if the plugin works on selected text, `false` if on the whole page. |
-| `words`, `characters` | In a plugin: how many words and characters the text it works on has (see *Showing a message* under [Plugins](triggers/plugins.md)). |
+| `words`, `characters` | In a plugin: how many words and characters the text it works on has (see *Showing a message* under [Plugins](plugins/menu.md)). |
 | `created` | After `create_page`: `created.path`, `created.title`, `created.existed`. |
 | `shell` | In `on_success` and `on_failure` of `run_shell`: `shell.code`, `shell.stdout`, `shell.stderr`, `shell.ok`. |
 
@@ -51,7 +50,7 @@ A date has `.year .month .day .weekday .hour .minute` (`this.due.year` is `2026`
 
 ## Functions
 
-There are about forty, for dates, text, lists and numbers: `add(today, "7d")`, `format(this.due, "D MMMM")`, `coalesce(this.owner, "nobody")`. They are listed with examples in [Functions](values/functions.md).
+There are about forty, for dates, text, lists and numbers: `add(today, "7d")`, `format(this.due, "D MMMM")`, `coalesce(this.owner, "nobody")`. They are listed with examples in [Functions](../reference/functions.md).
 
 ---
 

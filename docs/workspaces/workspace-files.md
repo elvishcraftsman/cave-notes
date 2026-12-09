@@ -1,5 +1,5 @@
 ---
-order: 1
+order: 2
 ---
 
 # Workspace settings files
@@ -12,11 +12,11 @@ Each section is a top-level key. The name tells the app what it is.
 
 | Section | What it holds | Written as |
 |---|---|---|
-| `attributes:` | Attributes every page has ([Attributes and inheritance](../organizing/attributes.md)) | name: value |
-| `files:` | Attributes of files that are not notes | path: attributes |
-| `schema:` | The types of attributes (date, select, number …) | name: `{ type: … }` |
-| `queries:` | Saved queries ([Queries, saved queries and views](../organizing/queries.md)) | name: query |
-| `relations:` | Relations between saved queries, one-way or mutual (`from`, `to`, `attribute`, `multiple`, `backattribute`, `backname`, `backmultiple`; every field is defined in [Queries, saved queries and views](../organizing/queries.md#relations)) | a list |
+| `attributes:` | Properties every page has ([Properties](../organizing/properties.md)) | name: value |
+| `files:` | Properties of files that are not notes | path: properties |
+| `schema:` | The types of properties (date, select, number …) | name: `{ type: … }` |
+| `queries:` | Saved queries ([Queries](../organizing/queries.md)) | name: query |
+| `relations:` | Relations between saved queries, one-way or mutual (`from`, `to`, `attribute`, `multiple`, `backattribute`, `backname`, `backmultiple`; every field is defined in [Queries](../organizing/saved-queries.md#relations)) | a list |
 | `rules:` | Automation rules ([Automations](../automation.md)) | a list |
 | `settings:` | Settings of the automation engine | name: value |
 | `export-style:` | Styles for exporting pages ([Export styles](../exporting/export-styles.md)) | style name: settings |
@@ -27,7 +27,7 @@ Each section is a top-level key. The name tells the app what it is.
 
 A key that is not in this list is reported as a warning and ignored, so a typo does not go unnoticed.
 
-A file named `custom.css` in the folder is not read as settings: it is the workspace's own CSS for the look of the app itself (see [Developer mode and themes](../the-app/developer-mode.md)). The `css:` section above is something else: extra CSS for *exported* pages.
+A file named `custom.css` in the folder is not read as settings: it is the workspace's own CSS for the look of the app itself (see [Themes and developer mode](../the-app/developer-mode.md)). The `css:` section above is something else: extra CSS for *exported* pages.
 
 ## One file for everything
 
@@ -92,13 +92,13 @@ Plugins, export styles and templates come as files, so you can pass them around,
 | **File → Export Styles…** | **Add From a File…** |
 | the **New Page** window | **Start from → Add a template from a file…** |
 
-Each opens the same window, **Add a Plugin**. **Drag** a file, a folder or a zip onto it, or use **Browse for files…** or **Browse for a folder…** (the system's chooser cannot do both at once). The next step shows what it is: its description, the questions it asks you (see [Making a plugin](making-plugins.md)), **what it adds**, **what it can do** (it says so plainly when it changes pages, runs on its own, runs JavaScript or runs programs) and any name that is taken. Then choose where it goes:
+Each opens the same window, **Add a Plugin**. **Drag** a file, a folder or a zip onto it, or use **Browse for files…** or **Browse for a folder…** (the system's chooser cannot do both at once). The next step shows what it is: its description, the questions it asks you (see [Making a plugin](../automation/plugins/making.md)), **what it adds**, **what it can do** (it says so plainly when it changes pages, runs on its own, runs JavaScript or runs programs) and any name that is taken. Then choose where it goes:
 
 - **This workspace**: this workspace only, on every computer that has it, because it syncs with the notes. It goes into one folder of `.cave-notes/plugins/`.
 - **The whole app**: every workspace on this computer, and only this computer. It goes into the same kind of folder in the app config folder.
-- **Shared from this workspace**: like the first, and every section that can be shared (`rules`, `schema`, `attributes`, `queries`, `relations`, `export-style`) is tagged `!global`, so every workspace on every computer that has this workspace is offered it (they ask first; see *Settings shared with every workspace* in [Attributes and inheritance](../organizing/attributes.md)).
+- **Shared from this workspace**: like the first, and every section that can be shared (`rules`, `schema`, `attributes`, `queries`, `relations`, `export-style`) is tagged `!global`, so every workspace on every computer that has this workspace is offered it (they ask first; see [Settings shared with every workspace](../organizing/inheritance.md#settings-shared-with-every-workspace-global)).
 
-A plugin can bring automations, definitions (attributes, saved searches, relations), export styles, templates, a starter page and pictures, all in one folder, and **Plugins → All plugins… → Installed packages** takes it out again in one step (its starter pages stay, as ordinary pages). Loose files work too: a YAML file is split by what its sections are for, a note becomes a template, and the result is added like any other plugin.
+A plugin can bring automations, definitions (properties, saved searches, relations), export styles, templates, a starter page and pictures, all in one folder, and **Plugins → All plugins… → Installed packages** takes it out again in one step (its starter pages stay, as ordinary pages). Loose files work too: a YAML file is split by what its sections are for, a note becomes a template, and the result is added like any other plugin.
 
 Nothing that is already there is overwritten. A name that is taken (an export style, a template, a saved search) is kept by the one that was there, and the plugin's gets **(plugin name)** after it; a page that exists gets a number. A zip is read by the app itself and refused if it holds a path that leaves its folder or is unreasonably big. Adding from a file needs the desktop app.
 
@@ -118,7 +118,7 @@ A file that is not valid YAML is not used at all while it is broken, and the app
 
 ## Sharing with other workspaces
 
-Any section can be tagged `!global`, in whichever file it is (see *Settings shared with every workspace* in [Attributes and inheritance](../organizing/attributes.md)). `schema: !global` shares the schema; `rules: !global` shares automation rules. A tag on a single list item or entry shares just that one, and only what is tagged is shared even when several files have the same section.
+Any section can be tagged `!global`, in whichever file it is (see [Settings shared with every workspace](../organizing/inheritance.md#settings-shared-with-every-workspace-global)). `schema: !global` shares the schema; `rules: !global` shares automation rules. A tag on a single list item or entry shares just that one, and only what is tagged is shared even when several files have the same section.
 
 ## Not settings
 
@@ -130,15 +130,14 @@ Besides each workspace's `.cave-notes` folder, the app has one of its own, for w
 
 | Folder | What it holds |
 |---|---|
-| `plugins/` | Automations (`on: { menu: "Name" }`, see [Plugins](../automation/triggers/plugins.md)), definitions and installed plugin folders, as in a workspace. |
+| `plugins/` | Automations (`on: { menu: "Name" }`, see [Plugins](../automation/plugins/menu.md)), definitions and installed plugin folders, as in a workspace. |
 | `styles/` | Export styles, under `export-style:` as in a workspace. (A file of the styles themselves, written the old way for this folder, is still read.) |
 | `templates/` | Pages that every workspace offers as templates, after the workspace's own (see [Templates](../organizing/templates.md)). |
 
-What ships with the app is installed there as [plugin packages](making-plugins.md) (the app's own copy is read-only, inside the AppImage), so you can edit it, and it is kept up to date the way any plugin is:
+What ships with the app is installed there as [plugin packages](../automation/plugins/making.md) (the app's own copy is read-only, inside the AppImage), so you can edit it, and it is kept up to date the way any plugin is:
 
 - a file you have **changed** is never touched when the app updates;
 - a file you have **not** changed is replaced by the newer version when the app brings one;
 - a plugin you **remove** stays removed (**Plugins → All plugins… → Installed packages → Remove**, or *Uninstall* on it in the list). **Restore default plugins** brings back what was removed.
 
 A workspace's own plugin, style or template with the same `id` or name wins over the app's.
-

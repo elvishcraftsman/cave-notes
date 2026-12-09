@@ -794,6 +794,49 @@ export function render(value, ctx) {
   return value;
 }
 
+/**
+ * A query with `${ }` in it (the `where:` of `update_pages`). A value from a page goes in as a value, never as query
+ * syntax: a page titled `Acme" -kind:x` or `Acme OR kind:person` must not widen or change what the query finds, because
+ * the pages it finds are then written to. So, as each value is put in:
+ * - between quotes (`org:"${this.title}"`), `"` and `\` are escaped (the query language reads `\"` as a quote);
+ * - right after `name:` or at the start of a word, a value with spaces, quotes, brackets, a colon or a leading `-` is put
+ *   between quotes; a list becomes `a,b` (any of them) when its items are plain words;
+ * - anywhere else (`due:<${x}`), such a value is an error rather than a guess.
+ * An empty value is an error too: `org:""` means "any org", which would reach far more pages than the rule meant.
+ */
+export function renderQuery(template, ctx) {
+  const parts = splitTemplate(String(template));
+  let out = '';
+  let inQuote = false;
+  // letters, digits and `_ . / -` (not first, and no `..`): nothing the query language reads as syntax (`, < > = : ( ) "`)
+  const plainWord = (s) => /^[\p{L}\p{N}_][\p{L}\p{N}_./-]*$/u.test(s) && !s.includes('..') && !/^(OR|AND|NOT)$/.test(s);
+  const quote = (s) => `"${s.replace(/[\\"$]/g, '\\$&')}"`;
+  for (const p of parts) {
+    if ('lit' in p) {
+      for (let i = 0; i < p.lit.length; i++) {
+        if (p.lit[i] === '\\' && inQuote) i++;
+        else if (p.lit[i] === '"') inQuote = !inQuote;
+      }
+      out += p.lit;
+      continue;
+    }
+    const v = evalExpr(compiled(p.expr), ctx);
+    const items = Array.isArray(v) ? v.map(stringify) : [stringify(v)];
+    const text = items.join(', ');
+    if (items.length === 0 || items.every((x) => x.trim() === '')) throw new Error(`\${${p.expr}} is empty, so the query would find more pages than it should`);
+    if (inQuote) {
+      // `$` too, so that a page's "$this" is not taken for the page itself (substituteThis skips `\$this`)
+      out += text.replace(/[\\"$]/g, '\\$&');
+      continue;
+    }
+    const atStart = out === '' || /[\s(:]$/.test(out);
+    if (items.every(plainWord)) out += items.join(',');
+    else if (atStart && items.length === 1) out += quote(text);
+    else throw new Error(`the value of \${${p.expr}} has spaces, quotes or a colon, so it cannot go into the query here: put the \${ } between quotes, like name:"\${${p.expr}}"`);
+  }
+  return out;
+}
+
 /** Evaluate one bare expression (a rule's `if:`), not a template. */
 export function evaluate(src, ctx) {
   return evalExpr(compiled(String(src)), ctx);

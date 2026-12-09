@@ -1,0 +1,172 @@
+---
+order: 3
+---
+
+# Views
+
+A **view** shows the pages a [query](queries.md) finds, inside a page: as a table, a list, a gallery of cards, a board (kanban) or a calendar. It is written as a ```` ```view ```` block, and it stays current as pages change. `Ctrl+Alt+V` inserts one.
+
+````markdown
+```view
+type: table
+query: under:$this status:todo
+sort: due
+```
+````
+
+The views of a page are also where you edit many pages at once: change a cell, drag a card to another column, or add a page with **+ New**.
+
+## Writing a view block
+
+A view is a block in a page. Insert one from the menu (**Insert Database View**) or with **Ctrl+Alt+V**. It looks like this in the file:
+
+````
+```view
+type: table
+query: under:$this status:todo,doing
+sort: due
+columns: [title, status, due]
+```
+````
+
+| Setting | Meaning |
+|---|---|
+| `type` | `table` (the default), `list`, `gallery`, `kanban` or `calendar`. |
+| `title` | A heading shown above the view. |
+| `query` | Which pages to show. Everything above works. |
+| `sort` | The order, like `due` or `-due`. A `sort:` written in the query itself wins. |
+| `columns` | What to show for each page, in this order: `title`, `path`, `modified`, `filename`, `filetype`, any property, or a relation (see below). Without it, the title and the most common properties. |
+| `newFields` | The fields the **+ New** row asks for, in this order, when they should differ from the shown `columns`: `newFields: [title, type, priority]`. Without it the row asks for the shown columns. The Properties button has a second list for it. Whatever the view's filters imply (`type:task` sets `type`) is still filled in. |
+| `group` | Board: the property whose values become the columns. Tables and lists: any property to group by, including `title`, `modified`, `filename` and `filetype`. |
+| `groupDir` | `desc` puts the last group first (default `asc`). |
+| `date` | Calendar: the property that places a page on a day. |
+| `cover` | Gallery: a property holding an image path, relative to each page. |
+| `limit` | The most pages to show. Default 200, at most 1000. |
+| `relationFiles` | `link` or `skip`: what a relation column does with a file that cannot name this page back (see [Editing a relation](saved-queries.md#editing-a-relation)). Without it, you are asked. |
+
+`$this` stands for the page holding the view, and `$parent` for its parent page. `under:$this` lists everything below the current page.
+
+You can change settings with the buttons on the view (type, filter, properties, sort) or by editing the text. Editing a value in a table or board changes that page's own properties.
+
+## Several views in one block
+
+A `view` block can hold several views. They are an ordinary YAML list under `views:`, one `- ` item per view; the views show as tabs beside the **New** button, with the icon of their type and their name:
+
+````
+```view
+views:
+  - name: Projects        # optional; leave it empty for just the icon
+    type: table
+    query: under:$this type:project
+    columns: [title, type]
+  - name:
+    type: gallery
+    query: !Projects      # the query of the view called Projects
+  - name: Complete
+    type: list
+    query: !Projects status:complete   # that query plus more filters
+    columns: [title]
+```
+````
+
+- `!Name` at the start of a query takes the query of the view with that name; more filters can follow. Use `!"Two words"` for a name with spaces.
+- `hideTitle: true` hides the title: a table has no title column (an ↗ button at the start of each row opens the page), the New row does not ask for a title, and each new page is named with the next free number (it has no heading, so its title is that number). Other layouts always show titles.
+- Which tab opens: a view with `open: true` is the one the block opens on every time, and choosing another tab lasts only until the page closes (the page text is never changed by clicking tabs). When no view has the mark, the app remembers the tab you chose on this computer, outside the page, and the block opens on it next time (the first view at first). The first view never needs the mark. Put `open: true` on one view by hand to pin it.
+- A block with no `views:` list is a single view whose settings stand at the top. (The older way of repeating `view:` lines is not valid YAML and is no longer read; the editor says so if it finds it.)
+- At the right of the toolbar are the CSV export, the code button (edit the block as text) and an expander that shows every other control: type (a dropdown), name, grouping, Filter, Properties, Sort, Colors, and **+ View** / **Remove view**. An open pane's button is highlighted and the pane has a close button in its corner.
+
+## Working in a view
+
+Everything a view's settings say can be done with menus, and what you do is written into the settings for you. The text stays underneath, for anyone who likes it.
+
+- **The Filter button** (in the controls, under the arrow at the toolbar's end) lists the filters as rows. Beside each row is **how many pages that filter matches by itself**, and under them how many match all together, so you see what a filter does before you rely on it. Under the rows, **the same filters as text** (for example `under:$this status:todo`) is a text box: change the rows and the text follows; type in the text and the rows follow. That is the way to learn the query language: watch what the rows write.
+- **Column widths.** A column that needs little room (a number, a date, a checkbox, a rating, a choice, a link to pages) takes only the width of its content, and the column menu's ▾ sits over its edge instead of widening it. Text columns share the rest, and the title has the most.
+- **The column menu.** Point at a table header and use the small ▾ (or right-click the header): sort ascending or descending, group by this property, hide the column, give it a **format** (money, percent, rating, progress bar, web link…), a **summary** under it (sum, average, count…), freeze the columns up to it, wrap long text, and add or remove a **formula column**. These are the `sort`, `group`, `columns`, `formats`, `footer`, `freeze`, `wrap` and `computed` settings below.
+- **The + at the end of the headers** adds a property with a kind: *Text, Number, Date, Select* (you write the choices), *Checkbox*, *Links to pages* or *Formula*. The property is declared in the workspace's schema, so it has its kind everywhere, and it is added to the view as a column. (To make a two-way connection between two kinds of pages, see Relations below.)
+- **An empty view says why.** A view of `under:$this` on a page with no sub-pages says so, and offers **Add a page here**. A filter naming a property that no page has gives a **did you mean** (for `staus:todo`, “Use status”) or offers to remove the filter; any empty view offers to open its filters.
+- **A view whose settings cannot be read** shows the problem, a **Learn more** button that opens this documentation at the right heading, and, where the cure is obvious (a misspelt `type:`, nothing written yet), a button that applies it.
+- **No question asked, but Undo.** Deleting a view and importing records from a CSV happen at once, and the message that follows has an **Undo** button (for an import it moves the pages it made to the trash).
+
+### Starter pages
+
+Typing `/` and choosing **Task board**, **Reading list** or **Budget with totals** puts a working view into the page, declares the properties it uses in the workspace's schema and makes a few sample sub-pages under the page, so there is something to change at once: a board and a table of tasks with status, due date and priority; books with a shelf, a star rating and page totals; a budget with amounts, a total, a share of the total and a paid tick box. The samples are ordinary pages: edit or delete them. A property that is already declared keeps its definition.
+
+## Dragging pages in
+
+- A page dragged from the page tree, the search results or the sub-page bar **into the text** becomes a link to it.
+- Dragged **onto a view**, it gets the properties the view's filters name, so that it shows up there. In a grouped table or list, a board column or a calendar day it also gets that group's value.
+- If the view wants its pages in a place (`under:`, `children:`) and the dragged page is not there, nothing is changed: that would mean moving the file.
+- **New** in a view creates the page under the page named by `under:`, or, without one, under the page that holds the view.
+- Right-clicking a row, a card or a sub-page button opens the same menu as in the page tree.
+
+## Spreadsheet-style features
+
+All of these are settings of a view (written in its YAML), except where a button is named. The column menu, described above, writes the column ones for you.
+
+- **`$self`** is the page the view is written in. It is `$this` except in an embedded view file or template, where `$this` is the page showing it and `$self` the view file or template page itself: `under:$self` lists the view file's own children from any page.
+- **Computed columns** work out a value for each row, with `this` being the row's page. Use them for rollups, lookups and formulas; the whole [expression language](formulas.md) is available:
+
+      computed:
+        Spent: ${sum("project:$this", "cost")}
+        Left: ${this.budget - sum("project:$this", "cost")}
+        Owner status: ${page(this.owner).status}
+
+  They come after the other columns (or where `columns:` puts them), are read-only, and can be sorted, grouped and summarised like any column.
+- **`formats:`** draws a column as `currency` (or `currency:EUR`), `percent`, `number:2`, `rating` (`rating:10`), `progress` (`progress:200`), `url` or `email`. Double-click a cell, or press Enter, to edit its text; click a star to rate.
+
+      formats:
+        cost: currency
+        stars: rating
+        site: url
+- **`footer:`** adds a summary row under a table and under each group: `sum`, `avg`, `min`, `max`, `median`, `count`, `filled`, `empty`, `unique` or `percent` (filled). It covers the rows on the current page.
+
+      footer:
+        cost: sum
+        title: count
+- **`wrap: true`** lets long text wrap; **`freeze: 1`** (up to 3) keeps the first columns in place while the others scroll sideways.
+- **Record peek:** the ↗ beside a title (or in the first column when titles are hidden) opens the record beside the table with every property editable. Alt+Up and Alt+Down step through the records; Ctrl+Click opens the page itself.
+- **Keyboard:** click a table cell and use the arrow keys to move, Enter or F2 to edit, Space to tick a box, Delete to clear, Ctrl+D to fill down from the cell above. Pasting text copied from a spreadsheet fills cells from the focused one, down and across.
+- **Quick filter:** the box in the toolbar narrows the rows already loaded without changing the view's own filter.
+- **Groups fold** with the arrow in their heading.
+- **Import and duplicate:** the upload button makes a page of this view from each line of a CSV (the `title` column, or the first, is the title; the other columns become properties; up to 500 lines). **Duplicate view** copies a view with all its settings.
+
+## View files
+
+A view can be a page of its own: a file ending in `.view` (**New → New View…**). Its settings are its front matter, written the same way as inside a view block, with several views under `views:`:
+
+    ---
+    views:
+      - name: Tasks
+        type: table
+        query: under:$this status:todo
+    ---
+
+- Opened by itself, the view fills the editor area. Its toolbar stays put and the records scroll. **Edit settings** shows the file as text; **Show as a view** goes back.
+- A view file can have children like any page (a folder of the same name). `under:$this` in a view file lists them, which makes the file a small database.
+- Other front matter keys and any text after the front matter belong to the page (properties, a description).
+- `![[Tasks.view]]` embeds it in a page, drawn as the view. There `$this` is the page that holds the embed, so one view file can serve many pages; tab and filter changes made in an embed last only while it is shown. **Open** goes to the file itself.
+
+## View settings
+
+````
+```view
+type: table
+query: under:$this
+sort: [due, title]        # several criteria: first decides, the next break ties
+group: status             # tables and lists can be grouped
+pageSize: 25              # rows per page (0 = all); a pager appears under the view
+colors:
+  - when: "due:<$now.day -status:done"
+    color: red            # red orange yellow green blue purple brown gray, or #rrggbb
+  - when: "status:done"
+    color: gray
+```
+````
+
+The first colour rule whose query matches a page colours its row. The **+ New** button above a view opens a row of fields; Enter or Save makes the page, with the values your filters imply (`status:todo` starts the Status field at `todo`), inside the page named by `under:`. The download button exports every row of the view as CSV.
+
+**Properties** lists every property: tick the ones to show, and drag them (or use the arrows) to change their order. The headings of a table can be dragged too. Dates, ticks and choices take only the room they need; text takes the rest.
+
+**Several pages at once.** Tables and lists have a tick box on each row. With rows ticked, a bar offers **Duplicate**, **Move…**, **Delete** and **Set property** (one property, one value, on all of them; **Remove** takes it away). A duplicate's file name gets `.1` (or its `.number` goes up to the next free one); its title is copied exactly. **Duplicate** is also in the page tree's menu. Sub-pages are copied along.
+
+In **New**, a date field starts on today.

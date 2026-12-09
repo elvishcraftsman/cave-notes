@@ -1,10 +1,8 @@
 ---
-order: 6
+order: 3
 ---
 
 # What protects your computer, and the limits
-
-*Part of [The app](../the-app.md).*
 
 A workspace holds files that did not all come from you: pages that arrive by sync from another computer, plugins, pages that
 rules write, notes imported from elsewhere. Cave Notes treats everything in a workspace as something that could have been
@@ -62,7 +60,7 @@ does not come from the window's page.
 
 When two computers change a page at the same time, the two versions are merged: nothing either side wrote is lost, both
 computers end up with the same text, and where both rewrote the same words both versions are kept between conflict markers. See
-[Drawbacks of keeping notes in place](../introduction.md#drawbacks-of-keeping-notes-in-place-and-how-they-are-handled).
+[Sync, conflicts and plain files](../workspaces/sync-and-conflicts.md).
 
 ## The limits
 

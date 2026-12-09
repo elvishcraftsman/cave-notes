@@ -11,7 +11,7 @@ def cnCode = Math.max(1, cnParts[0] * 10000 + cnParts[1] * 100 + cnParts[2])
 // The key comes from environment variables or from a git-ignored android/keystore.properties; with neither, Gradle falls
 // back to this machine's own debug key (such an APK cannot update one signed by another machine's key).
 //   CAVE_KEYSTORE_FILE, CAVE_KEYSTORE_PASSWORD, CAVE_KEY_ALIAS, CAVE_KEY_PASSWORD
-//   (keystore.properties: storeFile=, storePassword=, keyAlias=, keyPassword=; see docs/the-app/android.md)
+//   (keystore.properties: storeFile=, storePassword=, keyAlias=, keyPassword=; see docs/developers/android-build.md)
 def cnKeyProps = new Properties()
 def cnKeyFile = rootProject.file('keystore.properties')
 if (cnKeyFile.exists()) cnKeyFile.withInputStream { cnKeyProps.load(it) }

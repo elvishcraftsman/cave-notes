@@ -89,7 +89,9 @@ const has = (text, want) => text !== null && text.split('\n').some((t) => t.toLo
 export function substituteThis(query, path) {
   if (!path) return query;
   const parent = dirName(path);
-  return query.replace(/\$parent\b/g, JSON.stringify(parent ? `${parent}.md` : '')).replace(/\$this\b/g, JSON.stringify(path));
+  // `\$this` is the words "$this" from a page (put there by renderQuery), not the page itself
+  // one pass, so a folder or page whose name holds "$this" is not filled in a second time
+  return query.replace(/(?<!\\)\$(parent|this)\b/g, (_m, which) => JSON.stringify(which === 'this' ? path : parent ? `${parent}.md` : ''));
 }
 
 /** how long the last values of a deleted page are kept, in case it was moved */

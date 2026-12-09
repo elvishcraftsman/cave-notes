@@ -1,0 +1,21 @@
+{
+  "name": "cave-notes-site",
+  "private": true,
+  "description": "The Cave Notes website: a home page and the documentation, built from docs/ into plain HTML for GitHub Pages.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs"
+  },
+  "dependencies": {
+    "@fontsource/cantarell": "^5.0.0",
+    "@fontsource/source-code-pro": "^5.0.0",
+    "highlight.js": "^11.10.0",
+    "markdown-it": "^14.1.0",
+    "markdown-it-container": "^4.0.0",
+    "markdown-it-footnote": "^4.0.0",
+    "minisearch": "^7.1.0",
+    "yaml": "^2.8.0"
+  },
+  "license": "MIT-0"
+}

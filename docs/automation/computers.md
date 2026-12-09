@@ -1,9 +1,8 @@
 ---
-order: 9
+order: 8
 ---
-# Several computers
 
-*Part of [Automations](../automation.md).*
+# Several computers
 
 What happens when the same workspace is open on more than one computer.
 
@@ -61,7 +60,7 @@ rules:
 
 `tombstones: true` is short for every page that has an `id`, with the defaults for `property` and `came_back`.
 
-- **A page needs an id.** Tombstones go by the page's id, not its name or place, so a page that is moved, renamed or archived is the same page, and a new page with the old name is a different one. Give ids with [`new_id()`](values/functions.md#ids), as above; a page without one is never remembered.
+- **A page needs an id.** Tombstones go by the page's id, not its name or place, so a page that is moved, renamed or archived is the same page, and a new page with the old name is a different one. Give ids with [`new_id()`](../reference/functions.md#ids), as above; a page without one is never remembered.
 - **When you delete a page in Cave Notes** and it is covered by `where` and has an id, the computer you deleted it on writes a tombstone (the id, when, and the page's path and title) into its device file, which every other computer reads. Cancelling the deletion writes nothing. A page deleted outside the app (in a file manager, by a script, by sync) gets no tombstone: only a deletion you made on purpose counts, so a file that briefly goes missing while syncing is never mistaken for one.
 - **Rules leave a tombstoned page alone** on every computer: no rule runs on it, and no rule (an `update_pages`, say) writes to it, so they cannot keep bringing it back. The log says why it was skipped.
 - **If it comes back anyway**, each computer tells you once (`came_back: notify`), or moves it into the folder you named and tells you, or says nothing (`ignore`; rules still leave it alone). Delete it again, or, if you want to keep it after all, remove its id or give it a new one: then it is an ordinary page again.

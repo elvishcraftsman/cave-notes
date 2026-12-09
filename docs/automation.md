@@ -1,5 +1,5 @@
 ---
-order: 4
+order: 5
 ---
 
 # Automations
@@ -43,21 +43,24 @@ Read them in this order the first time; later, jump to the one you need.
 | [Writing a rule](automation/rules.md) | Every field of a rule, and how `where`, `require`, `unless` and `if` differ. Sharing rules with other workspaces. |
 | [Triggers](automation/triggers.md) | When a rule runs: a property changes, a page starts to match, a clock or a date arrives, a page is created, saved or deleted. |
 | [Buttons](automation/triggers/buttons.md) | `on: button`: a rule that waits for a click in a page. |
-| [Plugins](automation/triggers/plugins.md) | `on: plugin`: a rule you start from the editor, on the text you are writing. |
 | [Actions](automation/actions.md) | What a rule can do: set properties, move and create pages, add text, notify, run a program. |
 | [Values and expressions](automation/values.md) | `${ }`, dates and durations, and every variable (`this`, `old`, `new`, `today` and the rest). |
-| [Functions](automation/values/functions.md) | Every function, by kind, with its result. |
-| [JavaScript in rules](automation/javascript.md) | `run_js`: a short script for what the built-in actions cannot do. How to turn it on, what a script can use and return, helpers for headings and cursor, and two worked plugins. |
+| [Functions](reference/functions.md) | Every function, by kind, with its result. |
 | [Examples](automation/examples.md) | Fifteen complete rules files for real jobs. |
+| [JavaScript in rules](automation/javascript.md) | `run_js`: a short script for what the built-in actions cannot do. How to turn it on, what a script can use and return, helpers for headings and cursor, and two worked plugins. |
 | [Shell commands](automation/shell.md) | Running programs, and the guards around it. |
-| [Plugins that call outside services](automation/outside-services.md) | Scripts cannot use the network, so a plugin calls a web service through a helper script and `run_shell`. A minimal rules file, and how `runs:` and `cwd` behave. |
 | [Several computers](automation/computers.md) | How synced computers take turns, the wait after waking up, tombstones for deleted pages, and the `settings:` section. |
 | [Safety nets and the background](automation/safety.md) | Loop limits, checked saves, and rules that keep running with the window closed. |
+| [Plugins](automation/plugins.md) | What a plugin is: a rule in the **Plugins** menu, or a package of rules, templates and styles you add as one thing. |
+| [The Plugins menu](automation/plugins/menu.md) | `on: { menu: … }`: a rule you start from the editor, on the text you are writing. |
+| [Making a plugin](automation/plugins/making.md) | Packaging rules, templates, styles and starter pages to share, with `plugin.yaml` and setup questions. |
+| [Plugins that call outside services](automation/plugins/outside-services.md) | Scripts cannot use the network, so a plugin calls a web service through a helper script and `run_shell`. A minimal rules file, and how `runs:` and `cwd` behave. |
+| [A rule that installs rules](automation/plugins/installing.md) | A plugin that sets up its own rules on first use, after asking. |
 
 ## Where to look something up
 
 - *A word in a rule file you do not know:* a field is in [Writing a rule](automation/rules.md), a value of `on:` in [Triggers](automation/triggers.md), a name under `do:` in [Actions](automation/actions.md).
 - *Writing a script:* [JavaScript in rules](automation/javascript.md) lists everything a script can use and every helper.
-- *Something inside `${ }`:* a variable is in [Values and expressions](automation/values.md), a function in [Functions](automation/values/functions.md).
+- *Something inside `${ }`:* a variable is in [Values and expressions](automation/values.md), a function in [Functions](reference/functions.md).
 - *A `CAVE_…` name:* [Shell commands](automation/shell.md).
 - *A `settings:` key* (`sync_delay`, `wake_delay`, `tombstones`, `max_depth` …): [Several computers](automation/computers.md).
