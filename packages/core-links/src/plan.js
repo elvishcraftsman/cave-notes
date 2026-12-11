@@ -111,6 +111,10 @@ async function tryPlan({ tree, index, move, step = () => {}, attempt = 1 }) {
     index.findLinkers({ paths: [...movedFrom], folderPrefix: `${pageFolder(move.from)}/`, names }),
   );
   for (const m of move.pageMoves) if (m.exists) candidates.add(m.from);
+  // The index as the lookups saw it. Files are compared with this, not with the index as it is when each one is read: the
+  // index can be refreshed while this waits on the disk (a page just saved), and then a file would match the index while
+  // the lookups still hold its old title.
+  const seenHash = new Map([...candidates].map((X) => [X, index.pageHash(X)]));
   step(`plan: attempt ${attempt}: ${candidates.size} file(s) might need link changes (${names.length} name(s) searched, ${ms(tStart)} ms so far)`);
 
   const files = [];
@@ -140,10 +144,10 @@ async function tryPlan({ tree, index, move, step = () => {}, attempt = 1 }) {
     read++;
     step(`plan: ${X}: read ${buf.length} bytes in ${ms(tf)} ms`);
     const hash = sha1(buf);
-    if (index.pageHash(X) !== hash) {
+    if (seenHash.get(X) !== hash) {
       stale++;
-      step(`plan: ${X} differs from the index (disk ${hash.slice(0, 8)}, index ${String(index.pageHash(X) ?? 'none').slice(0, 8)}); refreshing it`);
-      await index.refresh([X]);
+      step(`plan: ${X} differs from the index (disk ${hash.slice(0, 8)}, index ${String(seenHash.get(X) ?? 'none').slice(0, 8)}); refreshing it`);
+      if (index.pageHash(X) !== hash) await index.refresh([X]);
       needRefresh = true;
       continue;
     }

@@ -64,7 +64,7 @@ export type DialogSpec =
   | { kind: 'prompt'; title: string; body?: string; label: string; value: string; confirm: string; /** an extra drop-down under the text box; its choice is the second argument of `submit` */ select?: { label: string; options: Array<{ label: string; value: string }>; value: string }; submit: (value: string, choice?: string) => Promise<string | null> }
   | { kind: 'confirm'; title: string; body: string; details?: string[]; confirm: string; destructive?: boolean; /** a tick box; `apply` runs when the dialog is confirmed with it ticked */ check?: { label: string; apply: () => void }; resolve: (ok: boolean) => void }
   | { kind: 'plugin-ask'; plugin: PluginInfo | null; title: string; fields: PluginAsk[]; confirm: string; submit: (answers: Record<string, unknown>) => Promise<string | null>; /** the questions worked out again with the answers so far, for labels marked `live` */ refresh?: (answers: Record<string, unknown>) => Promise<PluginAsk[]> }
-  | { kind: 'plan'; title: string; plan: LinkPlan; confirm: string; resolve: (ok: boolean) => void }
+  | { kind: 'plan'; title: string; plan: LinkPlan; confirm: string; resolve: (ok: boolean) => void; intro?: string }
   | { kind: 'choose'; title: string; body: string; options: Array<{ label: string; detail?: string; value: string }>; /** a tick box; `apply` gets the option picked when it was ticked (not for Cancel) */ remember?: { label: string; values: string[]; apply: (value: string) => void }; resolve: (value: string | null) => void }
   | { kind: 'preferences'; tab?: 'app' | 'workspace'; page?: string }
   | { kind: 'export'; markdown: string; title: string; path: string }
@@ -4886,13 +4886,11 @@ export class Controller {
       // does not swallow it. The question is then about the page that was left, even if the click moved to another one.
       if (blur) await this.afterPointerRelease();
       if (this.dialog.value) return;
-      const ok = await this.confirm({
+      // one question: whether to rename, with the links the rename would update shown in the same dialog
+      await this.renameTo(cur.path, name, {
         title: 'Rename the page to match?',
-        body: `The title is now “${h.text}”. Rename the page “${old}” to “${name}” too? Links to it are updated.`,
-        confirm: 'Rename',
+        intro: `The title is now “${h.text}”. Rename the page “${old}” to “${name}” too? Links to it are updated.`,
       });
-      if (!ok) return;
-      await this.renameTo(cur.path, name);
     } finally {
       this.asking.rename = false;
       if (!blur && this.current.value?.path === cur.path) ed.focus();
@@ -4935,16 +4933,24 @@ export class Controller {
     });
   }
 
-  /** Rename a page's file (links to it are updated, as with Rename Page). */
-  private async renameTo(path: string, name: string): Promise<boolean> {
+  /**
+   * Rename a page's file (links to it are updated, as with Rename Page). With `ask`, the person is asked whether to rename
+   * at all, in the dialog that lists the links (so there is one dialog, not a question and then the list).
+   */
+  private async renameTo(path: string, name: string, ask?: { title: string; intro: string }): Promise<boolean> {
+    const slow = ask ? setTimeout(() => this.toast('Checking which links the rename changes…'), 1500) : null;
     try {
       await this.flush();
       const plan = await this.ws.planMove(path, this.tree.parentPath(path), name);
+      if (slow) clearTimeout(slow);
       if (plan.noop) return true;
-      return (await this.confirmAndApply(plan, 'Renamed')) !== null;
+      if (ask && this.dialog.value) return false; // something else was opened while the links were being checked
+      return (await this.confirmAndApply(plan, 'Renamed', ask)) !== null;
     } catch (e) {
       this.toast(explain(e));
       return false;
+    } finally {
+      if (slow) clearTimeout(slow);
     }
   }
 
@@ -5954,10 +5960,11 @@ export class Controller {
   }
 
   /** Show the link changes if there are any worth reviewing, then apply the plan. */
-  private async confirmAndApply(plan: LinkPlan, verb: string): Promise<ApplyResult | null> {
-    if (plan.summary.linksRewritten > 0 || plan.summary.warnings > 0) {
+  /** Show what a move or rename changes and apply it. `ask`: always ask (whether to do it at all), with this title and opening sentence. */
+  private async confirmAndApply(plan: LinkPlan, verb: string, ask?: { title: string; intro: string }): Promise<ApplyResult | null> {
+    if (ask || plan.summary.linksRewritten > 0 || plan.summary.warnings > 0) {
       const ok = await new Promise<boolean>((resolve) => {
-        this.dialog.value = { kind: 'plan', title: `${verb === 'Renamed' ? 'Rename' : 'Move'} Page`, plan, confirm: verb === 'Renamed' ? 'Rename' : 'Move', resolve };
+        this.dialog.value = { kind: 'plan', title: ask?.title ?? `${verb === 'Renamed' ? 'Rename' : 'Move'} Page`, plan, confirm: verb === 'Renamed' ? 'Rename' : 'Move', resolve, ...(ask ? { intro: ask.intro } : {}) };
       });
       if (!ok) return null;
     }

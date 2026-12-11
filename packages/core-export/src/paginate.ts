@@ -216,13 +216,17 @@ function placeFootnotes(doc: Document, flow: HTMLElement, style: StyleSet): { by
     if (piece === 0) return 0;
     range.selectNodeContents(t);
     const rects = Array.from(range.getClientRects());
-    const want = rects[piece]!.top - 1;
+    // where a piece of text lies in reading order: by column (page) first, then down the column. By its top alone, text
+    // that has run on into the next column would sort before the line sought, and the search would end past the text
+    const left0 = flow.getBoundingClientRect().left;
+    const posOf = (r: DOMRect): number => Math.floor((r.left - left0 + 1) / step) * 1e7 + r.top;
+    const want = posOf(rects[piece]!) - 1;
     const topAt = (o: number): number => {
       for (let i = o; i < t.length; i++) {
         range.setStart(t, i);
         range.setEnd(t, i + 1);
         const r = range.getClientRects()[0];
-        if (r && r.width > 0) return r.top;
+        if (r && r.width > 0) return posOf(r);
       }
       return Infinity;
     };
@@ -239,6 +243,17 @@ function placeFootnotes(doc: Document, flow: HTMLElement, style: StyleSet): { by
     const wk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     return wk.nextNode() ?? el;
   };
+  /** Where a cut before `line` splits its paragraph: the line the next page starts with, or null when the whole block moves. */
+  const splitLine = (line: Line): Line | null => {
+    const block = line.block;
+    if (!block || line.atom || !block.matches('p,li')) return null;
+    const all = linesFrom(firstText(block), block, null).filter((l) => l.block === block && !l.atom);
+    let idx = all.findIndex((l) => l.frags[0]?.node === line.frags[0]?.node && l.frags[0]?.piece === line.frags[0]?.piece);
+    if (idx < 0) return null;
+    if (all.length - idx < 2) idx = all.length - 2; // not one line alone on the next page
+    if (idx < 2) return null; // not one line alone at the foot of this one
+    return all[idx]!;
+  };
   /** Start a new page before `line`; returns where the next page's lines begin. */
   const cutBefore = (line: Line): Node => {
     const block = line.block;
@@ -247,13 +262,9 @@ function placeFootnotes(doc: Document, flow: HTMLElement, style: StyleSet): { by
       return el.matches(ATOM_SEL) ? el : firstText(el);
     };
     if (!block) return line.atom ?? flow;
-    if (line.atom || !block.matches('p,li')) return top(block);
-    const all = linesFrom(firstText(block), block, null).filter((l) => l.block === block && !l.atom);
-    let idx = all.findIndex((l) => l.frags[0]?.node === line.frags[0]?.node && l.frags[0]?.piece === line.frags[0]?.piece);
-    if (idx < 0) return top(block);
-    if (all.length - idx < 2) idx = all.length - 2; // not one line alone on the next page
-    if (idx < 2) return top(block); // not one line alone at the foot of this one
-    const f = all[idx]!.frags[0]!;
+    const split = splitLine(line);
+    if (!split) return top(block);
+    const f = split.frags[0]!;
     const r = doc.createRange();
     r.setStart(f.node, offsetOf(f.node, f.piece));
     r.setEnd(block, block.childNodes.length);
@@ -295,9 +306,21 @@ function placeFootnotes(doc: Document, flow: HTMLElement, style: StyleSet): { by
       continue;
     }
     // a heading is not left alone at the foot of a page
-    let at = cut;
-    while (at > 1 && /^H[1-6]$/.test(lines[at - 1]!.block?.tagName ?? '')) at--;
-    while (at > 1 && lines[at - 1]!.block === lines[at]!.block && /^H[1-6]$/.test(lines[at]!.block?.tagName ?? '')) at--;
+    const keepHeading = (from: number): number => {
+      let at = from;
+      while (at > 1 && /^H[1-6]$/.test(lines[at - 1]!.block?.tagName ?? '')) at--;
+      while (at > 1 && lines[at - 1]!.block === lines[at]!.block && /^H[1-6]$/.test(lines[at]!.block?.tagName ?? '')) at--;
+      return at;
+    };
+    let at = keepHeading(cut);
+    // nor when the block after it moves whole (a short paragraph is not split): the cut goes before the block's first line
+    // on this page, and so before a heading above it
+    const block = lines[at]!.block;
+    if (block && !lines[at]!.atom && !/^H[1-6]$/.test(block.tagName) && !splitLine(lines[at]!)) {
+      let first = at;
+      while (first > 1 && lines[first - 1]!.block === block && !lines[first - 1]!.atom) first--;
+      if (first < at && lines[first - 1]?.block !== block) at = keepHeading(first);
+    }
     start = cutBefore(lines[at]!);
   }
   measure.remove();

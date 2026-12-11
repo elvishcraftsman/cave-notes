@@ -34,6 +34,9 @@ function Modal({ title, onClose, children, wide, full, fixed }: { title: string;
     <div class="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div class={`dialog ${wide ? 'wide' : ''} ${full ? 'full' : ''} ${fixed ? 'fixed' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
+        <button class="icon-button dialog-close" title="Close (Esc)" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={16} />
+        </button>
         {children}
       </div>
     </div>
@@ -338,6 +341,7 @@ function PlanDialog({ ctl, d }: { ctl: Controller; d: Extract<DialogSpec, { kind
   const pages = plan.summary.pagesMoved;
   return (
     <Modal title={d.title} onClose={() => done(false)} wide>
+      {d.intro && <p class="dialog-body">{d.intro}</p>}
       <p class="dialog-body">
         <strong>{stripExt(plan.move.from)}</strong> → <strong>{stripExt(plan.move.to)}</strong>
         {pages > 1 ? ` (with ${pages - 1} sub-page${pages === 2 ? '' : 's'})` : ''}

@@ -2093,6 +2093,8 @@ export class WorkspaceService implements WorkerApi {
     const rss = (): number => machine.rssMB();
     log.info(`move: planning ${from} -> ${newParent ?? '(top level)'}${newName === undefined ? '' : ` as ${newName}`} in ${o.root} (indexing ${o.indexingNow ? 'STILL RUNNING' : 'finished'}, rss ${rss()} MB)`);
     try {
+      // a page saved just now is indexed after the save answered: let that finish, so the plan sees its new title
+      await this.refreshQueue.catch(() => undefined);
       const plan = (await planMove({ tree: o.tree, index: o.index, from, newParent, ...(newName === undefined ? {} : { newName }), reconcile: false, onStep: (m: string) => log.info(`move: ${m}`) })) as LinkPlan;
       log.info(`move: planned in ${Math.round(performance.now() - t0)} ms${plan.noop ? ' (nothing to do)' : ''}, rss ${rss()} MB`);
       return plan;

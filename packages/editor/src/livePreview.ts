@@ -160,6 +160,8 @@ const HIDE = Decoration.replace({});
  *  zero-width image after it, and the browser may break the line there, leaving a `(` or `)` alone on the other line. */
 const HIDE_INLINE = Decoration.mark({ class: 'cm-hidden-mark' });
 const line = (cls: string): Decoration => Decoration.line({ class: cls });
+/** The text of a heading line (see `headingText`); not styled. */
+const HEADING_TEXT = Decoration.mark({ class: 'cm-heading-text' });
 const mark = (cls: string, attributes?: Record<string, string>): Decoration =>
   Decoration.mark({ class: cls, ...(attributes ? { attributes } : {}) });
 
@@ -216,6 +218,16 @@ export function computeDecorations(
       add(line(cls), doc.line(n).from);
     }
   };
+  // The editor guesses the height of the lines it has not drawn from a short line of plain text on screen. A heading shown as
+  // its text (`# Title`, with the cursor in it) is such a line, but taller and wider-lettered than the body: the guess for the
+  // whole page would grow by half again or more, and the page would leap when the heading is drawn as a heading again. Its
+  // text is put in a span of its own, which the editor does not measure.
+  const headingText = (from: number, to: number): void => {
+    for (let n = doc.lineAt(from).number; n <= doc.lineAt(Math.max(from, to - 1)).number; n++) {
+      const l = doc.line(n);
+      if (l.to > l.from) add(HEADING_TEXT, l.from, l.to);
+    }
+  };
 
   // closing HTML tags already drawn as part of their pair
   const htmlDone = new Set<number>();
@@ -234,12 +246,14 @@ export function computeDecorations(
         if (/^ATXHeading[1-6]$/.test(name)) {
           const level = name.slice(-1);
           lines(from, to, `cm-heading cm-h${level}`);
+          headingText(from, to);
           const m = node.getChild('HeaderMark');
           if (m && !activeLine(from)) hide(m.from, Math.min(m.to + 1, doc.lineAt(m.from).to));
           return;
         }
         if (/^SetextHeading[12]$/.test(name)) {
           lines(from, to, `cm-heading cm-h${name.slice(-1)}`);
+          headingText(from, to);
           return;
         }
 

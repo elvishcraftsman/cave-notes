@@ -290,6 +290,11 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 /* a dialog that keeps its size from page to page (Preferences) */
 .dialog.fixed { height: min(40rem, 100%); }
 .dialog h2 { margin: 0 0 10px; font-size: 19px; font-weight: 800; text-align: center; }
+/* every dialog can be closed from its upper right corner, as well as by its buttons and Esc; the title keeps clear of it */
+.dialog { position: relative; }
+.dialog > h2 { padding: 0 34px; }
+.dialog-close { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; color: var(--window-fg); opacity: .7; }
+.dialog-close:hover, .dialog-close:focus-visible { opacity: 1; }
 .dialog-body { margin: 0 0 12px; color: var(--dim-fg); text-align: center; line-height: 1.45; }
 .dialog-body strong { color: var(--window-fg); }
 /* a message in a plugin's or button's dialog: its lines are kept, and a message of several lines reads from the left */
@@ -1396,6 +1401,11 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .zoom-controls .corner-button:disabled { opacity: .25; cursor: default; background: color-mix(in srgb, var(--view-bg) 80%, transparent); }
 .corner-button.zoom-level { min-width: 46px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .corner-button.zoom-level.zoomed { opacity: .9; color: var(--accent-color); }
+/* the buttons of each top corner sit on a solid bar of the page's own colour, so text scrolled under them does not show through */
+.editor-corner-left:not(:empty), .page-indicators:not(:empty) { padding: 2px; border-radius: 10px; background: var(--view-bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--window-fg) 8%, transparent); }
+.editor-corner-left .corner-button, .page-indicators .corner-button, .zoom-controls .corner-button:disabled { background: transparent; }
+.editor-corner-left .corner-button:hover, .editor-corner-left .corner-button:focus-visible, .page-indicators .corner-button:hover, .page-indicators .corner-button:focus-visible, .page-indicators .corner-button.open { background: var(--hover-bg); }
+.editor-corner-left .corner-button:active, .page-indicators .corner-button:active, .page-indicators .corner-button.open { background: var(--active-bg); }
 /* a zoomed tab's text column grows with its text, so the lines break as they did (until the window is too narrow) */
 .editor-host .cm-editor .cm-content { max-width: calc(48rem * var(--tab-zoom, 1)); }
 .editor-pane.text-under-corner .editor-host .cm-editor .cm-content { padding-top: 40px; }

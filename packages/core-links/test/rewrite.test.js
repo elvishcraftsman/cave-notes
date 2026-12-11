@@ -286,6 +286,30 @@ test('an index that is out of date is refreshed before planning', async (t) => {
   assert.equal(plan.summary.linksRewritten, 1);
 });
 
+// A page saved just before it is renamed (its new title typed, then Rename) is indexed in the background: the index can
+// catch up while the plan waits on the disk. The files must not then be judged by the new index and the links by the old.
+test('the index catching up during planning does not leave links pointing at the old title', async (t) => {
+  const env = await setup(t, { 'T/Soteriology.md': '# Soteriology\n', 'W.md': 'see [[Soteriology]]\n' });
+  const oldRows = env.index.allPageRows();
+  const oldHash = new Map(oldRows.map((r) => [r.path, env.index.pageHash(r.path)]));
+  await env.w.write('T/Soteriology.md', '# Salvation\n');
+  await env.index.reconcile();
+  // the index as it was when the plan looked, until the plan first waits: then the refreshed one
+  let behind = false;
+  const index = Object.create(env.index);
+  index.allPageRows = () => {
+    if (behind !== null) {
+      behind = true;
+      void Promise.resolve().then(() => (behind = null));
+      return oldRows;
+    }
+    return env.index.allPageRows();
+  };
+  index.pageHash = (x) => (behind ? oldHash.get(x) : env.index.pageHash(x));
+  const plan = await planRename({ tree: env.tree, index, page: 'T/Soteriology.md', newName: 'Salvation', reconcile: false });
+  assert.deepEqual(plan.files.find((f) => f.path === 'W.md')?.edits.map((e) => e.newText), ['Salvation']);
+});
+
 // found by harden/links.harden.js: links in the header (relations, page-valued properties, children: defaults) were left behind
 test('renaming a page rewrites the links to it in other pages’ headers, also where the body has none', async (t) => {
   const env = await setup(t, {
