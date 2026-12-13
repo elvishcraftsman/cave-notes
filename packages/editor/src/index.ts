@@ -10,6 +10,8 @@ export { blockWidgets, frontmatterPairs, htmlDrawHost, parseTable, splitRow } fr
 export { ALLOWED_TAGS, INLINE_TAGS, safeHref, safeHtml, safeStyle, type SafeHtml, type SafeHtmlOptions } from './htmlSafe';
 export { dropIndex, moveColIn, moveRowIn, sortTable, sortedRowOrder, tableExportHost, type TableExportFormat, type TableExportHandler } from './tables';
 export { blankTable, cellsToHtml, cellsToTsv, clipboardCells, insertTable, parseTsv, plainCell, readTable, serializeTable, tableCopy, tableMetaLine, type TableModel } from './tables';
+export { canMoveCol, canMoveRow, canSortRows, deleteColIn, deleteRowIn, enableJoins, insertColIn, insertRowIn, mergeCells, readCells, tableJoins, unmergeCell } from './tables';
+export { joinMark, resolveJoins, type Joins } from './tableJoins';
 export { addFrontmatter, attributeBar, hasFrontmatter, setAttributeHelp } from './attributes';
 export { fenceAutoClose } from './commands';
 export { canIndentListItems, canOutdentListItems, indentListItems, listSupport, moveListItem, outdentListItems } from './lists';

@@ -8,6 +8,7 @@ import { embedHost } from './embeds';
 import { drawExpression, findExpressions } from './expressions';
 import { RIGHT_SINGLE, curlyQuoteFor, smartQuotesOn, straightApostrophesIn } from './smartQuotes';
 import { nbspEllipses, typographyOn } from './dashes';
+import { escapeJoinText, joinFill, joinMark, resolveJoins, unescapeJoinText, type Joins } from './tableJoins';
 
 /**
  * Tables. A Markdown pipe table is drawn as a grid that can be edited in place: type in the cells, add, insert and delete
@@ -18,6 +19,9 @@ import { nbspEllipses, typographyOn } from './dashes';
  *
  * The table shows its raw text again while the text cursor is inside it (the "Edit as text" button, or arrowing into
  * it from the line above).
+ *
+ * In a `::: table` block cells can be joined (see tableJoins.ts): select several cells and choose Merge cells, or choose
+ * Unmerge on a joined one. Merging the cells of a table that is not in such a block puts it in one.
  */
 
 export type Align = 'left' | 'center' | 'right' | null;
@@ -31,6 +35,8 @@ export interface TableModel {
   widths: Array<number | null>;
   /** height in px of each row, the header row first (so one more than `rows`), or null for automatic */
   heights: Array<number | null>;
+  /** the table is in a `::: table` block, where a cell of only `<` or `^` joins the cell before it or above it */
+  joins?: boolean;
 }
 
 /** Split one pipe-table row into trimmed cells (handles leading/trailing pipes and `\|`). */
@@ -104,7 +110,7 @@ export function tableMetaLine(m: Pick<TableModel, 'widths' | 'heights'>): string
 }
 
 /** Read a table from its text, with the size comment on its last line if there is one. */
-export function readTable(text: string): TableModel | null {
+export function readTable(text: string, joins = false): TableModel | null {
   const lines = text.split('\n');
   let meta: ReturnType<typeof parseTableMeta> = null;
   if (lines.length > 0 && META_RE.test(lines[lines.length - 1]!)) meta = parseTableMeta(lines.pop()!);
@@ -112,7 +118,136 @@ export function readTable(text: string): TableModel | null {
   if (!t) return null;
   const widths = t.head.map((_, i) => meta?.cols[i] ?? null);
   const heights = [null, ...t.rows.map(() => null)].map((_, i) => meta?.rows[i] ?? null);
-  return { ...t, widths, heights };
+  return { ...t, widths, heights, ...(joins ? { joins: true } : {}) };
+}
+
+/** The joined cells of a table (none when it is not in a `::: table` block). */
+export function tableJoins(m: Pick<TableModel, 'head' | 'rows' | 'joins'>): Joins {
+  return resolveJoins(m.joins ? [m.head, ...m.rows] : [m.head, ...m.rows].map((r) => r.map(() => '')));
+}
+
+/**
+ * The cells of a table as they read: a place that is part of another cell is empty, and in a `::: table` block a cell
+ * written `\<` or `\^` is just that mark. Rows as in the grid: the header first.
+ */
+export function readCells(m: Pick<TableModel, 'head' | 'rows' | 'joins'>): string[][] {
+  const grid = [m.head, ...m.rows];
+  if (!m.joins) return grid.map((r) => [...r]);
+  const j = tableJoins(m);
+  return grid.map((r, i) => r.map((c, k) => (j.span[i]?.[k] === null ? '' : j.bad[i]?.[k] ? c : unescapeJoinText(c))));
+}
+
+/** Merge a block of cells into one (rows and columns of the grid, the header row 0), keeping all their text. */
+export function mergeCells(m: TableModel, r0: number, c0: number, r1: number, c1: number): void {
+  enableJoins(m);
+  const shown = readCells(m);
+  const texts: string[] = [];
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if ((shown[r]?.[c] ?? '').trim() !== '') texts.push(shown[r]![c]!.trim());
+  const set = (r: number, c: number, v: string): void => {
+    const row = r === 0 ? m.head : m.rows[r - 1];
+    if (row) row[c] = v;
+  };
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) set(r, c, joinFill(r, c, r0, c0) ?? escapeJoinText(texts.join(' ')));
+}
+
+/** Undo the joins of the cell that starts at a place: every place it took becomes an empty cell of its own. */
+export function unmergeCell(m: TableModel, r: number, c: number): void {
+  const s = tableJoins(m).span[r]?.[c];
+  if (!s) return;
+  for (let i = r; i < r + s[0]; i++) for (let k = c; k < c + s[1]; k++) {
+    if (i === r && k === c) continue;
+    const row = i === 0 ? m.head : m.rows[i - 1];
+    if (row) row[k] = '';
+  }
+}
+
+// ---- changing the shape of a table whose cells may be joined
+
+const rowOf = (m: TableModel, r: number): string[] | undefined => (r === 0 ? m.head : m.rows[r - 1]);
+
+/** Insert an empty body row so that it is grid row `at` (1 or more); a cell that goes across the gap grows by the row. */
+export function insertRowIn(m: TableModel, at: number): void {
+  const n = m.rows.length + 1;
+  const i = Math.max(1, Math.min(at, n));
+  const j = m.joins && i < n ? tableJoins(m) : null;
+  const row = m.head.map((_, c) => (j && j.span[i]![c] === null && j.owner[i]![c]![0] < i ? (joinMark(rowOf(m, i)![c]!) ?? '') : ''));
+  m.rows.splice(i - 1, 0, row);
+  m.heights.splice(i, 0, null);
+}
+
+/** Delete body row `r` (grid row, 1 or more); the text of a cell that starts in it and goes on below moves down a row. */
+export function deleteRowIn(m: TableModel, r: number): void {
+  if (r < 1 || r > m.rows.length) return;
+  if (m.joins) {
+    const j = tableJoins(m);
+    const next = rowOf(m, r + 1);
+    m.head.forEach((_, c) => {
+      const s = j.span[r]![c];
+      if (!s || s[0] < 2 || !next) return;
+      next[c] = rowOf(m, r)![c]!;
+      for (let k = 1; k < s[1]; k++) next[c + k] = '<';
+    });
+  }
+  m.rows.splice(r - 1, 1);
+  m.heights.splice(r, 1);
+}
+
+/** Insert a column so that it is column `at`; a cell that goes across the gap grows by the column. */
+export function insertColIn(m: TableModel, at: number): void {
+  const n = m.head.length;
+  const i = Math.max(0, Math.min(at, n));
+  const j = m.joins && i < n ? tableJoins(m) : null;
+  const grows = (r: number): string | null => (j && j.span[r]![i] === null && j.owner[r]![i]![1] < i ? joinMark(rowOf(m, r)![i]!) : null);
+  m.head.splice(i, 0, grows(0) ?? `Column ${n + 1}`);
+  m.align.splice(i, 0, null);
+  m.widths.splice(i, 0, null);
+  m.rows.forEach((row, k) => row.splice(i, 0, grows(k + 1) ?? ''));
+}
+
+/** Delete column `c` (never the last one); the text of a cell that starts in it and goes on to the right moves right a column. */
+export function deleteColIn(m: TableModel, c: number): void {
+  if (m.head.length < 2 || c < 0 || c >= m.head.length) return;
+  if (m.joins) {
+    const j = tableJoins(m);
+    for (let r = 0; r <= m.rows.length; r++) {
+      const s = j.span[r]![c];
+      if (!s || s[1] < 2) continue;
+      rowOf(m, r)![c + 1] = rowOf(m, r)![c]!;
+      for (let k = 1; k < s[0]; k++) rowOf(m, r + k)![c + 1] = '^';
+    }
+  }
+  m.head.splice(c, 1);
+  m.align.splice(c, 1);
+  m.widths.splice(c, 1);
+  for (const row of m.rows) row.splice(c, 1);
+}
+
+/** Whether a cell taking several rows (or, for columns, several columns) touches any of the rows (columns) from `a` to `b`. */
+function joinedAcross(m: TableModel, kind: 'row' | 'col', a: number, b: number): boolean {
+  if (!m.joins) return false;
+  const j = tableJoins(m);
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return j.span.some((row, r) => row.some((s, c) => {
+    if (!s || (kind === 'row' ? s[0] : s[1]) < 2) return false;
+    const start = kind === 'row' ? r : c;
+    const end = start + (kind === 'row' ? s[0] : s[1]) - 1;
+    return end >= lo && start <= hi;
+  }));
+}
+
+/** Whether a body row can be moved from grid row `from` to `to` without tearing a cell that takes several rows. */
+export const canMoveRow = (m: TableModel, from: number, to: number): boolean => !joinedAcross(m, 'row', from, to);
+/** Whether a column can be moved from `from` to `to` without tearing a cell that takes several columns. */
+export const canMoveCol = (m: TableModel, from: number, to: number): boolean => !joinedAcross(m, 'col', from, to);
+/** Whether the body rows can be sorted: not while a cell takes several of them. */
+export const canSortRows = (m: TableModel): boolean => !joinedAcross(m, 'row', 1, m.rows.length);
+
+/** Put a table in a `::: table` block's way of reading: a cell that holds only `<` or `^` as text is written escaped. */
+export function enableJoins(m: TableModel): void {
+  if (m.joins) return;
+  m.joins = true;
+  for (const row of [m.head, ...m.rows]) row.forEach((c, i) => (row[i] = escapeJoinText(c.trim())));
 }
 
 const esc = (c: string): string => c.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
@@ -268,7 +403,8 @@ export function dropIndex(from: number, gap: number): number {
 }
 
 export function sortTable(m: TableModel, col: number, dir: 'asc' | 'desc'): void {
-  const order = sortedRowOrder(m.rows, col, dir);
+  // a place that is part of the cell before it sorts as an empty cell
+  const order = sortedRowOrder(m.joins ? readCells(m).slice(1) : m.rows, col, dir);
   const rows = order.map((i) => m.rows[i]!);
   const heights = order.map((i) => m.heights[i + 1] ?? null);
   m.rows.splice(0, m.rows.length, ...rows);
@@ -430,8 +566,15 @@ class TableEditor {
   private closeMenu: (() => void) | null = null;
   /** watches for calculated values arriving in cells */
   private valueWatch: MutationObserver | null = null;
+  /** which places make up which cells (worked out each time the grid is drawn) */
+  private j!: Joins;
+  /** the table was in a `::: table` block when it was drawn (else one is put round it once a cell is merged) */
+  private readonly fenced: boolean;
+  private mergeBtn!: HTMLButtonElement;
+  private unmergeBtn!: HTMLButtonElement;
 
   constructor(public view: EditorView, readonly model: TableModel) {
+    this.fenced = !!model.joins;
     this.dom = document.createElement('div');
     this.dom.className = 'cm-table-wrap';
     this.dom.tabIndex = -1;
@@ -481,17 +624,41 @@ class TableEditor {
     if (r === 0) this.model.head[c] = v;
     else if (this.model.rows[r - 1]) this.model.rows[r - 1]![c] = v;
   }
+  /** What a cell shows: in a `::: table` block, `\<` is shown as `<` (a mark that joins nothing shows as it is) */
+  private shown(r: number, c: number): string {
+    const v = this.value(r, c);
+    return this.model.joins && !this.j.bad[r]?.[c] ? unescapeJoinText(v) : v;
+  }
+  /** What typed text is written as: in a `::: table` block a cell of only `<` or `^` is text, so it is escaped */
+  private stored(text: string): string {
+    return this.model.joins ? escapeJoinText(text) : text;
+  }
+  /** The place of the cell a place belongs to. */
+  private own(r: number, c: number): { r: number; c: number } {
+    const o = this.j.owner[r]?.[c];
+    return o ? { r: o[0], c: o[1] } : { r, c };
+  }
+  /** How many rows and columns the cell that starts at a place takes. */
+  private size(r: number, c: number): [number, number] {
+    return this.j.span[r]?.[c] ?? [1, 1];
+  }
+  /** The cell that a place belongs to. */
   cell(r: number, c: number): HTMLElement | null {
-    return this.dom.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`);
+    const o = this.own(r, c);
+    return this.dom.querySelector<HTMLElement>(`[data-r="${o.r}"][data-c="${o.c}"]`);
   }
 
   private build(): void {
-    const m = this.model;
+    this.j = tableJoins(this.model);
     const bar = document.createElement('div');
     bar.className = 'cm-table-bar';
     const edit = this.button('cm-table-edit', 'Edit as text', 'Edit the table as Markdown text', () => this.editAsText());
     edit.textContent = '</>';
-    bar.append(edit);
+    this.mergeBtn = this.button('cm-table-edit cm-table-merge', 'Merge cells', 'Merge the selected cells into one', () => this.merge());
+    this.unmergeBtn = this.button('cm-table-edit cm-table-unmerge', 'Unmerge', 'Split the merged cell back into separate cells', () => this.unmerge());
+    this.mergeBtn.hidden = true;
+    this.unmergeBtn.hidden = true;
+    bar.append(this.mergeBtn, this.unmergeBtn, edit);
 
     const main = document.createElement('div');
     main.className = 'cm-table-main';
@@ -570,7 +737,7 @@ class TableEditor {
     const min = kind === 'row' ? 1 : 0; // the header row stays first
     let gap = n;
     for (let i = min; i < n; i++) {
-      const el = kind === 'row' ? this.rowEl(i) : this.table.querySelector<HTMLElement>(`th[data-c="${i}"]`);
+      const el = kind === 'row' ? this.rowEl(i) : this.colGripEl(i);
       const rect = el?.getBoundingClientRect();
       if (!rect) continue;
       const mid = kind === 'row' ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
@@ -609,7 +776,10 @@ class TableEditor {
         moving = true;
         b.classList.add('cm-grip-dragging');
         gap = this.gapAt(kind, ev);
-        this.showDrop(kind, dropIndex(index, gap) === index ? null : gap);
+        // a merged cell is never torn in two: a move across one is not offered
+        const to = dropIndex(index, gap);
+        if (!(kind === 'row' ? canMoveRow(this.model, index, to) : canMoveCol(this.model, index, to))) gap = null;
+        this.showDrop(kind, gap === null || dropIndex(index, gap) === index ? null : gap);
       };
       const end = (ev: PointerEvent): void => {
         b.removeEventListener('pointermove', move);
@@ -635,6 +805,7 @@ class TableEditor {
     const th = document.createElement('th');
     th.className = 'cm-col-grip';
     th.dataset.grip = 'col';
+    th.dataset.col = String(c);
     th.append(this.gripButton(`Column ${c + 1}: select, insert, delete (drag to move)`, () => this.gripClick(th, 'col', c), { kind: 'col', index: c }));
     th.append(this.resizer('col', c));
     return th;
@@ -644,6 +815,7 @@ class TableEditor {
     const th = document.createElement('th');
     th.className = 'cm-row-grip';
     th.dataset.grip = 'row';
+    th.dataset.row = String(r);
     th.append(this.gripButton(r === 0 ? `Row ${r + 1}: select, insert, delete` : `Row ${r + 1}: select, insert, delete (drag to move)`, () => this.gripClick(th, 'row', r), { kind: 'row', index: r }));
     th.append(this.resizer('row', r));
     return th;
@@ -654,14 +826,24 @@ class TableEditor {
     if (h) tr.style.height = `${h}px`;
     tr.append(this.rowGrip(r));
     for (let c = 0; c < this.nCols; c++) {
+      // a place that is part of a cell before it or above it has no cell of its own
+      const span = this.j.span[r]?.[c];
+      if (span === null) continue;
       const td = document.createElement(r === 0 ? 'th' : 'td');
       td.className = 'cm-table-cell';
       td.dataset.r = String(r);
       td.dataset.c = String(c);
+      if (span && span[0] > 1) (td as HTMLTableCellElement).rowSpan = span[0];
+      if (span && span[1] > 1) (td as HTMLTableCellElement).colSpan = span[1];
+      if (span && (span[0] > 1 || span[1] > 1)) td.classList.add('cm-table-merged');
+      if (this.j.bad[r]?.[c]) {
+        td.classList.add('cm-table-cell-bad');
+        td.title = this.value(r, c).trim() === '<' ? 'This < joins nothing: a cell must have a cell to its left to join, and make a rectangle with it' : 'This ^ joins nothing: it cannot be in the first row of the header or of the body, and the cell it joins must make a rectangle';
+      }
       td.setAttribute('contenteditable', 'plaintext-only');
       td.spellcheck = true;
       if (this.model.align[c]) td.style.textAlign = this.model.align[c]!;
-      this.render(td, this.value(r, c));
+      this.render(td, this.shown(r, c));
       this.wireCell(td, r, c);
       tr.append(td);
     }
@@ -704,7 +886,7 @@ class TableEditor {
     }
     delete td.dataset.attr;
     delete td.dataset.placeholder;
-    td.removeAttribute('title');
+    if (!td.classList.contains('cm-table-cell-bad')) td.removeAttribute('title');
     if (!raw.includes('${')) {
       renderInline(td, raw);
       return;
@@ -731,7 +913,7 @@ class TableEditor {
 
   /** What a cell shows while it is typed in: an input cell its attribute's value, any other cell its text. */
   private editText(td: HTMLElement, r: number, c: number): string {
-    return td.dataset.attr ? frontmatterValue(this.view.state.doc, td.dataset.attr) : this.value(r, c);
+    return td.dataset.attr ? frontmatterValue(this.view.state.doc, td.dataset.attr) : this.shown(r, c);
   }
 
   /** The page's text changed elsewhere (an attribute typed in another box): show input cells' new values. */
@@ -765,7 +947,8 @@ class TableEditor {
    * so it holds when the text size changes. Columns given a width by hand keep it.
    */
   fitWords(): void {
-    const heads = [...this.table.querySelectorAll<HTMLElement>('th.cm-table-cell[data-r="0"]')];
+    // the minimum goes on each column's grip (the header cell of a column may be part of a merged one)
+    const heads = [...this.table.querySelectorAll<HTMLElement>('th.cm-col-grip[data-col]')];
     if (this.model.widths.some((w) => w !== null)) {
       for (const th of heads) th.style.minWidth = '';
       return;
@@ -782,14 +965,15 @@ class TableEditor {
     const ctx = measureContext();
     if (!ctx) return;
     // the cells are sized with their padding and border (border-box): those are added to the word
-    const cellStyle = getComputedStyle(this.table.querySelector('td.cm-table-cell') ?? heads[0] ?? this.dom);
+    const cellStyle = getComputedStyle(this.table.querySelector('td.cm-table-cell') ?? this.table.querySelector('th.cm-table-cell') ?? this.dom);
     const sides = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'] as const;
     const extra = cellStyle.boxSizing === 'border-box' ? sides.reduce((sum, k) => sum + (Number.parseFloat(cellStyle[k]) || 0), 0) : 0;
     for (const th of heads) {
-      const c = Number(th.dataset.c);
-      const size = Number.parseFloat(getComputedStyle(th).fontSize) || 16;
+      const c = Number(th.dataset.col);
+      const size = Number.parseFloat(getComputedStyle(this.table.querySelector('.cm-table-cell') ?? th).fontSize) || 16;
       let widest = 0;
-      for (const cell of this.table.querySelectorAll<HTMLElement>(`.cm-table-cell[data-c="${c}"]`)) {
+      for (const cell of this.table.querySelectorAll<HTMLTableCellElement>(`.cm-table-cell[data-c="${c}"]`)) {
+        if (cell.colSpan > 1) continue; // a merged cell's words have the room of all its columns
         const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
           if (!n.parentElement) continue;
@@ -819,6 +1003,7 @@ class TableEditor {
 
   private wireCell(td: HTMLElement, r: number, c: number): void {
     td.addEventListener('pointerdown', (e) => this.onCellDown(e, td, r, c));
+    td.addEventListener('contextmenu', (e) => this.onCellMenu(e, r, c));
     td.addEventListener('focus', () => {
       if (td.dataset.editing === '1') return;
       td.dataset.editing = '1';
@@ -828,6 +1013,7 @@ class TableEditor {
       // arriving by keyboard selects the whole cell, as a spreadsheet does
       if (!this.pointerFocus) selectContents(td);
       this.clearSelection();
+      this.updateMergeButtons();
     });
     td.addEventListener('blur', () => {
       this.pointerFocus = false;
@@ -837,14 +1023,14 @@ class TableEditor {
       if (td.dataset.attr) {
         // the cell's own text (`${=this.name}`) is never a value: it would turn the attribute into a broken formula
         if (inputKey(raw.trim().replace(/^\$\{([\s\S]*)\}$/, '$1')) !== td.dataset.attr) writeAttribute(this.view, td.dataset.attr, raw);
-        if (td.isConnected) this.render(td, this.value(r, c));
+        if (td.isConnected) this.render(td, this.shown(r, c));
         return;
       }
-      if (raw !== this.value(r, c)) {
-        this.setValue(r, c, raw);
+      if (raw !== this.shown(r, c) && this.stored(raw) !== this.value(r, c)) {
+        this.setValue(r, c, this.stored(raw));
         this.write(false);
       }
-      if (td.isConnected) this.render(td, this.value(r, c));
+      if (td.isConnected) this.render(td, this.shown(r, c));
       this.fitWordsSoon(); // drawn again, as it shows (no Markdown marks)
     });
     td.addEventListener('paste', (e) => {
@@ -866,8 +1052,9 @@ class TableEditor {
       if ((kind === 'insertReplacementText' || kind === 'insertFromComposition') && !(e as InputEvent).isComposing) setTimeout(() => this.curlCellApostrophes(td), 0);
       if (td.dataset.attr) return; // saved in the attributes when the cell is left
       this.fitWordsSoon();
-      this.setValue(r, c, td.textContent ?? '');
+      this.setValue(r, c, this.stored(td.textContent ?? ''));
       this.write(false);
+      this.updateMergeButtons();
     });
     td.addEventListener('keydown', (e) => this.onCellKey(e, td, r, c));
   }
@@ -983,17 +1170,19 @@ class TableEditor {
     const len = (td.textContent ?? '').length;
     const atStart = !!sel && sel.isCollapsed && offsetIn(td, sel) === 0;
     const atEnd = !!sel && sel.isCollapsed && offsetIn(td, sel) === len;
+    // a merged cell takes several places: the next cell down or to the right is past all of them
+    const [tall, wide] = this.size(r, c);
     if (e.key === 'Tab' && !mod) {
-      if (e.shiftKey) return void (c > 0 ? go(r, c - 1) : r > 0 ? go(r - 1, this.nCols - 1) : e.preventDefault());
-      if (c < this.nCols - 1) return go(r, c + 1);
-      if (r < this.nRows - 1) return go(r + 1, 0);
+      const next = this.nextCell(r, c, e.shiftKey ? -1 : 1);
+      if (next) return go(next.r, next.c);
       e.preventDefault();
+      if (e.shiftKey) return;
       return void this.mutate(() => this.insertRow(this.nRows), { row: this.nRows, col: 0 });
     }
     if (e.key === 'Enter' && !mod) {
       e.preventDefault();
       if (e.shiftKey) return void document.execCommand('insertText', false, '<br>');
-      if (r < this.nRows - 1) return go(r + 1, c);
+      if (r + tall < this.nRows) return go(r + tall, c);
       return this.mutate(() => this.insertRow(this.nRows), { row: this.nRows, col: c });
     }
     if (e.key === 'Escape') {
@@ -1002,14 +1191,25 @@ class TableEditor {
     }
     if (!mod && !e.shiftKey && !e.altKey) {
       if (e.key === 'ArrowUp' && r > 0) return go(r - 1, c);
-      if (e.key === 'ArrowDown' && r < this.nRows - 1) return go(r + 1, c);
+      if (e.key === 'ArrowDown' && r + tall < this.nRows) return go(r + tall, c);
       if (e.key === 'ArrowLeft' && atStart && c > 0) return go(r, c - 1);
-      if (e.key === 'ArrowRight' && atEnd && c < this.nCols - 1) return go(r, c + 1);
+      if (e.key === 'ArrowRight' && atEnd && c + wide < this.nCols) return go(r, c + wide);
     }
     if (mod && e.key.toLowerCase() === 'a' && sel && !sel.isCollapsed && (sel.toString() === (td.textContent ?? '') || len === 0)) {
       e.preventDefault();
       this.select({ r0: 0, c0: 0, r1: this.nRows - 1, c1: this.nCols - 1 });
     }
+  }
+
+  /** The cell after (or before) the one at a place, in reading order, or null at the end (start) of the table. */
+  private nextCell(r: number, c: number, dir: 1 | -1): { r: number; c: number } | null {
+    const total = this.nRows * this.nCols;
+    for (let i = r * this.nCols + c + dir; i >= 0 && i < total; i += dir) {
+      const rr = Math.floor(i / this.nCols);
+      const cc = i % this.nCols;
+      if (this.j.span[rr]?.[cc]) return { r: rr, c: cc };
+    }
+    return null;
   }
 
   private onWrapKey(e: KeyboardEvent): void {
@@ -1061,16 +1261,113 @@ class TableEditor {
 
   /** Select a block of cells: they are highlighted and the grid takes the keyboard (for copy, paste and delete). */
   select(rect: Rect): void {
-    this.sel = rect;
-    this.anchor = { r: rect.r0, c: rect.c0 };
+    this.sel = this.whole(rect);
+    this.anchor = { r: this.sel.r0, c: this.sel.c0 };
     this.holdFocus();
     this.paint();
+  }
+
+  /** A block of places grown until it holds every merged cell it touches whole. */
+  private whole(rect: Rect): Rect {
+    const s = { ...rect };
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (let r = s.r0; r <= s.r1; r++) for (let c = s.c0; c <= s.c1; c++) {
+        const o = this.own(r, c);
+        const [h, w] = this.size(o.r, o.c);
+        const box = { r0: Math.min(s.r0, o.r), c0: Math.min(s.c0, o.c), r1: Math.max(s.r1, o.r + h - 1), c1: Math.max(s.c1, o.c + w - 1) };
+        if (box.r0 !== s.r0 || box.c0 !== s.c0 || box.r1 !== s.r1 || box.c1 !== s.c1) {
+          Object.assign(s, box);
+          grew = true;
+        }
+      }
+    }
+    return s;
+  }
+
+  // ---- merging
+
+  /** Why the selected cells cannot be merged, or null when they can (undefined: nothing to merge). */
+  private mergeProblem(): string | null | undefined {
+    const s = this.sel;
+    if (!s) return undefined;
+    let cells = 0;
+    for (let r = s.r0; r <= s.r1; r++) for (let c = s.c0; c <= s.c1; c++) if (this.j.span[r]?.[c]) cells++;
+    if (cells < 2) return undefined;
+    if (s.r0 === 0 && s.r1 > 0) return 'A header cell cannot be merged with cells below the header';
+    return null;
+  }
+
+  /** The merged cells that Unmerge would split: those in the selection, or the one being typed in. */
+  private mergedTargets(at?: { r: number; c: number }): Array<{ r: number; c: number }> {
+    const out: Array<{ r: number; c: number }> = [];
+    const big = (r: number, c: number): boolean => {
+      const sz = this.j.span[r]?.[c];
+      return !!sz && (sz[0] > 1 || sz[1] > 1);
+    };
+    const s = this.sel;
+    if (s) {
+      for (let r = s.r0; r <= s.r1; r++) for (let c = s.c0; c <= s.c1; c++) if (big(r, c)) out.push({ r, c });
+      return out;
+    }
+    if (at) return big(at.r, at.c) ? [at] : [];
+    const a = document.activeElement as HTMLElement | null;
+    if (a && this.dom.contains(a) && a.dataset.r !== undefined && big(Number(a.dataset.r), Number(a.dataset.c))) out.push({ r: Number(a.dataset.r), c: Number(a.dataset.c) });
+    return out;
+  }
+
+  /** Show the Merge and Unmerge buttons only while they would do something. */
+  private updateMergeButtons(): void {
+    if (!this.mergeBtn) return;
+    const problem = this.mergeProblem();
+    this.mergeBtn.hidden = problem === undefined || this.view.state.readOnly;
+    this.mergeBtn.disabled = typeof problem === 'string';
+    this.mergeBtn.title = problem ?? 'Merge the selected cells into one';
+    this.unmergeBtn.hidden = this.mergedTargets().length === 0 || this.view.state.readOnly;
+  }
+
+  /** Merge the selected cells into one, keeping the text of all of them. */
+  merge(): void {
+    const s = this.sel;
+    if (!s || this.mergeProblem() !== null) return;
+    this.mutate(() => mergeCells(this.model, s.r0, s.c0, s.r1, s.c1), { row: s.r0, col: s.c0 });
+  }
+
+  /** Split the selected merged cells (or the one being typed in) back into cells of their own. */
+  unmerge(at?: { r: number; c: number }): void {
+    const targets = this.mergedTargets(at);
+    if (targets.length === 0) return;
+    // the text typed in a cell that has not been left yet goes with it
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    this.mutate(() => targets.forEach((t) => unmergeCell(this.model, t.r, t.c)), { row: targets[0]!.r, col: targets[0]!.c });
+  }
+
+  /** The entries for merging and unmerging, for the menus. */
+  private mergeItems(at?: { r: number; c: number }): MenuItem[] {
+    const problem = this.mergeProblem();
+    const items: MenuItem[] = [];
+    if (problem !== undefined) items.push({ label: 'Merge cells', disabled: problem !== null, run: () => this.merge() });
+    if (this.mergedTargets(at).length > 0) items.push({ label: 'Unmerge cells', run: () => this.unmerge(at) });
+    return items;
   }
 
   private clearSelection(): void {
     if (!this.sel) return;
     this.sel = null;
     this.paint();
+  }
+
+  /** Right-click on a cell: merging and unmerging, when either would do something (else the usual menu, for spelling). */
+  private onCellMenu(e: MouseEvent, r: number, c: number): void {
+    if (this.view.state.readOnly) return;
+    const s = this.sel;
+    // a right-click outside the selection is about that cell alone
+    if (s && !(r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1)) this.clearSelection();
+    const items = this.mergeItems(this.sel ? undefined : { r, c });
+    if (items.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.openMenu(e.target instanceof HTMLElement ? e.target : this.dom, items, { x: e.clientX, y: e.clientY });
   }
 
   private paint(): void {
@@ -1081,6 +1378,7 @@ class TableEditor {
       td.classList.toggle('cm-cell-selected', !!s && r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1);
     });
     this.dom.classList.toggle('cm-table-selecting', !!s);
+    this.updateMergeButtons();
   }
 
   /** The selected cells as rows of text. */
@@ -1090,7 +1388,8 @@ class TableEditor {
     const out: string[][] = [];
     for (let r = s.r0; r <= s.r1; r++) {
       const row: string[] = [];
-      for (let c = s.c0; c <= s.c1; c++) row.push(this.value(r, c));
+      // a place that is part of a merged cell is copied as an empty cell
+      for (let c = s.c0; c <= s.c1; c++) row.push(this.j.span[r]?.[c] ? this.shown(r, c) : '');
       out.push(row);
     }
     return out;
@@ -1110,7 +1409,8 @@ class TableEditor {
   private clearCells(): void {
     const s = this.sel;
     if (!s) return;
-    for (let r = s.r0; r <= s.r1; r++) for (let c = s.c0; c <= s.c1; c++) this.setValue(r, c, '');
+    // only the cells themselves: the places a merged cell takes stay part of it
+    for (let r = s.r0; r <= s.r1; r++) for (let c = s.c0; c <= s.c1; c++) if (this.j.span[r]?.[c]) this.setValue(r, c, '');
     this.dom.querySelectorAll<HTMLElement>('.cm-cell-selected').forEach((td) => this.render(td, ''));
     this.write(false);
   }
@@ -1129,36 +1429,28 @@ class TableEditor {
       const width = Math.max(...cells.map((r) => r.length));
       while (at.c + width > this.nCols) this.insertCol(this.nCols);
       while (at.r + cells.length > this.nRows) this.insertRow(this.nRows);
-      cells.forEach((row, i) => row.forEach((v, j) => this.setValue(at.r + i, at.c + j, v)));
+      // what lands on a place that is part of a merged cell is left out (the merged cell keeps what lands on its first place)
+      const joins = tableJoins(this.model);
+      cells.forEach((row, i) => row.forEach((v, k) => {
+        if (joins.span[at.r + i]?.[at.c + k] !== null) this.setValue(at.r + i, at.c + k, this.stored(v));
+      }));
     }, { row: at.r, col: at.c });
   }
 
   // ---- changing the shape
 
+  // (a cell merged across the gap grows; one merged from a deleted row or column keeps its text)
   private insertRow(at: number): void {
-    // at is a grid row (1 or more: the header stays first)
-    const i = Math.max(1, Math.min(at, this.nRows));
-    this.model.rows.splice(i - 1, 0, Array.from({ length: this.nCols }, () => ''));
-    this.model.heights.splice(i, 0, null);
+    insertRowIn(this.model, at); // at is a grid row (1 or more: the header stays first)
   }
   private deleteRow(r: number): void {
-    if (r < 1) return;
-    this.model.rows.splice(r - 1, 1);
-    this.model.heights.splice(r, 1);
+    deleteRowIn(this.model, r);
   }
   private insertCol(at: number): void {
-    const i = Math.max(0, Math.min(at, this.nCols));
-    this.model.head.splice(i, 0, `Column ${this.nCols + 1}`);
-    this.model.align.splice(i, 0, null);
-    this.model.widths.splice(i, 0, null);
-    for (const row of this.model.rows) row.splice(i, 0, '');
+    insertColIn(this.model, at);
   }
   private deleteCol(c: number): void {
-    if (this.nCols < 2) return;
-    this.model.head.splice(c, 1);
-    this.model.align.splice(c, 1);
-    this.model.widths.splice(c, 1);
-    for (const row of this.model.rows) row.splice(c, 1);
+    deleteColIn(this.model, c);
   }
 
   /** Change the shape (or many cells) and write it: the grid is drawn again, with the cursor in the cell asked for. */
@@ -1181,13 +1473,16 @@ class TableEditor {
             { label: 'Insert row below', run: () => this.mutate(() => this.insertRow(i + 1), { row: i + 1, col: 0 }) },
             { label: 'Delete row', disabled: i === 0, run: () => this.mutate(() => this.deleteRow(i), { row: Math.max(0, i - 1), col: 0 }) },
             { label: 'Reset row height', disabled: !this.model.heights[i], run: () => this.mutate(() => void (this.model.heights[i] = null), { row: i, col: 0 }) },
+            ...this.mergeItems(),
           ]
         : [
             { label: 'Insert column left', run: () => this.mutate(() => this.insertCol(i), { row: 0, col: i }) },
             { label: 'Insert column right', run: () => this.mutate(() => this.insertCol(i + 1), { row: 0, col: i + 1 }) },
             { label: 'Delete column', disabled: this.nCols < 2, run: () => this.mutate(() => this.deleteCol(i), { row: 0, col: Math.min(i, this.nCols - 2) }) },
-            { label: 'Sort ascending (A \u2192 Z, 1 \u2192 9)', disabled: this.model.rows.length < 2, run: () => this.mutate(() => sortTable(this.model, i, 'asc'), { row: 0, col: i }) },
-            { label: 'Sort descending (Z \u2192 A, 9 \u2192 1)', disabled: this.model.rows.length < 2, run: () => this.mutate(() => sortTable(this.model, i, 'desc'), { row: 0, col: i }) },
+            // rows cannot be put in another order while a merged cell takes several of them
+            { label: 'Sort ascending (A \u2192 Z, 1 \u2192 9)', disabled: this.model.rows.length < 2 || !canSortRows(this.model), run: () => this.mutate(() => sortTable(this.model, i, 'asc'), { row: 0, col: i }) },
+            { label: 'Sort descending (Z \u2192 A, 9 \u2192 1)', disabled: this.model.rows.length < 2 || !canSortRows(this.model), run: () => this.mutate(() => sortTable(this.model, i, 'desc'), { row: 0, col: i }) },
+            ...this.mergeItems(),
             ...this.exportItems(),
             { label: 'Align left', checked: this.model.align[i] === 'left', run: () => this.mutate(() => void (this.model.align[i] = 'left'), { row: 0, col: i }) },
             { label: 'Align centre', checked: this.model.align[i] === 'center', run: () => this.mutate(() => void (this.model.align[i] = 'center'), { row: 0, col: i }) },
@@ -1232,7 +1527,9 @@ class TableEditor {
     if (!handler) return [];
     const send = (format: TableExportFormat): void => {
       this.closeMenu?.();
-      handler(format, { head: this.model.head.map((c) => plainCell(c)), align: [...this.model.align], rows: this.model.rows.map((r) => r.map((c) => plainCell(c))) });
+      // a place that is part of a merged cell goes out empty
+      const [head = [], ...rows] = readCells(this.model);
+      handler(format, { head: head.map((c) => plainCell(c)), align: [...this.model.align], rows: rows.map((r) => r.map((c) => plainCell(c))) });
     };
     return [
       { label: 'Export table as CSV\u2026', run: () => send('csv') },
@@ -1241,7 +1538,7 @@ class TableEditor {
     ];
   }
 
-  private openMenu(anchor: HTMLElement, items: MenuItem[]): void {
+  private openMenu(anchor: HTMLElement, items: MenuItem[], at?: { x: number; y: number }): void {
     this.closeMenu?.();
     installFormatMenuStyles();
     const menu = document.createElement('div');
@@ -1263,8 +1560,8 @@ class TableEditor {
     document.body.append(menu);
     const r = anchor.getBoundingClientRect();
     const mr = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - mr.width - 4))}px`;
-    menu.style.top = `${Math.max(4, Math.min(r.bottom + 2, window.innerHeight - mr.height - 4))}px`;
+    menu.style.left = `${Math.max(4, Math.min(at?.x ?? r.left, window.innerWidth - mr.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(at ? at.y + 2 : r.bottom + 2, window.innerHeight - mr.height - 4))}px`;
     const onDown = (ev: Event): void => {
       if (!menu.contains(ev.target as Node)) close();
     };
@@ -1302,7 +1599,7 @@ class TableEditor {
       if (kind === 'col') {
         // the first drag fixes every column at the width it has, so that only the dragged one changes
         for (let c = 0; c < this.nCols; c++) {
-          if (!this.model.widths[c]) this.model.widths[c] = Math.round(this.table.querySelector<HTMLElement>(`th[data-c="${c}"]`)?.getBoundingClientRect().width ?? 140);
+          if (!this.model.widths[c]) this.model.widths[c] = Math.round(this.colGripEl(c)?.getBoundingClientRect().width ?? 140);
         }
         this.applyWidths();
       }
@@ -1339,7 +1636,13 @@ class TableEditor {
   }
 
   private rowEl(r: number): HTMLTableRowElement | null {
-    return (this.table.querySelector(`[data-r="${r}"]`)?.parentElement as HTMLTableRowElement | null) ?? null;
+    // by the row's grip: the row's first cell may be part of a merged cell above it
+    return (this.table.querySelector(`th[data-row="${r}"]`)?.parentElement as HTMLTableRowElement | null) ?? null;
+  }
+
+  /** A column's grip: in the column whatever cells are merged. */
+  private colGripEl(c: number): HTMLElement | null {
+    return this.table.querySelector<HTMLElement>(`th[data-col="${c}"]`);
   }
 
   // ---- writing it back
@@ -1359,7 +1662,19 @@ class TableEditor {
   write(structural: boolean): void {
     const at = this.range();
     if (!at) return;
-    const insert = this.text();
+    let insert = this.text();
+    if (this.model.joins && !this.fenced) {
+      // merged cells are read only in a `::: table` block: the table goes into one (at the indent it has)
+      const doc = this.view.state.doc;
+      const lead = doc.sliceString(doc.lineAt(at.from).from, at.from);
+      const indent = /^[ \t]*$/.test(lead) ? lead : '';
+      const open = `::: table\n${indent}`;
+      insert = `${open}${insert}\n${indent}:::`;
+      if (pending?.view === this.view && pending.from === at.from) pending = { ...pending, from: at.from + open.length };
+      this.structural = true;
+      this.view.dispatch({ changes: { from: at.from, to: at.to, insert }, userEvent: 'input.table' });
+      return;
+    }
     if (this.view.state.doc.sliceString(at.from, at.to) === insert) {
       this.structural = false;
       return;
@@ -1432,11 +1747,12 @@ function offsetIn(el: HTMLElement, sel: Selection): number {
 // ---------------------------------------------------------------- the widget
 
 export class TableWidget extends WidgetType {
-  constructor(readonly text: string) {
+  /** `joins`: the table is in a `::: table` block, where cells can be merged */
+  constructor(readonly text: string, readonly joins = false) {
     super();
   }
   override eq(o: TableWidget): boolean {
-    return o.text === this.text;
+    return o.text === this.text && o.joins === this.joins;
   }
   /** a table by its header and its number of rows: what stays the same while cells are typed in (see blockHeights) */
   private get heightKey(): string {
@@ -1447,7 +1763,7 @@ export class TableWidget extends WidgetType {
     return knownHeight(this.heightKey, (this.text.split('\n').filter((l) => l.trim() !== '').length - 1) * 35 + 60);
   }
   override toDOM(view: EditorView): HTMLElement {
-    const model = readTable(this.text);
+    const model = readTable(this.text, this.joins);
     if (!model) {
       const wrap = document.createElement('div');
       wrap.className = 'cm-table-wrap';
@@ -1460,7 +1776,7 @@ export class TableWidget extends WidgetType {
   /** A change that came from the grid itself leaves it as it is (so typing is not interrupted); any other change draws it again. */
   override updateDOM(dom: HTMLElement, view: EditorView): boolean {
     const ed = editors.get(dom);
-    if (!ed || ed.structural || ed.text() !== this.text) return false;
+    if (!ed || ed.structural || ed.text() !== this.text || !!ed.model.joins !== this.joins) return false;
     ed.view = view;
     return true;
   }

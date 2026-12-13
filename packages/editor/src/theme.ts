@@ -137,6 +137,11 @@ export const noteTheme = EditorView.theme({
   '.cm-table-bar': { position: 'absolute', top: '0', right: '0', display: 'flex', gap: '4px', zIndex: '3' },
   '.cm-table-edit, .cm-table-add-col, .cm-table-add-row': { border: '0', borderRadius: '5px', background: 'transparent', color: 'var(--dim-fg)', cursor: 'pointer', font: 'inherit', fontSize: '12px', lineHeight: '1', opacity: '0', transition: 'opacity 0.12s' },
   '.cm-table-edit': { padding: '2px 6px', fontFamily: 'var(--mono-font)' },
+  // shown only while they would do something (cells selected to merge, a merged cell to split), so always visible then
+  '.cm-table-merge, .cm-table-unmerge': { fontFamily: 'inherit', opacity: '1', background: 'var(--card-bg)', color: 'var(--view-fg)' },
+  '.cm-table-merge[hidden], .cm-table-unmerge[hidden]': { display: 'none' },
+  // a `<` or `^` that cannot join a cell where it is (it shows as text)
+  '.cm-table-cell-bad': { textDecoration: 'underline wavy var(--error-color, #c01c28)', textUnderlineOffset: '3px' },
   '.cm-table-add-col': { width: '22px', flex: 'none', fontSize: '16px' },
   '.cm-table-add-row': { position: 'absolute', left: '0', right: '0', bottom: '0.4em', display: 'block', boxSizing: 'border-box', width: '100%', height: '20px', margin: '0', padding: '0', fontSize: '16px', lineHeight: '20px' },
   '.cm-table-wrap:hover .cm-table-edit, .cm-table-wrap:hover .cm-table-add-col, .cm-table-wrap:hover .cm-table-add-row, .cm-table-wrap:focus-within .cm-table-edit, .cm-table-edit:focus-visible, .cm-table-add-col:focus-visible, .cm-table-add-row:focus-visible': { opacity: '1' },

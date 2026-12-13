@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { type ImageAttrs, parseImageAttrs } from './slideImages';
+import { resolveJoins } from './tableJoins';
 
 /** What an export is made of, independent of the output format. */
 
@@ -48,7 +49,17 @@ export type Block =
   /** a line of `+++`: the text after it starts on a new page */
   | { t: 'pagebreak' }
   | { t: 'list'; ordered: boolean; kind: ListKind; start: number; items: ListItem[] }
-  | { t: 'table'; head: Inline[][]; rows: Inline[][][]; align: Array<'left' | 'right' | 'center' | null> }
+  | {
+      t: 'table';
+      head: Inline[][];
+      rows: Inline[][][];
+      align: Array<'left' | 'right' | 'center' | null>;
+      /**
+       * joined cells (a table in a `::: table` block): for every place, the header row first, [rows, columns] where a cell
+       * starts and null where the place is part of a cell before it or above it (and is left out). Absent: no joined cells.
+       */
+      spans?: Array<Array<[number, number] | null>>;
+    }
   /** `side` and `orient` come from `{.left}`, `{.right}`, `{.portrait}`, `{.landscape}` after the image */
   | { t: 'image'; alt: string; url: string; side?: 'left' | 'right'; orient?: 'portrait' | 'landscape'; /** the rest of what follows the picture in `{…}` (crop, size, background: see slideImages.ts) */ attrs?: ImageAttrs }
   /** the footnotes of the document, in the order they are referred to; always the last block */
@@ -131,6 +142,8 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
   // they are moved in to the item's text, so the parser puts them in the item. One whose fence is not breaks the list, and its
   // lines lose the indent they have up to the item's text (the block looking as if it were in the item), so they are not code.
   let divDepth = 0;
+  // for each open block, whether it is a `::: table` block (whose table's cells of only `<` or `^` join others)
+  const tableDivs: boolean[] = [];
   let move: ((line: string) => string) | null = null;
   const lines = text.split('\n').map((raw, i) => {
     const line = move !== null && divDepth > 0 ? move(raw) : raw;
@@ -153,6 +166,7 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
     if (closers) {
       const n = closers[1]!.split(/[ \t]+/).length;
       divDepth = Math.max(0, divDepth - n);
+      tableDivs.length = Math.max(0, tableDivs.length - n);
       if (divDepth === 0) move = null;
       return `${lead}${n === 1 ? '<!--cn-end-->' : `<!--cn-end ${n}-->`}`;
     }
@@ -177,9 +191,11 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
       }
       divDepth++;
       const { classes, attrs } = divSpec(d[2]!);
+      tableDivs.push(classes.includes('table'));
       const q = new URLSearchParams(attrs).toString();
       return `${lead2}<!--cn-div ${classes.join(' ')}${q ? ` ::${q}` : ''}-->`;
     }
+    if (tableDivs[tableDivs.length - 1] && line.includes('|')) return markJoins(line);
     const m = /^((?:[ \t]*>)*[ \t]*)([A-Za-z]{1,8}[.)])(?=[ \t])/.exec(line);
     if (!m) return line;
     const mk = markerOf(m[2]!);
@@ -190,6 +206,24 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
   });
   return { text: lines.join('\n'), markers };
 }
+
+/** Stand-ins for a table cell of only `<` or `^` in a `::: table` block, which joins the cell before it or above it (see `blocks`). */
+const JOIN_LEFT = '\uE000';
+const JOIN_UP = '\uE001';
+
+/** A table row of a `::: table` block with its joining cells (`<`, `^`; not `\<`, `\^`) swapped for their stand-ins. */
+function markJoins(line: string): string {
+  return line
+    .split(/(?<!\\)\|/)
+    .map((cell) => {
+      const t = cell.trim();
+      return t === '<' ? cell.replace('<', JOIN_LEFT) : t === '^' ? cell.replace('^', JOIN_UP) : cell;
+    })
+    .join('|');
+}
+
+/** The stand-ins put back as the marks they are, where they are text (a `<` in a line that is not in a table). */
+const unmarkJoins = (s: string): string => (s.includes(JOIN_LEFT) || s.includes(JOIN_UP) ? s.replace(/\uE000/g, '<').replace(/\uE001/g, '^') : s);
 
 const indentOf = (line: string): number => /^[ \t]*/.exec(line)![0].replace(/\t/g, '    ').length;
 const reindent = (line: string, col: number): string => ' '.repeat(col) + line.replace(/^[ \t]*/, '');
@@ -279,7 +313,7 @@ function inlinesRaw(nodes: Node[] | undefined, style: Omit<Inline, 'text'> = {})
       }
       case 'text': {
         // [[Page|shown]] and [[Page]] read as their shown text
-        const v = (n.value ?? '').replace(/ *\n */g, ' ').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, page: string, shown?: string) => shown ?? page.split('/').pop() ?? page);
+        const v = unmarkJoins(n.value ?? '').replace(/ *\n */g, ' ').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, page: string, shown?: string) => shown ?? page.split('/').pop() ?? page);
         if (v) out.push({ ...style, text: v });
         break;
       }
@@ -440,11 +474,30 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
         break;
       }
       case 'table': {
+        // a cell of only the stand-in of `<` or `^` (see markJoins) joins the cell before it or above it
+        const markOf = (c: Node): string => {
+          const kids = c.children ?? [];
+          const v = kids.length === 1 && kids[0]!.type === 'text' ? (kids[0]!.value ?? '').trim() : '';
+          return v === JOIN_LEFT ? '<' : v === JOIN_UP ? '^' : '';
+        };
+        const marks = (n.children ?? []).map((r) => (r.children ?? []).map(markOf));
         const rows = (n.children ?? []).map((r) => (r.children ?? []).map((c) => inlines(c.children)));
         // as GitHub reads tables: every row has as many cells as the header, short rows padded and extra cells ignored
         const width = Math.max(rows[0]?.length ?? 0, 1);
         const fit = (r: Inline[][]): Inline[][] => Array.from({ length: width }, (_, i) => r[i] ?? []);
-        out.push({ t: 'table', head: fit(rows[0] ?? []), rows: rows.slice(1).map(fit), align: n.align ?? [] });
+        const fitted = rows.map(fit);
+        const table: Extract<Block, { t: 'table' }> = { t: 'table', head: fitted[0] ?? fit([]), rows: fitted.slice(1), align: n.align ?? [] };
+        if (marks.some((r) => r.some(Boolean))) {
+          const j = resolveJoins(fitted.map((r, i) => r.map((_, k) => marks[i]?.[k] ?? '')));
+          if (j.any) {
+            // a place that is part of a cell holds nothing; a mark that joins nothing stays as its text
+            fitted.forEach((r, i) => r.forEach((_, k) => {
+              if (j.span[i]![k] === null) r[k] = [];
+            }));
+            table.spans = j.span;
+          }
+        }
+        out.push(table);
         break;
       }
       case 'html': {

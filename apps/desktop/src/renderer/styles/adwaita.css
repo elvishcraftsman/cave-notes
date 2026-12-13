@@ -65,6 +65,9 @@
 }
 
 :root {
+  /* the bars at the top of the three panes (the two sidebar pickers and the editor's corner buttons) sit on one line */
+  --pane-bar-top: 8px;
+  --pane-bar-h: 34px;
   --ui-font: Cantarell, 'Adwaita Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --editor-font: Cantarell, 'Adwaita Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono-font: 'Adwaita Mono', 'Source Code Pro', 'JetBrains Mono', ui-monospace, 'DejaVu Sans Mono', monospace;
@@ -174,7 +177,10 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 /* ---- toolbar at the top of the page sidebar: search and new page ---- */
 .sidebar-toolbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px 8px; font-size: 13px; color: var(--dim-fg); min-width: 0; }
 .sidebar-toolbar .ws-name { flex: 1; min-width: 0; color: var(--window-fg); }
-.sidebar-switch { margin: 8px 10px 4px; }
+.sidebar-switch { margin: var(--pane-bar-top) 10px 4px; }
+/* the pickers at the top of both sidebars: the same height as the editor's corner buttons, on the same line */
+.sidebar-switch, .right-sidebar > .segmented { box-sizing: border-box; height: var(--pane-bar-h); }
+.right-sidebar > .segmented { margin-top: var(--pane-bar-top); }
 
 /* ---- tree ---- */
 .tree { flex: 1; min-height: 0; overflow: auto; padding: 6px; position: relative; outline-offset: -2px; }
@@ -327,7 +333,7 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 
 /* ---- the corner mark of a page that automation rules are about ---- */
 /* at the far right of the editor, beside its scrollbar: the text margins do not move it */
-.page-indicators { position: absolute; top: 6px; right: calc(var(--scrollbar-w, 0px) + 6px); z-index: 12; display: flex; align-items: flex-start; gap: 4px; }
+.page-indicators { position: absolute; top: var(--pane-bar-top); right: calc(var(--scrollbar-w, 0px) + 6px); z-index: 12; display: flex; align-items: flex-start; gap: 4px; }
 .automation-indicator, .attribute-indicator { position: relative; }
 .attribute-popover { width: min(34rem, 90vw); }
 .attribute-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -337,8 +343,8 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 .attribute-origin { color: var(--dim-fg); font-size: 12px; }
 .attribute-none { margin: 0; color: var(--dim-fg); font-size: 13px; }
 /* the info button of the attributes stays clear of the indicator when the text runs up to the edge */
-.editor-pane.has-attributes.text-near-edge .cm-attrbar-float .cm-attrbar-row { right: 40px; }
-.editor-pane.has-attributes.has-automation.text-near-edge .cm-attrbar-float .cm-attrbar-row { right: 72px; }
+.editor-pane.has-attributes.text-near-edge:not(.text-under-corner) .cm-attrbar-float .cm-attrbar-row { right: 40px; }
+.editor-pane.has-attributes.has-automation.text-near-edge:not(.text-under-corner) .cm-attrbar-float .cm-attrbar-row { right: 72px; }
 .automation-count { font-size: 11px; font-weight: 700; }
 .automation-popover { position: absolute; top: 34px; right: 0; width: min(30rem, 80vw); max-height: min(60vh, 28rem); overflow: auto; padding: 10px 12px; background: var(--popover-bg); color: var(--window-fg); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: 0 6px 24px var(--shadow); }
 .automation-list { list-style: none; margin: 0; padding: 0; }
@@ -1395,20 +1401,23 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .corner-button:hover, .corner-button:focus-visible, .corner-button.open { opacity: 1; background: var(--hover-bg); }
 .corner-button.open, .corner-button:active { background: var(--active-bg); }
 .corner-button.active { opacity: .9; color: var(--accent-color); }
-.editor-corner-left { position: absolute; top: 6px; left: 6px; z-index: 5; display: flex; align-items: center; gap: 4px; pointer-events: none; }
+.editor-corner-left { position: absolute; top: var(--pane-bar-top); left: 6px; z-index: 5; display: flex; align-items: center; gap: 4px; pointer-events: none; }
 .editor-corner-left > *, .zoom-controls > * { pointer-events: auto; }
 .zoom-controls { display: flex; align-items: center; gap: 2px; }
 .zoom-controls .corner-button:disabled { opacity: .25; cursor: default; background: color-mix(in srgb, var(--view-bg) 80%, transparent); }
 .corner-button.zoom-level { min-width: 46px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .corner-button.zoom-level.zoomed { opacity: .9; color: var(--accent-color); }
-/* the buttons of each top corner sit on a solid bar of the page's own colour, so text scrolled under them does not show through */
-.editor-corner-left:not(:empty), .page-indicators:not(:empty) { padding: 2px; border-radius: 10px; background: var(--view-bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--window-fg) 8%, transparent); }
+/* the buttons of each top corner float free; only once text is scrolled up under a corner does it get a solid plate of the
+   page's own colour, so the text does not show through. Each group is as tall as the sidebars' pickers, on the same line. */
+.editor-corner-left:not(:empty), .page-indicators:not(:empty) { box-sizing: border-box; height: var(--pane-bar-h); align-items: center; padding: 3px; border-radius: 10px; background: transparent; box-shadow: 0 0 0 1px transparent; transition: background-color .15s, box-shadow .15s; }
+.editor-pane.text-scrolled-left .editor-corner-left:not(:empty), .editor-pane.text-scrolled-right .page-indicators:not(:empty) { background: var(--view-bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--window-fg) 8%, transparent), 0 2px 8px color-mix(in srgb, var(--shadow, #000) 40%, transparent); }
 .editor-corner-left .corner-button, .page-indicators .corner-button, .zoom-controls .corner-button:disabled { background: transparent; }
 .editor-corner-left .corner-button:hover, .editor-corner-left .corner-button:focus-visible, .page-indicators .corner-button:hover, .page-indicators .corner-button:focus-visible, .page-indicators .corner-button.open { background: var(--hover-bg); }
 .editor-corner-left .corner-button:active, .page-indicators .corner-button:active, .page-indicators .corner-button.open { background: var(--active-bg); }
 /* a zoomed tab's text column grows with its text, so the lines break as they did (until the window is too narrow) */
 .editor-host .cm-editor .cm-content { max-width: calc(48rem * var(--tab-zoom, 1)); }
-.editor-pane.text-under-corner .editor-host .cm-editor .cm-content { padding-top: 40px; }
+/* where a corner group would lie over the text (a narrow window), the text starts below the corner bars */
+.editor-pane.text-under-corner .editor-host .cm-editor .cm-content { padding-top: calc(var(--pane-bar-top) + var(--pane-bar-h) + 6px); }
 
 /* a view file: the view fills the editor area, with its toolbar fixed and the records scrolling under it */
 .vb-file > .view-block { height: 100%; display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; background: none; }

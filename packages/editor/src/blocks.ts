@@ -6,6 +6,7 @@ import { listTextIndent } from './listWidth';
 import { type EditorState, type Extension, type Range, Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { TableWidget, tableAttrRefresh, tableEnd } from './tables';
+import { divLines } from './divs';
 import { RESERVED_VALUES, frontmatterBody, reservedFrontmatter, yamlProblem } from './yamlHints';
 import { type SafeHtmlOptions, safeHtml } from './htmlSafe';
 
@@ -371,6 +372,12 @@ const focusTracker = ViewPlugin.fromClass(
   },
 );
 
+/** Whether the line at a position is inside a `::: table` block (where a table's cells can be merged). */
+function inTableBlock(state: EditorState, pos: number): boolean {
+  const n = state.doc.lineAt(pos).number;
+  return divLines(state).some((d) => d.line === n && d.kind === 'body' && d.classes.includes('table'));
+}
+
 function compute(state: EditorState): DecorationSet {
   const out: Array<Range<Decoration>> = [];
   const sel = state.selection.ranges;
@@ -405,7 +412,7 @@ function compute(state: EditorState): DecorationSet {
       // a table stays a table in a page that cannot change, and while the focus is elsewhere (the search panel)
       if (inside(ref.from, end) && !(ref.name === 'Table' && (state.readOnly || state.field(editorFocus, false) === false))) return false;
       const text = state.doc.sliceString(ref.from, end);
-      const widget = ref.name === 'Table' ? new TableWidget(text) : new FrontmatterWidget(text);
+      const widget = ref.name === 'Table' ? new TableWidget(text, inTableBlock(state, ref.from)) : new FrontmatterWidget(text);
       out.push(Decoration.replace({ widget, block: true }).range(ref.from, end));
       return false;
     },

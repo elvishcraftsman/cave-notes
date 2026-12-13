@@ -189,14 +189,22 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
           break;
         }
         case 'table': {
-          const cell = (c: Inline[], head: boolean, i: number): TableCell =>
-            new TableCell({
+          // a joined cell takes the room of several places (`spans`): Word is given the cell once, with how far it goes, and
+          // fills in the places it takes below itself
+          const cell = (c: Inline[], head: boolean, i: number, row: number): TableCell | null => {
+            const sp = b.spans?.[row]?.[i];
+            if (sp === null) return null;
+            return new TableCell({
+              ...(sp && sp[0] > 1 ? { rowSpan: sp[0] } : {}),
+              ...(sp && sp[1] > 1 ? { columnSpan: sp[1] } : {}),
               shading: head ? { type: ShadingType.CLEAR, fill: hex(style.table.headerBackground), color: 'auto' } : undefined,
               margins: { top: 40, bottom: 40, left: 100, right: 100 },
               children: [new Paragraph({ alignment: b.align[i] === 'right' ? AlignmentType.RIGHT : b.align[i] === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT, children: runs(c, head ? { bold: true } : {}) })],
             });
+          };
+          const cells = (r: Inline[][], head: boolean, row: number): TableCell[] => r.map((c, i) => cell(c, head, i, row)).filter((x): x is TableCell => x !== null);
           const line = { style: BorderStyle.SINGLE, size: 4, color: hex(style.table.border) };
-          out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders: { top: line, bottom: line, left: line, right: line, insideHorizontal: line, insideVertical: line }, rows: [new TableRow({ tableHeader: true, children: b.head.map((c, i) => cell(c, true, i)) }), ...b.rows.map((r) => new TableRow({ children: r.map((c, i) => cell(c, false, i)) }))] }));
+          out.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders: { top: line, bottom: line, left: line, right: line, insideHorizontal: line, insideVertical: line }, rows: [new TableRow({ tableHeader: true, children: cells(b.head, true, 0) }), ...b.rows.map((r, k) => new TableRow({ children: cells(r, false, k + 1) }))] }));
           out.push(spacer());
           break;
         }

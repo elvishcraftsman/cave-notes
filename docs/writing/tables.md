@@ -31,3 +31,34 @@ shop_txns: 12.50 30
 
 Sorting, copying and exporting use the text of the cells, so an input cell copies as `${=this.name}`.
 - **Moving rows and columns**: drag a grip to move its row or column; a line shows where it will land. A click without moving still opens the grip's menu. The header row stays first. A column keeps its width and alignment, and a row its height. Ctrl+Z puts it back.
+
+## Merged cells
+
+A cell can stretch across several columns, several rows, or both, like merged cells in a spreadsheet.
+
+**In the grid:** select two or more cells (drag across them, Shift+click, or click a row or column grip) and click **Merge cells** at the top right of the table, or right-click the selection and choose **Merge cells**. The text of all the merged cells is kept, joined with spaces. To split a merged cell again, click into it (or select it) and click **Unmerge**, or right-click it and choose **Unmerge cells**: it goes back to separate cells, the text staying in the first one. A selection always grows to take in any merged cell it touches, so a merged cell is never cut in two.
+
+**In the Markdown:** merged cells only work in a table inside a `::: table` block. Merging puts the table in one for you if it isn't already. Inside the block, a cell that holds nothing but `<` belongs to the cell on its left, and a cell that holds nothing but `^` belongs to the cell above it. A `<` or `^` can point at another `<` or `^`: it then belongs to whatever cell that one belongs to.
+
+```
+::: table
+| Region | 2025 | <   | 2026       | <   |
+| :--    | --:  | --: | --:        | --: |
+| North  | 120  | 26  | 140        | 31  |
+| ^      | 80   | 18  | no figures | <   |
+| South  | 95   | 21  | 110        | 24  |
+:::
+```
+
+Here each year spans two columns, North is two rows tall, and "no figures" spans two columns.
+
+- **A merged cell must be a rectangle**, with its text in the top left corner. A cell two rows tall and two columns wide is written as its text then `<`, and below that `^` then `<` (or `^` then `^`).
+- **The header stays separate:** a header cell can span columns but can't be merged with cells below the header. So a `^` can't be in the header row or in the first row under it, and a `<` can't be the first cell of a row.
+- A `<` or `^` that breaks these rules doesn't merge anything: the grid shows it as text with a wavy red underline (hover over it to see why), and exports print it as text.
+- **To show `<` or `^` on its own as the text of a cell**, write `\<` or `\^`. You don't need to think about this in the grid: typing `<` alone in a cell stores `\<` for you, and merging a table that already had such cells escapes them. Outside a `::: table` block, `<` and `^` are always just text.
+- **Rows and columns:** inserting a row or column through a merged cell makes the cell bigger. Deleting the first row or column of a merged cell moves its text along to what remains. Sorting, and dragging rows to a new place, aren't available while a merged cell spans several rows (they would split it); the same goes for dragging columns across a cell that spans several columns.
+- **Copying, sorting and exporting a table** treat the places a merged cell covers as empty cells.
+- **Exports:** Word, OpenDocument, PDF and HTML exports draw merged cells as real merged cells. A Markdown program that doesn't know `::: table` blocks shows the `<` and `^` as plain text, so the table still reads sensibly.
+
+The `<` and `^` notation and the `::: table` block follow Portable Markdown (PMD), so tables written this way can be read by other programs that support it.
+

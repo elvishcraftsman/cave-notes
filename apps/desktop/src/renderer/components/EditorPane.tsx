@@ -264,12 +264,23 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       holder.style.setProperty('--scrollbar-w', `${Math.max(0, bar)}px`);
       const gap = scroller.getBoundingClientRect().right - bar - ed.view.contentDOM.getBoundingClientRect().right;
       holder.classList.toggle('text-near-edge', gap < 40);
-      // the buttons at the top left (sidebar, source, zoom) lie over the text when it starts close to the left edge: the
-      // first line is then moved down below them
-      const corner = holder.querySelector<HTMLElement>('.editor-corner-left')?.getBoundingClientRect();
+      // The corner groups (sidebar, source and zoom at the left; the page's marks at the right) float over the editor. Where
+      // one would lie over the text column (a narrow window), the first line starts below them; once text is scrolled up
+      // under a group, that group gets a solid plate (the classes the stylesheet keys on).
       const content = ed.view.contentDOM;
-      const textLeft = content.getBoundingClientRect().left + (parseFloat(getComputedStyle(content).paddingLeft) || 0);
-      holder.classList.toggle('text-under-corner', !!corner && corner.width > 0 && textLeft < corner.right + 6);
+      const cs = getComputedStyle(content);
+      const box = content.getBoundingClientRect();
+      const textLeft = box.left + (parseFloat(cs.paddingLeft) || 0);
+      const textRight = box.right - (parseFloat(cs.paddingRight) || 0);
+      const left = holder.querySelector<HTMLElement>('.editor-corner-left')?.getBoundingClientRect();
+      const right = holder.querySelector<HTMLElement>('.page-indicators')?.getBoundingClientRect();
+      const overLeft = !!left && left.width > 0 && textLeft < left.right + 6;
+      const overRight = !!right && right.width > 0 && textRight > right.left - 6;
+      holder.classList.toggle('text-under-corner', overLeft || overRight);
+      // where the text's first line is now, after any move down: above a group's bottom edge means text is under it
+      const textTop = content.getBoundingClientRect().top + (parseFloat(getComputedStyle(content).paddingTop) || 0);
+      holder.classList.toggle('text-scrolled-left', overLeft && textTop < left!.bottom);
+      holder.classList.toggle('text-scrolled-right', overRight && textTop < right!.bottom);
     };
     // the children bar lies over the bottom of the editor: tell the editor, so typing scrolls the text above the bar
     const pane = el.parentElement;
@@ -299,6 +310,11 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
     const ro = typeof ResizeObserver === 'undefined' ? null : frameObserver(measure);
     ro?.observe(scroller);
     ro?.observe(ed.view.contentDOM);
+    // the corner groups change width as buttons come and go (a page's marks arrive after it opens; the zoom level's text)
+    for (const sel of ['.editor-corner-left', '.page-indicators']) {
+      const g = pane?.querySelector(sel);
+      if (g) ro?.observe(g);
+    }
     measure();
     return () => {
       cancelAnimationFrame(raf);

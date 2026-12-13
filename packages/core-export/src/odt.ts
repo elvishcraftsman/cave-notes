@@ -113,8 +113,14 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
   const tableXml = (x: Extract<Block, { t: 'table' }>): string => {
     const cols = Math.max(x.head.length, ...x.rows.map((r) => r.length), 1);
     const al = (i: number): string => (x.align[i] === 'right' ? 'R' : x.align[i] === 'center' ? 'C' : 'L');
-    const cell = (c: Inline[], head: boolean, i: number): string => `<table:table-cell table:style-name="${head ? 'CellHead' : 'Cell'}" office:value-type="string"><text:p text:style-name="${head ? 'TH' : 'TD'}${al(i)}">${inl(c)}</text:p></table:table-cell>`;
-    return `<table:table table:style-name="Table"><table:table-column table:number-columns-repeated="${cols}"/><table:table-header-rows><table:table-row>${Array.from({ length: cols }, (_, i) => cell(x.head[i] ?? [], true, i)).join('')}</table:table-row></table:table-header-rows>${x.rows.map((r) => `<table:table-row>${Array.from({ length: cols }, (_, i) => cell(r[i] ?? [], false, i)).join('')}</table:table-row>`).join('')}</table:table><text:p text:style-name="Spacer"/>`;
+    // a joined cell takes the room of several places (`spans`): it says how far it goes, and the places it takes are covered cells
+    const cell = (c: Inline[], head: boolean, i: number, row: number): string => {
+      const sp = x.spans?.[row]?.[i];
+      if (sp === null) return '<table:covered-table-cell/>';
+      const span = (sp && sp[1] > 1 ? ` table:number-columns-spanned="${sp[1]}"` : '') + (sp && sp[0] > 1 ? ` table:number-rows-spanned="${sp[0]}"` : '');
+      return `<table:table-cell table:style-name="${head ? 'CellHead' : 'Cell'}"${span} office:value-type="string"><text:p text:style-name="${head ? 'TH' : 'TD'}${al(i)}">${inl(c)}</text:p></table:table-cell>`;
+    };
+    return `<table:table table:style-name="Table"><table:table-column table:number-columns-repeated="${cols}"/><table:table-header-rows><table:table-row>${Array.from({ length: cols }, (_, i) => cell(x.head[i] ?? [], true, i, 0)).join('')}</table:table-row></table:table-header-rows>${x.rows.map((r, k) => `<table:table-row>${Array.from({ length: cols }, (_, i) => cell(r[i] ?? [], false, i, k + 1)).join('')}</table:table-row>`).join('')}</table:table><text:p text:style-name="Spacer"/>`;
   };
   /** the pieces of a list, as a flat run of tokens: ODF does not allow a table inside a list item, so a table ends the open lists and they are reopened (numbering continued) after it */
   function listToks(x: Extract<Block, { t: 'list' }>, quote: number, depth: number): Tok[] {

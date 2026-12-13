@@ -89,8 +89,14 @@ function block(b: Block, indent = false): string {
       return `<${tag}${attrs}>${items}</${tag}>`;
     }
     case 'table': {
-      const cell = (tag: string, c: Inline[], i: number): string => `<${tag}${b.align[i] ? ` style="text-align:${b.align[i]}"` : ''}>${inline(c)}</${tag}>`;
-      return `<table><thead><tr>${b.head.map((c, i) => cell('th', c, i)).join('')}</tr></thead><tbody>${b.rows.map((r) => `<tr>${r.map((c, i) => cell('td', c, i)).join('')}</tr>`).join('')}</tbody></table>`;
+      // a joined cell takes the room of several places (`spans`); the places it takes are left out
+      const cell = (tag: string, c: Inline[], row: number, i: number): string => {
+        const sp = b.spans?.[row]?.[i];
+        if (sp === null) return '';
+        const span = (sp && sp[0] > 1 ? ` rowspan="${sp[0]}"` : '') + (sp && sp[1] > 1 ? ` colspan="${sp[1]}"` : '');
+        return `<${tag}${span}${b.align[i] ? ` style="text-align:${b.align[i]}"` : ''}>${inline(c)}</${tag}>`;
+      };
+      return `<table><thead><tr>${b.head.map((c, i) => cell('th', c, 0, i)).join('')}</tr></thead><tbody>${b.rows.map((r, k) => `<tr>${r.map((c, i) => cell('td', c, k + 1, i)).join('')}</tr>`).join('')}</tbody></table>`;
     }
   }
 }
