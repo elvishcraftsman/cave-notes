@@ -69,7 +69,8 @@ export function SidebarToolbar({ ctl }: { ctl: Controller }): JSX.Element {
           />
         )}
         {find && <span class="tree-find-count">{find.hits.length ? `${find.index + 1}/${find.hits.length}` : find.query.trim() ? '0' : ''}</span>}
-        <div class="menu-anchor split">
+        {/* the documentation is read only: no new pages in it */}
+        {!docs && <div class="menu-anchor split">
           <button class="icon-button split-main" title={`New page ${MODE_LABEL[def === 'sibling' && !beside ? 'top' : def]} (Ctrl+N)`} aria-label="New page" onClick={() => void ctl.newPage()}>
             <Icon name="plus" />
           </button>
@@ -86,7 +87,7 @@ export function SidebarToolbar({ ctl }: { ctl: Controller }): JSX.Element {
             <div class="menu-separator" />
             <MenuItem icon="menu" label="Change the Default…" onClick={() => { setNewMenu(false); ctl.openPreferences(); }} />
           </Popover>
-        </div>
+        </div>}
         {!config && (
           <div class="menu-anchor split">
             <button

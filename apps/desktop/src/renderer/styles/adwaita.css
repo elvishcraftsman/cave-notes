@@ -1152,6 +1152,9 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 
 /* the find bar's own high z-index stays inside the editor, so menus and popovers open above it */
 .cm-editor { isolation: isolate; }
+/* while the find bar (or another panel at the top) is open, the editor comes in front of the buttons in the pane's top corners,
+   so the bar is never hidden behind them (below menus and popovers, which are higher still) */
+.editor-host:has(.cm-panels-top) { position: relative; z-index: 13; }
 
 .sidebar.left:focus { outline: none; }
 

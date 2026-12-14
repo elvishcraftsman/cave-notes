@@ -84,7 +84,7 @@ Presentation themes read the same `body:`, `h1` … `h6` and `list:` entries, so
 | `code.font`, `code.size`, `code.color` | The type of code, inline and in blocks. |
 | `code.background` | The shading behind code blocks. |
 | `blockquote.indent` | How far each level of quote is moved in from the left margin. |
-| `blockquote.rightIndent` | How far each level of quote is moved in from the right margin (the default, `0`, leaves the right edge where the text's is). |
+| `blockquote.rightIndent` | The right indent of quotes: how far each level of quote is moved in from the right margin (the default, `0`, leaves the right edge where the text's is). In the Export Styles dialog it is **Right indent**, under **Blockquotes**. |
 | `blockquote.bar` | The colour of the vertical bar down the quote's left edge. |
 | `blockquote.color`, `blockquote.italic` | The quote's text colour and whether it is slanted. |
 | `link.color`, `link.underline` | How links look. |
@@ -216,7 +216,7 @@ css: |
 
 ### Blockquotes
 
-The `blockquote` entry styles text that starts with `>` (older files that say `quote` still work).
+The `blockquote` entry styles text that starts with `>` (older files that say `quote` still work). Its left indent (`indent`) and right indent (`rightIndent`) move each level of quote in from the left and right margins; in the Export Styles dialog they are **Indent** and **Right indent**, under **Blockquotes**. Quotes are the only text with a right indent: paragraph styles and body text have none.
 
 ### Footnotes
 

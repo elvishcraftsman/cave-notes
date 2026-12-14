@@ -250,14 +250,14 @@ export function SearchPanel({ ctl }: { ctl: Controller }): JSX.Element {
             {ctl.facetKeys.value.filter((k) => !sortOptions.some((s) => s.value === k.key)).map((k) => <option key={`k-${k.key}`} value={k.key}>{k.key}</option>)}
           </select>
         </label>
-        <button
+        {!ctl.activeDocs.value && <button
           class={`pill-button small ${ctl.replaceState.value.on ? 'on' : ''}`}
           aria-pressed={ctl.replaceState.value.on}
           title="Search and replace over the pages"
           onClick={() => ctl.setReplace({ on: !ctl.replaceState.value.on })}
         >
           Replace
-        </button>
+        </button>}
         <span class="result-count" aria-live="polite">
           {st.loading && shown === 0 ? 'Searching…' : st.searched ? `${total.toLocaleString()} ${total === 1 ? 'page' : 'pages'}${total > shown ? ` (first ${shown})` : ''}` : ''}
         </span>
@@ -265,7 +265,7 @@ export function SearchPanel({ ctl }: { ctl: Controller }): JSX.Element {
 
       {facets && <Facets ctl={ctl} />}
 
-      {ctl.replaceState.value.on && <ReplaceBox ctl={ctl} />}
+      {ctl.replaceState.value.on && !ctl.activeDocs.value && <ReplaceBox ctl={ctl} />}
 
       {st.errors.length > 0 && <p class="search-note warn">{st.errors.join(' ')}</p>}
       {st.failure && <p class="search-note warn">Search failed: {st.failure}</p>}

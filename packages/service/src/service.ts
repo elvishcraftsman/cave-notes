@@ -73,6 +73,8 @@ const READ_ONLY_METHODS = new Set([
   'setNoteTypes', 'duplicatePage', 'copyPageIn', 'createPageNumbered', 'setWorkspaceYaml', 'setExportStyles', 'reorderPage', 'setAppearance',
   'writePage', 'createPage', 'promoteVirtual', 'planMove', 'applyPlan', 'undoLast', 'afterDelete', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'editRelation',
   'setPageTitle', 'importFile', 'importExternal', 'saveEmbed', 'snapshot', 'mergeConflictCopies', 'ensureConfigFolder',
+  // replacing across pages writes them; deleting starts here (the app then moves the files to the trash)
+  'replaceApply', 'deleteInfo',
 ]);
 
 interface Open {

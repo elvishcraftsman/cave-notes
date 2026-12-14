@@ -1314,6 +1314,7 @@ export class Controller {
 
   /** The context menu's "Make Workspace": the folder of a page becomes a workspace of its own. */
   async promotePage(page: string): Promise<void> {
+    if (this.refuseInDocs()) return;
     const sess = this.active;
     if (!sess || this.activeSingle.value) return;
     const folder = `${sess.root}/${stripExt(page)}`;
@@ -2078,6 +2079,13 @@ export class Controller {
   /** Is the shown workspace the built-in documentation (read only, shown fully rendered)? */
   private get readOnlyPages(): boolean {
     return !!this.active?.docs;
+  }
+
+  /** Whether the shown workspace is the documentation, which is read only; says so when it is (for anything that would change it). */
+  private refuseInDocs(): boolean {
+    if (!this.active?.docs) return false;
+    this.toast('The documentation is read only. Copy a page to a workspace of your own to change it.');
+    return true;
   }
 
   /** Is this tab's workspace the built-in documentation? */
@@ -4404,6 +4412,7 @@ export class Controller {
 
   /** Files dropped on the text at `pos`: ask what to do with each, then write the links. */
   async dropFiles(files: File[], pos: number | null): Promise<void> {
+    if (this.refuseInDocs()) return;
     const cur = this.current.value;
     const sess = this.active;
     if (!cur?.exists || !sess) return;
@@ -5342,6 +5351,7 @@ export class Controller {
 
   /** Make the chosen replacements, after asking. The pages changed keep their old text in their history. */
   async applyReplace(): Promise<void> {
+    if (this.refuseInDocs()) return;
     if (!this.requireFreshIndex('replacing text in many pages')) return;
     const r = this.replaceState.value;
     const ws = this.ws;
@@ -5488,6 +5498,7 @@ export class Controller {
    * written) confirm before it is replaced. The change goes through the editor, so Undo brings the old text back.
    */
   async applyTemplate(path: string): Promise<void> {
+    if (this.refuseInDocs()) return;
     if (!this.workspace.value) return;
     if (this.current.value?.path !== path) await this.openPage(path);
     const view = this.editor?.view;
@@ -5578,6 +5589,7 @@ export class Controller {
   }
 
   async newPageIn(target: string | null): Promise<void> {
+    if (this.refuseInDocs()) return;
     if (!this.workspace.value) return;
     const where = target ? stripExt(target).split('/').pop() : this.workspace.value.name;
     // templates on offer for a page made here (the drop-down is left out when there are none)
@@ -5898,6 +5910,7 @@ export class Controller {
   }
 
   async renamePage(path: string): Promise<void> {
+    if (this.refuseInDocs()) return;
     if (!this.requireFreshIndex('renaming pages')) return;
     const old = stripExt(path).split('/').pop() ?? '';
     this.dialog.value = {
@@ -5926,6 +5939,7 @@ export class Controller {
   /** Move `path` under `newParent` (null = top level), e.g. after a drag and drop. */
   /** Move a page under another one (null = top level). Returns its new path, or null if nothing moved. */
   async movePage(path: string, newParent: string | null): Promise<string | null> {
+    if (this.refuseInDocs()) return null;
     if (!this.requireFreshIndex('moving pages or folders')) return null;
     if (this.tree.parentPath(path) === newParent) return null;
     // one move at a time: asking again while the first is still being planned only queues more work behind it
@@ -6163,6 +6177,7 @@ export class Controller {
   }
 
   async deletePage(path: string, opts: { confirmed?: boolean; quiet?: boolean } = {}): Promise<void> {
+    if (this.refuseInDocs()) return;
     try {
       const info = await this.ws.deleteInfo(path);
       const name = stripExt(path).split('/').pop();
@@ -6217,6 +6232,7 @@ export class Controller {
 
   /** Copy pages next to themselves (`Name.md` → `Name.1.md`); the title stays as it was. */
   async duplicatePages(paths: string[]): Promise<string[]> {
+    if (this.refuseInDocs()) return [];
     const made: string[] = [];
     try {
       await this.flush();
@@ -6233,6 +6249,7 @@ export class Controller {
 
   /** Move several pages to the trash after one question. */
   async deletePages(paths: string[]): Promise<boolean> {
+    if (this.refuseInDocs()) return false;
     const top = this.topmost(paths);
     if (top.length === 0) return false;
     if (top.length === 1) {
@@ -6379,6 +6396,7 @@ export class Controller {
 
   /** Move several pages under one parent (null: top level), skipping any that would end up inside themselves. */
   async movePagesTo(paths: string[], parent: string | null): Promise<void> {
+    if (this.refuseInDocs()) return;
     if (!this.requireFreshIndex('moving pages or folders')) return;
     const top = this.topmost(paths).filter((p) => parent === null || (p !== parent && !stripExt(parent).startsWith(`${stripExt(p)}/`)));
     for (const p of top) await this.movePage(p, parent);
@@ -6394,6 +6412,7 @@ export class Controller {
 
   /** Rename several pages: "find => replace" on the names (nothing before the arrow adds a prefix). */
   renamePages(paths: string[]): void {
+    if (this.refuseInDocs()) return;
     const top = this.topmost(paths);
     this.dialog.value = {
       kind: 'prompt',
@@ -6434,6 +6453,7 @@ export class Controller {
 
   /** Fill several pages from one template: what each page has stays; the template adds what is missing. */
   async applyTemplateToPages(paths: string[]): Promise<void> {
+    if (this.refuseInDocs()) return;
     const top = this.topmost(paths);
     if (top.length === 0) return;
     try {
@@ -6494,6 +6514,7 @@ export class Controller {
 
   /** Ask which icon a page should wear in the tree and the gallery (the `icon` attribute). */
   openPageIcon(path: string): void {
+    if (this.refuseInDocs()) return;
     this.dialog.value = { kind: 'page-icon', path };
   }
 

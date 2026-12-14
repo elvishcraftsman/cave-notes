@@ -410,6 +410,12 @@ async function runPresentationProcess(file: string): Promise<void> {
   }
 }
 
+/** Is the file in the built-in documentation (which is read only: nothing in it is trashed or put back)? */
+function inDocs(abs: string): boolean {
+  const root = workspaceOf(abs);
+  return !!root && !!attached.get(root)?.docs;
+}
+
 function workspaceOf(abs: string): string | null {
   for (const [root, a] of attached) {
     const rel = path.relative(a.scope, abs);
@@ -1560,14 +1566,14 @@ const mainApiFor = (w: BrowserWindow | null): MainApi => {
     async trash(absPaths) {
       for (const p of absPaths) {
         const abs = path.resolve(p);
-        if (!workspaceOf(abs) || attached.has(abs)) throw new Error(`Refusing to trash ${p}`);
+        if (!workspaceOf(abs) || attached.has(abs) || inDocs(abs)) throw new Error(inDocs(abs) ? 'The documentation is read only.' : `Refusing to trash ${p}`);
       }
       for (const p of absPaths) await shell.trashItem(path.resolve(p));
     },
     async restoreTrash(absPaths) {
       for (const p of absPaths) {
         const abs = path.resolve(p);
-        if (!workspaceOf(abs) || attached.has(abs)) throw new Error(`Refusing to restore ${p}`);
+        if (!workspaceOf(abs) || attached.has(abs) || inDocs(abs)) throw new Error(inDocs(abs) ? 'The documentation is read only.' : `Refusing to restore ${p}`);
       }
       return canRestoreTrash() ? restoreFromTrash(absPaths) : [];
     },

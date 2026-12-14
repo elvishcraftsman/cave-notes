@@ -35,6 +35,17 @@ export function PageMenuHost({ ctl }: { ctl: Controller }): JSX.Element | null {
     close();
     run(p);
   };
+  // the documentation is read only: its pages can be opened and copied elsewhere, nothing more
+  if (ctl.activeDocs.value) {
+    const ps = menu.paths && menu.paths.length > 1 ? menu.paths : [menu.path];
+    return (
+      <FloatingMenu x={menu.x} y={menu.y} onClose={close}>
+        {ps.length === 1 && <MenuItem icon="page" label="Open in New Tab" onClick={on((p) => void ctl.openInNewTab(p))} />}
+        <MenuItem icon="copy" label="Copy to…" onClick={() => { close(); ctl.openTransfer(ps, 'copy'); }} />
+        {ps.length === 1 && ctl.caps.systemFileActions && <MenuItem icon="folder" label="Reveal in File Explorer" onClick={on((p) => void ctl.revealPage(p))} />}
+      </FloatingMenu>
+    );
+  }
   if (menu.paths && menu.paths.length > 1) {
     const ps = menu.paths;
     const run = (f: () => void) => (): void => { close(); f(); };
