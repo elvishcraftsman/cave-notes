@@ -204,6 +204,6 @@ The first colour rule whose query matches a page colours its row. The **+ New** 
 
 **Properties** lists every property: tick the ones to show, and drag them (or use the arrows) to change their order. The headings of a table can be dragged too. Dates, ticks and choices take only the room they need; text takes the rest.
 
-**Several pages at once.** Tables and lists have a tick box on each row. With rows ticked, a bar offers **Duplicate**, **Move…**, **Delete** and **Set property** (one property, one value, on all of them; **Remove** takes it away). A duplicate's file name gets `.1` (or its `.number` goes up to the next free one); its title is copied exactly. **Duplicate** is also in the page tree's menu. Sub-pages are copied along.
+**Several pages at once.** Tables and lists have a tick box on each row. Ctrl+Click a row to tick it together with the chosen row (Ctrl+Click a ticked row to untick it); Shift+Click ticks every row from the chosen one to the one clicked. With rows ticked, a bar offers **Duplicate**, **Move…**, **Delete** and **Set property** (one property, one value, on all of them; **Remove** takes it away). A duplicate's file name gets `.1` (or its `.number` goes up to the next free one); its title is copied exactly. **Duplicate** is also in the page tree's menu. Sub-pages are copied along.
 
 In **New**, a date field starts on today.

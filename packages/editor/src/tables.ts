@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import { Facet, type EditorState, type Extension } from '@codemirror/state';
+import { Facet, type EditorState, type Extension, type Text as DocText } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { installFormatMenuStyles } from './theme';
 import { knownHeight, rememberHeight } from './blockHeights';
@@ -9,6 +9,7 @@ import { drawExpression, findExpressions } from './expressions';
 import { RIGHT_SINGLE, curlyQuoteFor, smartQuotesOn, straightApostrophesIn } from './smartQuotes';
 import { nbspEllipses, typographyOn } from './dashes';
 import { escapeJoinText, joinFill, joinMark, resolveJoins, unescapeJoinText, type Joins } from './tableJoins';
+import { divLines } from './divs';
 
 /**
  * Tables. A Markdown pipe table is drawn as a grid that can be edited in place: type in the cells, add, insert and delete
@@ -22,6 +23,20 @@ import { escapeJoinText, joinFill, joinMark, resolveJoins, unescapeJoinText, typ
  *
  * In a `::: table` block cells can be joined (see tableJoins.ts): select several cells and choose Merge cells, or choose
  * Unmerge on a joined one. Merging the cells of a table that is not in such a block puts it in one.
+ *
+ * A `::: table` block can also hold a list table: a list of rows, each a list of cells, whose cells are Markdown of their own
+ * (paragraphs, headings, lists), the first row being the header:
+ *
+ *   ::: table
+ *   - - Region
+ *     - Notes
+ *   - - North
+ *     - ### Summary
+ *       Two paragraphs, a list…
+ *   :::
+ *
+ * A pipe table becomes one when a cell is given more than a line of text (see `needsBlocks`). Rows and columns can have
+ * their text run upwards (`vertical=r1,c2` in the size comment).
  */
 
 export type Align = 'left' | 'center' | 'right' | null;
@@ -37,6 +52,12 @@ export interface TableModel {
   heights: Array<number | null>;
   /** the table is in a `::: table` block, where a cell of only `<` or `^` joins the cell before it or above it */
   joins?: boolean;
+  /** written as a list table (always in a `::: table` block): each cell is Markdown of its own, of any number of lines */
+  form?: 'list';
+  /** the rows whose text runs upwards (the header row first); absent when there are none */
+  vrows?: boolean[];
+  /** the columns whose text runs upwards; absent when there are none */
+  vcols?: boolean[];
 }
 
 /** Split one pipe-table row into trimmed cells (handles leading/trailing pipes and `\|`). */
@@ -85,12 +106,30 @@ const list = (v: string | undefined): Array<number | null> =>
     return s.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.round(n) : null;
   });
 
-/** The sizes in a `<!-- cave-table: ... -->` line, or null when the line is something else. */
-export function parseTableMeta(line: string): { cols: Array<number | null>; rows: Array<number | null> } | null {
+export interface TableMeta {
+  cols: Array<number | null>;
+  rows: Array<number | null>;
+  /** a list table's alignments (a pipe table's are in its delimiter row) */
+  align: Align[];
+  /** rows (the header row 0) and columns whose text runs upwards */
+  vrows: boolean[];
+  vcols: boolean[];
+}
+
+/** The settings in a `<!-- cave-table: ... -->` line, or null when the line is something else. */
+export function parseTableMeta(line: string): TableMeta | null {
   const m = META_RE.exec(line);
   if (!m) return null;
   const get = (key: string): string | undefined => new RegExp(`(?:^|\\s)${key}=(\\S*)`).exec(m[1]!)?.[1];
-  return { cols: list(get('cols')), rows: list(get('rows')) };
+  const vrows: boolean[] = [];
+  const vcols: boolean[] = [];
+  for (const part of (get('vertical') ?? '').split(',')) {
+    const v = /^([rc])(\d{1,4})$/i.exec(part.trim());
+    if (v && Number(v[2]) > 0) (v[1]!.toLowerCase() === 'r' ? vrows : vcols)[Number(v[2]) - 1] = true;
+  }
+  const a = get('align');
+  const align = a ? a.split(',').map<Align>((x) => (x === 'left' || x === 'center' || x === 'right' ? x : null)) : [];
+  return { cols: list(get('cols')), rows: list(get('rows')), align, vrows: Array.from(vrows, Boolean), vcols: Array.from(vcols, Boolean) };
 }
 
 const trimEnd = (xs: Array<number | null>): Array<number | null> => {
@@ -99,26 +138,170 @@ const trimEnd = (xs: Array<number | null>): Array<number | null> => {
   return out;
 };
 
-/** The size comment for a table's sizes, or '' when everything is automatic. */
-export function tableMetaLine(m: Pick<TableModel, 'widths' | 'heights'>): string {
+/** The size comment for a table's sizes (and a list table's alignments, and the rows and columns whose text runs upwards), or '' when there is nothing to say. */
+export function tableMetaLine(m: Pick<TableModel, 'widths' | 'heights'> & Partial<Pick<TableModel, 'form' | 'align' | 'vrows' | 'vcols'>>): string {
   const cols = trimEnd(m.widths);
   const rows = trimEnd(m.heights);
   const parts: string[] = [];
   if (cols.length > 0) parts.push(`cols=${cols.map((n) => n ?? '').join(',')}`);
   if (rows.length > 0) parts.push(`rows=${rows.map((n) => n ?? '').join(',')}`);
+  if (m.form === 'list' && m.align?.some(Boolean)) parts.push(`align=${m.align.map((a) => a ?? '').join(',').replace(/,+$/, '')}`);
+  const vertical = [...(m.vrows ?? []).flatMap((v, i) => (v ? [`r${i + 1}`] : [])), ...(m.vcols ?? []).flatMap((v, i) => (v ? [`c${i + 1}`] : []))];
+  if (vertical.length > 0) parts.push(`vertical=${vertical.join(',')}`);
   return parts.length > 0 ? `<!-- cave-table: ${parts.join(' ')} -->` : '';
 }
 
-/** Read a table from its text, with the size comment on its last line if there is one. */
+// ---------------------------------------------------------------- list tables
+
+const MARKER = /^[-*+](?:([ ]+)(.*))?$/;
+
+/**
+ * The cells of a list table: a list of rows (`- `), each a list of cells (`- ` again), every cell Markdown of its own whose
+ * further lines are indented to its text. The first row is the header; short rows are filled with empty cells. Null when
+ * the text is not one.
+ */
+export function parseListTable(text: string): { head: string[]; rows: string[][] } | null {
+  const grid: string[][][] = [];
+  let row: string[][] | null = null;
+  let cell: string[] | null = null;
+  let col = 4; // the column a cell's text starts at
+  const start = (rest: string | undefined, spaces: string | undefined, at: number): void => {
+    cell = [rest ?? ''];
+    row!.push(cell);
+    col = at + 1 + (rest ? Math.min(spaces!.length, 4) : 1);
+  };
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\t/g, '    ');
+    if (line.trim() === '') {
+      (cell as string[] | null)?.push('');
+      continue;
+    }
+    const lead = /^ */.exec(line)![0].length;
+    if (lead === 0) {
+      // a row: `- - first cell`, or `-` with the cells on the lines below
+      const m = MARKER.exec(line);
+      if (!m) return null;
+      row = [];
+      grid.push(row);
+      cell = null;
+      if (m[2]) {
+        const n = MARKER.exec(m[2]);
+        if (!n) return null;
+        start(n[2], n[1], 1 + m[1]!.length);
+      }
+      continue;
+    }
+    if (!row) return null;
+    const m = lead <= 3 ? MARKER.exec(line.slice(lead)) : null;
+    if (m && lead < col) {
+      start(m[2], m[1], lead);
+      continue;
+    }
+    if (!cell) return null;
+    (cell as string[]).push(line.slice(Math.min(lead, col)));
+  }
+  if (grid.length === 0) return null;
+  const width = Math.max(1, ...grid.map((r) => r.length));
+  const cells = grid.map((r) => Array.from({ length: width }, (_, k) => (r[k] ?? []).join('\n').replace(/^\n+|\n+$/g, '')));
+  return { head: cells[0]!, rows: cells.slice(1) };
+}
+
+/** The Markdown of a list table (without the `::: table` fences around it). */
+export function serializeListTable(m: Pick<TableModel, 'head' | 'rows'>): string {
+  const out: string[] = [];
+  for (const row of [m.head, ...m.rows]) {
+    row.forEach((c, k) => {
+      const lines = c.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '').split('\n');
+      const lead = k === 0 ? '- - ' : '  - ';
+      out.push(lines[0] === '' ? lead.trimEnd() : lead + lines[0]);
+      for (const l of lines.slice(1)) out.push(l.trim() === '' ? '' : `    ${l}`);
+    });
+  }
+  return out.join('\n');
+}
+
+/** A line that starts a block of its own in Markdown: a heading, a list item, a quote, a fence, a table row. */
+const BLOCK_LINE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|[-*+][ \t]|\d{1,9}[.)][ \t]|>|```|~~~|\|)/;
+
+/**
+ * Whether a cell's text needs a list table: it has more than one line, and a blank line (paragraphs) or a line that starts
+ * a block (a heading, a list, a quote, code). More lines of plain text fit in a pipe table, joined with `<br>`.
+ */
+export function needsBlocks(cell: string): boolean {
+  if (!cell.includes('\n')) return false;
+  const lines = cell.replace(/^\n+|\n+$/g, '').split('\n');
+  return lines.length > 1 && lines.some((l) => l.trim() === '' || BLOCK_LINE.test(l));
+}
+
+/** Whether any cell of a table needs a list table. */
+export const tableNeedsBlocks = (m: Pick<TableModel, 'head' | 'rows'>): boolean => [m.head, ...m.rows].some((r) => r.some(needsBlocks));
+
+/** A one-line cell of a pipe table escaped so it still reads as text in a list table (`1. Intro`, `# 5`, `- x`, `> y`). */
+const escapeBlockStart = (c: string): string =>
+  c.replace(/^(\s*)(#{1,6}(?=\s|$)|[-*+](?=\s|$)|>|`{3}|~{3})/, '$1\\$2').replace(/^(\s*\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
+
+/** Write a table as a list table from now on (its cells can then hold any Markdown). */
+export function toListForm(m: TableModel): void {
+  if (m.form === 'list') return;
+  enableJoins(m);
+  // a cell of text keeps reading as it did: its line breaks stay `<br>`, and a start like `1.` or `#` stays text
+  for (const row of [m.head, ...m.rows]) row.forEach((c, i) => {
+    if (!needsBlocks(c)) row[i] = escapeBlockStart(c.replace(/\n/g, '<br>'));
+  });
+  m.form = 'list';
+}
+
+/** Write a list table as a pipe table again (only when no cell needs more than a line of text: see `needsBlocks`). */
+export function toPipeForm(m: TableModel): boolean {
+  if (m.form !== 'list' || tableNeedsBlocks(m)) return false;
+  delete m.form;
+  return true;
+}
+
+// ---- rows and columns whose text runs upwards
+
+/** Put an entry in (or take one out of) a list of flags that may be absent. */
+function spliceFlags(m: TableModel, key: 'vrows' | 'vcols', at: number, remove: number, add = 0): void {
+  const a = m[key];
+  if (!a) return;
+  while (a.length < at) a.push(false);
+  a.splice(at, remove, ...Array.from({ length: add }, () => false));
+  if (!a.some(Boolean)) delete m[key];
+}
+
+/** Whether the text of the cell at a place runs upwards (its row or its column is set so). */
+export const isVertical = (m: Pick<TableModel, 'vrows' | 'vcols'>, r: number, c: number): boolean => !!m.vrows?.[r] || !!m.vcols?.[c];
+
+/** Turn upward text on or off for a row (grid row, the header 0) or a column. */
+export function toggleVertical(m: TableModel, kind: 'row' | 'col', i: number): void {
+  const key = kind === 'row' ? 'vrows' : 'vcols';
+  const n = kind === 'row' ? m.rows.length + 1 : m.head.length;
+  const a = m[key] ?? Array.from({ length: n }, () => false);
+  while (a.length < n) a.push(false);
+  a[i] = !a[i];
+  if (a.some(Boolean)) m[key] = a;
+  else delete m[key];
+}
+
+/** Whether a table's text is a list table (it starts with a list item) rather than a pipe table. */
+export const isListTableText = (text: string): boolean => /^[ \t]*[-*+](?:[ \t]|$)/.test(text.split('\n').find((l) => l.trim() !== '') ?? '');
+
+/** Read a table from its text, with the size comment on its last line if there is one. A list table is always in a `::: table` block. */
 export function readTable(text: string, joins = false): TableModel | null {
   const lines = text.split('\n');
+  while (lines.length > 0 && lines[lines.length - 1]!.trim() === '') lines.pop();
   let meta: ReturnType<typeof parseTableMeta> = null;
   if (lines.length > 0 && META_RE.test(lines[lines.length - 1]!)) meta = parseTableMeta(lines.pop()!);
-  const t = parseTable(lines.join('\n'));
-  if (!t) return null;
+  const list = isListTableText(lines.join('\n'));
+  const parsed = list ? parseListTable(lines.join('\n')) : parseTable(lines.join('\n'));
+  if (!parsed) return null;
+  const t: { head: string[]; rows: string[][]; align: Align[] } = 'align' in parsed ? (parsed as { head: string[]; rows: string[][]; align: Align[] }) : { ...parsed, align: parsed.head.map((_, i) => meta?.align[i] ?? null) };
   const widths = t.head.map((_, i) => meta?.cols[i] ?? null);
   const heights = [null, ...t.rows.map(() => null)].map((_, i) => meta?.rows[i] ?? null);
-  return { ...t, widths, heights, ...(joins ? { joins: true } : {}) };
+  const flags = (v: boolean[] | undefined, n: number): boolean[] | undefined => (v?.some(Boolean) ? Array.from({ length: n }, (_, i) => !!v[i]) : undefined);
+  const vrows = flags(meta?.vrows, t.rows.length + 1);
+  const vcols = flags(meta?.vcols, t.head.length);
+  return { ...t, widths, heights, ...(joins || list ? { joins: true } : {}), ...(list ? { form: 'list' as const } : {}), ...(vrows ? { vrows } : {}), ...(vcols ? { vcols } : {}) };
 }
 
 /** The joined cells of a table (none when it is not in a `::: table` block). */
@@ -173,6 +356,7 @@ export function insertRowIn(m: TableModel, at: number): void {
   const row = m.head.map((_, c) => (j && j.span[i]![c] === null && j.owner[i]![c]![0] < i ? (joinMark(rowOf(m, i)![c]!) ?? '') : ''));
   m.rows.splice(i - 1, 0, row);
   m.heights.splice(i, 0, null);
+  spliceFlags(m, 'vrows', i, 0, 1);
 }
 
 /** Delete body row `r` (grid row, 1 or more); the text of a cell that starts in it and goes on below moves down a row. */
@@ -190,6 +374,7 @@ export function deleteRowIn(m: TableModel, r: number): void {
   }
   m.rows.splice(r - 1, 1);
   m.heights.splice(r, 1);
+  spliceFlags(m, 'vrows', r, 1);
 }
 
 /** Insert a column so that it is column `at`; a cell that goes across the gap grows by the column. */
@@ -202,6 +387,7 @@ export function insertColIn(m: TableModel, at: number): void {
   m.align.splice(i, 0, null);
   m.widths.splice(i, 0, null);
   m.rows.forEach((row, k) => row.splice(i, 0, grows(k + 1) ?? ''));
+  spliceFlags(m, 'vcols', i, 0, 1);
 }
 
 /** Delete column `c` (never the last one); the text of a cell that starts in it and goes on to the right moves right a column. */
@@ -220,6 +406,7 @@ export function deleteColIn(m: TableModel, c: number): void {
   m.align.splice(c, 1);
   m.widths.splice(c, 1);
   for (const row of m.rows) row.splice(c, 1);
+  spliceFlags(m, 'vcols', c, 1);
 }
 
 /** Whether a cell taking several rows (or, for columns, several columns) touches any of the rows (columns) from `a` to `b`. */
@@ -252,8 +439,15 @@ export function enableJoins(m: TableModel): void {
 
 const esc = (c: string): string => c.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
-/** The Markdown for a table: padded so the raw text lines up, with the size comment under it when sizes are set. */
+/**
+ * The Markdown for a table: padded so the raw text lines up, with the size comment under it when sizes are set. A list
+ * table is written as its list (without the `::: table` fences around it).
+ */
 export function serializeTable(m: TableModel): string {
+  if (m.form === 'list') {
+    const meta = tableMetaLine(m);
+    return serializeListTable(m) + (meta ? `\n${meta}` : '');
+  }
   const n = m.head.length;
   const w = Array.from({ length: n }, (_, c) => Math.max(3, Math.min(30, esc(m.head[c] ?? '').length), ...m.rows.map((r) => Math.min(30, esc(r[c] ?? '').length))));
   const row = (cells: string[]): string => `| ${cells.map((c, i) => esc(c).padEnd(w[i]!)).join(' | ')} |`;
@@ -284,6 +478,71 @@ export function tableEnd(state: EditorState, to: number): number {
   if (line.number >= state.doc.lines) return to;
   const next = state.doc.line(line.number + 1);
   return META_RE.test(next.text) ? next.to : to;
+}
+
+/** A list table in the page: its text (the list and its size comment), the fences round it, and the indent of its lines. */
+export interface ListTableRange {
+  /** where the list starts (after the indent of its first line) */
+  from: number;
+  /** the end of its last line (the size comment's, when it has one) */
+  to: number;
+  /** the start of the opening fence's line and the end of the closing fence's */
+  outerFrom: number;
+  outerTo: number;
+  indent: string;
+  /** the text with the indent of its lines taken off */
+  text: string;
+}
+
+const listTableCache = new WeakMap<DocText, ListTableRange[]>();
+
+/** Lines with up to `indent` of their leading blank space taken off. */
+const dedent = (text: string, indent: number): string => text.split('\n').map((l) => l.replace(new RegExp(`^[ \\t]{0,${indent}}`), '')).join('\n');
+
+/** The list tables of a page: `::: table` blocks that hold a list of rows (and maybe a size comment) and nothing else. */
+export function listTables(state: EditorState): ListTableRange[] {
+  const doc = state.doc;
+  const cached = listTableCache.get(doc);
+  if (cached) return cached;
+  const out: ListTableRange[] = [];
+  const lines = divLines(state);
+  for (let k = 0; k < lines.length; k++) {
+    const open = lines[k]!;
+    if (open.kind !== 'open' || !open.opens?.includes('table')) continue;
+    let close = 0;
+    let nested = false;
+    for (let q = k + 1; q < lines.length; q++) {
+      const d = lines[q]!;
+      if (d.kind === 'open') nested = true;
+      if (d.kind === 'close' && d.depth - (d.closes ?? 1) < open.depth) {
+        close = d.line;
+        break;
+      }
+    }
+    if (!close || nested || close <= open.line + 1) continue;
+    let first = 0;
+    let last = 0;
+    for (let n = open.line + 1; n < close; n++) {
+      if (doc.line(n).text.trim() === '') continue;
+      if (!first) first = n;
+      last = n;
+    }
+    if (!first) continue;
+    const firstLine = doc.line(first);
+    const indent = /^[ \t]*/.exec(firstLine.text)![0];
+    const from = firstLine.from + indent.length;
+    const to = doc.line(last).to;
+    const text = dedent(doc.sliceString(from, to), indent.length);
+    if (!isListTableText(text) || !readTable(text, true)) continue;
+    out.push({ from, to, outerFrom: doc.line(open.line).from, outerTo: doc.line(close).to, indent, text });
+  }
+  listTableCache.set(doc, out);
+  return out;
+}
+
+/** The list table whose text holds a position, or null. */
+export function listTableAt(state: EditorState, pos: number): ListTableRange | null {
+  return listTables(state).find((t) => pos >= t.from && pos <= t.to) ?? null;
 }
 
 /** The pipe table at a position (its text, and its size comment too), or null. */
@@ -381,6 +640,10 @@ export function moveRowIn(m: TableModel, from: number, to: number): void {
   m.rows.splice(to - 1, 0, row!);
   const [h] = m.heights.splice(from, 1);
   m.heights.splice(to, 0, h ?? null);
+  if (m.vrows) {
+    const [v] = m.vrows.splice(from, 1);
+    m.vrows.splice(to, 0, !!v);
+  }
 }
 
 /** Move a column so that it ends up as column `to`, with its width, alignment and header. */
@@ -395,6 +658,10 @@ export function moveColIn(m: TableModel, from: number, to: number): void {
   shift(m.align);
   shift(m.widths);
   for (const row of m.rows) shift(row);
+  if (m.vcols) {
+    while (m.vcols.length < n) m.vcols.push(false);
+    shift(m.vcols);
+  }
 }
 
 /** Where a dragged row or column ends up when it is dropped into the gap before item `gap` (0 to n): its index afterwards. */
@@ -407,8 +674,10 @@ export function sortTable(m: TableModel, col: number, dir: 'asc' | 'desc'): void
   const order = sortedRowOrder(m.joins ? readCells(m).slice(1) : m.rows, col, dir);
   const rows = order.map((i) => m.rows[i]!);
   const heights = order.map((i) => m.heights[i + 1] ?? null);
+  const vertical = m.vrows ? order.map((i) => !!m.vrows![i + 1]) : null;
   m.rows.splice(0, m.rows.length, ...rows);
   for (let i = 0; i < heights.length; i++) m.heights[i + 1] = heights[i]!;
+  if (vertical) for (let i = 0; i < vertical.length; i++) m.vrows![i + 1] = vertical[i]!;
 }
 
 /** Tab-separated text for cells, the way spreadsheets write it (a cell with a tab, a newline or a quote is quoted). */
@@ -525,19 +794,118 @@ function focusPending(view: EditorView): void {
 
 // ---------------------------------------------------------------- inline rendering of a cell
 
-/** Simple inline rendering for cells: `code`, **bold**, *italic*, [[wikilinks]]; everything else is text. */
+/** Simple inline rendering for cells: `code`, **bold**, *italic*, [[wikilinks]], line breaks (`<br>`); everything else is text. */
 export function renderInline(parent: HTMLElement, text: string): void {
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[\[([^\]]+)\]\]/g;
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[\[([^\]]+)\]\]|<br\s*\/?>|\n/gi;
   let last = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) parent.append(text.slice(last, m.index));
+    last = m.index + m[0].length;
+    if (!m[1] && !m[2] && !m[3] && !m[4]) {
+      parent.append(document.createElement('br'));
+      continue;
+    }
     const el = document.createElement(m[1] ? 'code' : m[2] ? 'strong' : m[3] ? 'em' : 'span');
     if (m[4]) el.className = 'cm-wikilink';
     el.textContent = m[1] ?? m[2] ?? m[3] ?? (m[4] ?? '').split('|').pop() ?? '';
     parent.append(el);
-    last = m.index + m[0].length;
   }
   if (last < text.length) parent.append(text.slice(last));
+}
+
+const LIST_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+|$)(.*)$/;
+
+/**
+ * The Markdown of a list table's cell drawn as blocks: paragraphs, headings, bulleted and numbered lists, quotes and code.
+ * `inline` draws the text of each (with its bold, links, expressions). Lines of a paragraph are joined as Markdown joins
+ * them; a line ending in `\` or two spaces, or a `<br>`, breaks the line.
+ */
+export function renderCellBlocks(parent: HTMLElement, md: string, inline: (el: HTMLElement, text: string) => void): void {
+  const lines = md.split('\n');
+  const para: string[] = [];
+  const add = (tag: string, cls: string): HTMLElement => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    parent.append(el);
+    return el;
+  };
+  const flush = (): void => {
+    if (para.length === 0) return;
+    const text = para.map((l, k) => (k < para.length - 1 && /(\\| {2,})$/.test(l) ? `${l.replace(/(\\| +)$/, '').trim()}<br>` : k < para.length - 1 ? `${l.trim()} ` : l.trim())).join('');
+    inline(add('div', 'cm-cell-p'), text);
+    para.length = 0;
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (line.trim() === '') {
+      flush();
+      i++;
+      continue;
+    }
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      flush();
+      const body: string[] = [];
+      for (i++; i < lines.length && !lines[i]!.trimStart().startsWith(fence[1]!); i++) body.push(lines[i]!);
+      i++;
+      add('pre', 'cm-cell-code').textContent = body.join('\n');
+      continue;
+    }
+    const h = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
+    if (h) {
+      flush();
+      inline(add('div', `cm-cell-h cm-cell-h${h[1]!.length}`), h[2] ?? '');
+      i++;
+      continue;
+    }
+    if (/^ {0,3}>/.test(line)) {
+      flush();
+      const inner: string[] = [];
+      for (; i < lines.length && /^ {0,3}>/.test(lines[i]!); i++) inner.push(lines[i]!.replace(/^ {0,3}> ?/, ''));
+      renderCellBlocks(add('blockquote', 'cm-cell-quote'), inner.join('\n'), inline);
+      continue;
+    }
+    const first = LIST_ITEM.exec(line);
+    if (first && (first[4] !== '' || para.length === 0)) {
+      flush();
+      const ordered = /\d/.test(first[2]!);
+      const list = add(ordered ? 'ol' : 'ul', 'cm-cell-list');
+      if (ordered && Number.parseInt(first[2]!, 10) !== 1) list.setAttribute('start', String(Number.parseInt(first[2]!, 10)));
+      let item: string[] | null = null;
+      let col = 0;
+      const items: string[][] = [];
+      for (; i < lines.length; i++) {
+        const l = lines[i]!;
+        const m = LIST_ITEM.exec(l);
+        if (m && /\d/.test(m[2]!) === ordered && m[1]!.length < (item ? col : 4)) {
+          item = [m[4]!];
+          items.push(item);
+          col = m[1]!.length + m[2]!.length + Math.max(1, Math.min(m[3]!.length, 4));
+          continue;
+        }
+        if (l.trim() === '') {
+          // a blank line goes on with the item only when what follows is indented into it (or is another item)
+          const next = lines.slice(i + 1).find((x) => x.trim() !== '');
+          const nm = next !== undefined ? LIST_ITEM.exec(next) : null;
+          if (next !== undefined && (/^ */.exec(next)![0].length >= col || (nm && /\d/.test(nm[2]!) === ordered && nm[1]!.length < col))) {
+            item!.push('');
+            continue;
+          }
+          break;
+        }
+        const lead = /^ */.exec(l)![0].length;
+        if (lead >= col) item!.push(l.slice(col));
+        else if (m || BLOCK_LINE.test(l)) break;
+        else item!.push(l.trim()); // a lazy line: more of the item's paragraph
+      }
+      for (const it of items) renderCellBlocks(list.appendChild(document.createElement('li')), it.join('\n'), inline);
+      continue;
+    }
+    para.push(line);
+    i++;
+  }
+  flush();
 }
 
 // ---------------------------------------------------------------- the editable grid
@@ -570,11 +938,14 @@ class TableEditor {
   private j!: Joins;
   /** the table was in a `::: table` block when it was drawn (else one is put round it once a cell is merged) */
   private readonly fenced: boolean;
+  /** the table was a list table when it was drawn (where its text is in the page is found accordingly) */
+  private readonly drawnAsList: boolean;
   private mergeBtn!: HTMLButtonElement;
   private unmergeBtn!: HTMLButtonElement;
 
   constructor(public view: EditorView, readonly model: TableModel) {
     this.fenced = !!model.joins;
+    this.drawnAsList = model.form === 'list';
     this.dom = document.createElement('div');
     this.dom.className = 'cm-table-wrap';
     this.dom.tabIndex = -1;
@@ -607,6 +978,11 @@ class TableEditor {
   /** the text this grid would write */
   text(): string {
     return serializeTable(this.model);
+  }
+
+  /** the table's text to copy elsewhere: a list table with its `::: table` fences, so it is a table wherever it is pasted */
+  copyText(): string {
+    return this.model.form === 'list' ? `::: table\n${this.text()}\n:::` : this.text();
   }
 
   // ---- drawing
@@ -836,6 +1212,8 @@ class TableEditor {
       if (span && span[0] > 1) (td as HTMLTableCellElement).rowSpan = span[0];
       if (span && span[1] > 1) (td as HTMLTableCellElement).colSpan = span[1];
       if (span && (span[0] > 1 || span[1] > 1)) td.classList.add('cm-table-merged');
+      if (isVertical(this.model, r, c)) td.classList.add('cm-cell-vertical');
+      if (this.model.form === 'list') td.classList.add('cm-cell-blocks');
       if (this.j.bad[r]?.[c]) {
         td.classList.add('cm-table-cell-bad');
         td.title = this.value(r, c).trim() === '<' ? 'This < joins nothing: a cell must have a cell to its left to join, and make a rectangle with it' : 'This ^ joins nothing: it cannot be in the first row of the header or of the body, and the cell it joins must make a rectangle';
@@ -887,16 +1265,24 @@ class TableEditor {
     delete td.dataset.attr;
     delete td.dataset.placeholder;
     if (!td.classList.contains('cm-table-cell-bad')) td.removeAttribute('title');
+    const stops: Array<() => void> = [];
+    const inline = (el: HTMLElement, text: string): void => this.inlineInto(el, text, stops);
+    // a list table's cell is Markdown of its own (paragraphs, headings, lists); a pipe table's a line of text
+    if (this.model.form === 'list') renderCellBlocks(td, raw, inline);
+    else inline(td, raw);
+    if (stops.length > 0) this.cleanups.set(td, stops);
+  }
+
+  /** Draw a piece of text with its inline marks, and any `${…}` in it as its value (as in the text of the page). */
+  private inlineInto(parent: HTMLElement, raw: string, stops: Array<() => void>): void {
     if (!raw.includes('${')) {
-      renderInline(td, raw);
+      renderInline(parent, raw);
       return;
     }
-    // `${…}` in a cell is drawn as its value, as in the text of the page
     const host = this.view.state.facet(embedHost);
-    const stops: Array<() => void> = [];
     let last = 0;
     for (const f of findExpressions(raw)) {
-      if (f.index > last) renderInline(td, raw.slice(last, f.index));
+      if (f.index > last) renderInline(parent, raw.slice(last, f.index));
       const span = document.createElement('span');
       if (isInputExpr(f.expr) && !f.link) {
         // a box needs the whole cell to itself: alone it is an input cell
@@ -904,16 +1290,17 @@ class TableEditor {
         span.textContent = 'Put ${=this.name} alone in its cell';
       } else if (host?.expression) stops.push(drawExpression(span, host, f.expr, f.link, f.label));
       else span.textContent = raw.slice(f.index, f.index + f.length);
-      td.append(span);
+      parent.append(span);
       last = f.index + f.length;
     }
-    if (last < raw.length) renderInline(td, raw.slice(last));
-    if (stops.length > 0) this.cleanups.set(td, stops);
+    if (last < raw.length) renderInline(parent, raw.slice(last));
   }
 
   /** What a cell shows while it is typed in: an input cell its attribute's value, any other cell its text. */
   private editText(td: HTMLElement, r: number, c: number): string {
-    return td.dataset.attr ? frontmatterValue(this.view.state.doc, td.dataset.attr) : this.shown(r, c);
+    if (td.dataset.attr) return frontmatterValue(this.view.state.doc, td.dataset.attr);
+    // a pipe table's line breaks are `<br>` in its text: typed in as new lines
+    return this.model.form === 'list' ? this.shown(r, c) : this.shown(r, c).replace(/<br\s*\/?>/gi, '\n');
   }
 
   /** The page's text changed elsewhere (an attribute typed in another box): show input cells' new values. */
@@ -974,6 +1361,7 @@ class TableEditor {
       let widest = 0;
       for (const cell of this.table.querySelectorAll<HTMLTableCellElement>(`.cm-table-cell[data-c="${c}"]`)) {
         if (cell.colSpan > 1) continue; // a merged cell's words have the room of all its columns
+        if (cell.classList.contains('cm-cell-vertical')) continue; // upward text needs no width for its words
         const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
           if (!n.parentElement) continue;
@@ -1015,10 +1403,10 @@ class TableEditor {
       this.clearSelection();
       this.updateMergeButtons();
     });
-    td.addEventListener('blur', () => {
+    td.addEventListener('blur', (e) => {
       this.pointerFocus = false;
       // a spaced ellipsis typed in the cell gets non-breaking spaces as the cell is left (as in the page's own text)
-      const typed = td.textContent ?? '';
+      const typed = cellText(td);
       const raw = !td.dataset.attr && this.view.state.facet(typographyOn) ? nbspEllipses(typed) : typed;
       if (td.dataset.attr) {
         // the cell's own text (`${=this.name}`) is never a value: it would turn the attribute into a broken formula
@@ -1026,10 +1414,20 @@ class TableEditor {
         if (td.isConnected) this.render(td, this.shown(r, c));
         return;
       }
-      if (raw !== this.shown(r, c) && this.stored(raw) !== this.value(r, c)) {
-        this.setValue(r, c, this.stored(raw));
-        this.write(false);
+      if (raw !== this.editText(td, r, c) && this.stored(raw) !== this.value(r, c)) this.setValue(r, c, this.stored(raw));
+      // a cell given paragraphs, a heading or a list makes the table a list table, as the cell is left (not while it is
+      // typed in: the grid is drawn again); the focus goes on to the cell it was going to
+      if (this.model.form !== 'list' && tableNeedsBlocks(this.model)) {
+        const to = e.relatedTarget as HTMLElement | null;
+        const next = to && this.dom.contains(to) && to.dataset.r !== undefined ? { row: Number(to.dataset.r), col: Number(to.dataset.c) } : null;
+        toListForm(this.model);
+        this.structural = true;
+        const at = this.range();
+        pending = next && at ? { view: this.view, from: at.from, ...next } : null;
+        this.write(true);
+        return;
       }
+      this.write(false);
       if (td.isConnected) this.render(td, this.shown(r, c));
       this.fitWordsSoon(); // drawn again, as it shows (no Markdown marks)
     });
@@ -1052,7 +1450,7 @@ class TableEditor {
       if ((kind === 'insertReplacementText' || kind === 'insertFromComposition') && !(e as InputEvent).isComposing) setTimeout(() => this.curlCellApostrophes(td), 0);
       if (td.dataset.attr) return; // saved in the attributes when the cell is left
       this.fitWordsSoon();
-      this.setValue(r, c, this.stored(td.textContent ?? ''));
+      this.setValue(r, c, this.stored(cellText(td)));
       this.write(false);
       this.updateMergeButtons();
     });
@@ -1167,9 +1565,14 @@ class TableEditor {
       if (next) next.focus();
     };
     const sel = window.getSelection();
-    const len = (td.textContent ?? '').length;
-    const atStart = !!sel && sel.isCollapsed && offsetIn(td, sel) === 0;
-    const atEnd = !!sel && sel.isCollapsed && offsetIn(td, sel) === len;
+    const text = cellText(td);
+    const len = text.length;
+    const at = sel && sel.isCollapsed ? offsetIn(td, sel) : -1;
+    const atStart = at === 0;
+    const atEnd = at === len;
+    // in a cell of several lines Up and Down move between its lines, and leave it from the first or the last
+    const firstLine = at < 0 || !text.slice(0, at).includes('\n');
+    const lastLine = at < 0 || !text.slice(at).includes('\n');
     // a merged cell takes several places: the next cell down or to the right is past all of them
     const [tall, wide] = this.size(r, c);
     if (e.key === 'Tab' && !mod) {
@@ -1181,7 +1584,8 @@ class TableEditor {
     }
     if (e.key === 'Enter' && !mod) {
       e.preventDefault();
-      if (e.shiftKey) return void document.execCommand('insertText', false, '<br>');
+      // a new line in the cell: a line break in a pipe table (`<br>`), the next line of the cell's Markdown in a list table
+      if (e.shiftKey) return void (td.dataset.attr || document.execCommand('insertText', false, '\n'));
       if (r + tall < this.nRows) return go(r + tall, c);
       return this.mutate(() => this.insertRow(this.nRows), { row: this.nRows, col: c });
     }
@@ -1190,12 +1594,12 @@ class TableEditor {
       return this.leave();
     }
     if (!mod && !e.shiftKey && !e.altKey) {
-      if (e.key === 'ArrowUp' && r > 0) return go(r - 1, c);
-      if (e.key === 'ArrowDown' && r + tall < this.nRows) return go(r + tall, c);
+      if (e.key === 'ArrowUp' && r > 0 && firstLine) return go(r - 1, c);
+      if (e.key === 'ArrowDown' && r + tall < this.nRows && lastLine) return go(r + tall, c);
       if (e.key === 'ArrowLeft' && atStart && c > 0) return go(r, c - 1);
       if (e.key === 'ArrowRight' && atEnd && c + wide < this.nCols) return go(r, c + wide);
     }
-    if (mod && e.key.toLowerCase() === 'a' && sel && !sel.isCollapsed && (sel.toString() === (td.textContent ?? '') || len === 0)) {
+    if (mod && e.key.toLowerCase() === 'a' && sel && !sel.isCollapsed && (sel.toString() === text || len === 0)) {
       e.preventDefault();
       this.select({ r0: 0, c0: 0, r1: this.nRows - 1, c1: this.nCols - 1 });
     }
@@ -1401,7 +1805,7 @@ class TableEditor {
     e.preventDefault();
     const whole = this.sel.r0 === 0 && this.sel.c0 === 0 && this.sel.r1 === this.nRows - 1 && this.sel.c1 === this.nCols - 1;
     // the whole table goes out as its code, so pasting it elsewhere makes the same table (cells still go as HTML, for a spreadsheet)
-    e.clipboardData.setData('text/plain', whole ? this.text() : cellsToTsv(cells));
+    e.clipboardData.setData('text/plain', whole ? this.copyText() : cellsToTsv(cells));
     e.clipboardData.setData('text/html', cellsToHtml(cells, this.sel.r0 === 0));
     if (cut) this.clearCells();
   }
@@ -1473,6 +1877,7 @@ class TableEditor {
             { label: 'Insert row below', run: () => this.mutate(() => this.insertRow(i + 1), { row: i + 1, col: 0 }) },
             { label: 'Delete row', disabled: i === 0, run: () => this.mutate(() => this.deleteRow(i), { row: Math.max(0, i - 1), col: 0 }) },
             { label: 'Reset row height', disabled: !this.model.heights[i], run: () => this.mutate(() => void (this.model.heights[i] = null), { row: i, col: 0 }) },
+            { label: 'Vertical text', checked: !!this.model.vrows?.[i], run: () => this.mutate(() => toggleVertical(this.model, 'row', i), { row: i, col: 0 }) },
             ...this.mergeItems(),
           ]
         : [
@@ -1487,6 +1892,7 @@ class TableEditor {
             { label: 'Align left', checked: this.model.align[i] === 'left', run: () => this.mutate(() => void (this.model.align[i] = 'left'), { row: 0, col: i }) },
             { label: 'Align centre', checked: this.model.align[i] === 'center', run: () => this.mutate(() => void (this.model.align[i] = 'center'), { row: 0, col: i }) },
             { label: 'Align right', checked: this.model.align[i] === 'right', run: () => this.mutate(() => void (this.model.align[i] = 'right'), { row: 0, col: i }) },
+            { label: 'Vertical text', checked: !!this.model.vcols?.[i], run: () => this.mutate(() => toggleVertical(this.model, 'col', i), { row: 0, col: i }) },
             { label: 'Reset column widths', disabled: !this.model.widths.some(Boolean), run: () => this.mutate(() => this.model.widths.fill(null), { row: 0, col: i }) },
           ];
     this.openMenu(anchor, items);
@@ -1495,21 +1901,22 @@ class TableEditor {
   /** The menu of the whole-table grip: copy the table's code, duplicate the table, delete it. */
   private tableMenu(anchor: HTMLElement): void {
     const done = (): void => this.closeMenu?.();
+    const list = this.model.form === 'list';
     this.openMenu(anchor, [
-      { label: 'Copy table', run: () => { done(); void navigator.clipboard?.writeText(this.text()).catch(() => undefined); } },
+      { label: 'Copy table', run: () => { done(); void navigator.clipboard?.writeText(this.copyText()).catch(() => undefined); } },
       {
         label: 'Duplicate table',
         run: () => {
           done();
-          const at = this.range();
-          if (at) this.view.dispatch({ changes: { from: at.to, insert: `\n\n${this.text()}` }, userEvent: 'input.table' });
+          const at = this.outerRange();
+          if (at) this.view.dispatch({ changes: { from: at.to, insert: `\n\n${this.copyText()}` }, userEvent: 'input.table' });
         },
       },
       {
         label: 'Delete table',
         run: () => {
           done();
-          const at = this.range();
+          const at = this.outerRange();
           if (!at) return;
           const doc = this.view.state.doc;
           // the blank line after it goes too, so no gap is left
@@ -1517,6 +1924,10 @@ class TableEditor {
           this.view.dispatch({ changes: { from: at.from, to }, userEvent: 'delete.table' });
         },
       },
+      // a list table's cells can hold paragraphs, headings and lists; a pipe table's a line of text each
+      list
+        ? { label: 'Write as pipe table', disabled: tableNeedsBlocks(this.model), run: () => this.mutate(() => void toPipeForm(this.model), { row: 0, col: 0 }) }
+        : { label: 'Write as list table (Markdown in cells)', run: () => this.mutate(() => toListForm(this.model), { row: 0, col: 0 }) },
       ...this.exportItems(),
     ]);
   }
@@ -1655,19 +2066,30 @@ class TableEditor {
     } catch {
       return null;
     }
-    return tableAt(this.view.state, from);
+    return this.drawnAsList ? listTableAt(this.view.state, from) : tableAt(this.view.state, from);
+  }
+
+  /** The table with what belongs to it: a list table's `::: table` fences too. */
+  private outerRange(): { from: number; to: number } | null {
+    const at = this.range();
+    if (!at || !this.drawnAsList) return at;
+    const t = listTableAt(this.view.state, at.from);
+    return t ? { from: t.outerFrom, to: t.outerTo } : at;
   }
 
   /** Replace the table's text by what the grid holds now. */
   write(structural: boolean): void {
     const at = this.range();
     if (!at) return;
-    let insert = this.text();
+    // a change of shape (the grid is drawn again anyway) makes a table whose cells need it a list table
+    if (structural && this.model.form !== 'list' && tableNeedsBlocks(this.model)) toListForm(this.model);
+    const doc = this.view.state.doc;
+    const lead = doc.sliceString(doc.lineAt(at.from).from, at.from);
+    const indent = /^[ \t]*$/.test(lead) ? lead : '';
+    // a list table's lines are all at the indent of its first one (the lines of its cells further in)
+    let insert = this.model.form === 'list' ? this.text().split('\n').map((l, i) => (i === 0 || l === '' ? l : indent + l)).join('\n') : this.text();
     if (this.model.joins && !this.fenced) {
-      // merged cells are read only in a `::: table` block: the table goes into one (at the indent it has)
-      const doc = this.view.state.doc;
-      const lead = doc.sliceString(doc.lineAt(at.from).from, at.from);
-      const indent = /^[ \t]*$/.test(lead) ? lead : '';
+      // merged cells and list tables are read only in a `::: table` block: the table goes into one (at the indent it has)
       const open = `::: table\n${indent}`;
       insert = `${open}${insert}\n${indent}:::`;
       if (pending?.view === this.view && pending.from === at.from) pending = { ...pending, from: at.from + open.length };
@@ -1733,6 +2155,23 @@ function rangeOf(el: HTMLElement, from: number, to: number): Range | null {
     return r;
   }
   return null;
+}
+
+/** The text typed in a cell: its line breaks (a `<br>` the browser may put in) as new lines. */
+function cellText(el: HTMLElement): string {
+  let out = '';
+  const walk = (n: Node): void => {
+    for (const k of n.childNodes) {
+      if (k.nodeType === 3) out += (k as globalThis.Text).data;
+      else if (k.nodeName === 'BR') out += '\n';
+      else {
+        if ((k.nodeName === 'DIV' || k.nodeName === 'P') && out !== '' && !out.endsWith('\n')) out += '\n';
+        walk(k);
+      }
+    }
+  };
+  walk(el);
+  return out;
 }
 
 /** The caret's offset within the text of a cell. */

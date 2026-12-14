@@ -9,7 +9,7 @@ export { viewBlockHost, fenceInner, type ViewBlockApi, type ViewBlockHandle, typ
 export { blockWidgets, frontmatterPairs, htmlDrawHost, parseTable, splitRow } from './blocks';
 export { ALLOWED_TAGS, INLINE_TAGS, safeHref, safeHtml, safeStyle, type SafeHtml, type SafeHtmlOptions } from './htmlSafe';
 export { dropIndex, moveColIn, moveRowIn, sortTable, sortedRowOrder, tableExportHost, type TableExportFormat, type TableExportHandler } from './tables';
-export { blankTable, cellsToHtml, cellsToTsv, clipboardCells, insertTable, parseTsv, plainCell, readTable, serializeTable, tableCopy, tableMetaLine, type TableModel } from './tables';
+export { blankTable, cellsToHtml, cellsToTsv, clipboardCells, insertTable, isVertical, listTables, needsBlocks, parseListTable, parseTsv, plainCell, readTable, renderCellBlocks, serializeListTable, serializeTable, tableCopy, tableMetaLine, tableNeedsBlocks, toListForm, toPipeForm, toggleVertical, type TableModel } from './tables';
 export { canMoveCol, canMoveRow, canSortRows, deleteColIn, deleteRowIn, enableJoins, insertColIn, insertRowIn, mergeCells, readCells, tableJoins, unmergeCell } from './tables';
 export { joinMark, resolveJoins, type Joins } from './tableJoins';
 export { addFrontmatter, attributeBar, hasFrontmatter, setAttributeHelp } from './attributes';

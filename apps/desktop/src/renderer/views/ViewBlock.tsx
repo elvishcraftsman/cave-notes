@@ -302,6 +302,49 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         setMany: (ps: string[], on: boolean) => setSelected((c) => { const n = new Set(c); for (const p of ps) { if (on) n.add(p); else n.delete(p); } return n; }),
       }
     : undefined;
+  // Ctrl+Click and Shift+Click on rows tick them, as in a file manager. The chosen (current) row is the anchor: Ctrl+Click
+  // ticks it too (once, the first time after it was chosen by a plain click) and toggles the row clicked, which then becomes
+  // the chosen one; Shift+Click ticks every row shown from the chosen one to the one clicked, and leaves the chosen one where it is.
+  const modClick = useRef({ tickAnchor: true, swallow: false });
+  const MOD_SKIP = 'a, select, textarea, [contenteditable="true"], input:not(.vb-select):not(.vb-select input), .vb-open, .vb-peek-btn, .vb-relations';
+  const modRecord = (e: MouseEvent): HTMLElement | null => {
+    if (!selection || e.button !== 0 || e.altKey || !(e.ctrlKey || e.metaKey || e.shiftKey)) return null;
+    const t = e.target as HTMLElement | null;
+    const el = t?.closest?.<HTMLElement>('[data-record]');
+    if (!el || !root.current?.contains(el)) return null;
+    const skip = t!.closest(MOD_SKIP); // the view may be inside the editor's own contenteditable: only what is in the row counts
+    if (skip && el.contains(skip)) return null;
+    // a tick box: Ctrl+Click is its own toggle; Shift+Click ticks a range like a click on the row
+    if (t!.closest('.vb-select') && !e.shiftKey) return null;
+    return el;
+  };
+  const onModPointerDown = (e: PointerEvent): boolean => {
+    const el = modRecord(e);
+    if (!el || !selection) return false;
+    e.preventDefault();
+    modClick.current.swallow = true; // the click that follows must not start editing the cell or toggle the box
+    const byKey = new Map(allRows.map((r) => [rowKey(r), r] as const));
+    const own = (k: string | null | undefined): string | null => { const r = k ? byKey.get(k) : undefined; return r && !r.workspace ? r.path : null; };
+    const key = el.dataset.record!;
+    const anchor = currentKey && root.current?.querySelector(`[data-record="${CSS.escape(currentKey)}"]`) ? currentKey : null;
+    if (e.shiftKey) {
+      const shown = [...root.current!.querySelectorAll<HTMLElement>('[data-record]')].map((x) => x.dataset.record!);
+      const a = anchor ? shown.indexOf(anchor) : -1;
+      const b = shown.indexOf(key);
+      const span = a < 0 ? [key] : shown.slice(Math.min(a, b), Math.max(a, b) + 1);
+      selection.setMany(span.map(own).filter((p): p is string => !!p), true);
+      modClick.current.tickAnchor = false;
+      if (!anchor) pickFrom(el);
+      return true;
+    }
+    const path = own(key);
+    const anchorPath = anchor && anchor !== key && modClick.current.tickAnchor ? own(anchor) : null;
+    if (anchorPath) selection.setMany([anchorPath], true);
+    if (path) selection.toggle(path);
+    modClick.current.tickAnchor = false;
+    pickFrom(el);
+    return true;
+  };
   const picked = [...selected];
   const cols = viewColumns(config, data.rows, 4, relationAliases(saved.relations));
   const sortCount = (config.sort ?? '').split(',').filter((x) => x.trim()).length;
@@ -353,8 +396,21 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
       class={`view-block t-${config.type} ${dropOver ? 'drop-over' : ''} ${ctl.activeView.value?.id === viewId ? 'vb-active' : ''}`}
       data-view-type={config.type}
       data-view-id={viewId}
-      onPointerDown={(e) => pickFrom(e.target)}
+      onPointerDown={(e) => {
+        if (onModPointerDown(e)) return;
+        modClick.current.swallow = false;
+        if ((e.target as HTMLElement | null)?.closest?.('[data-record]')) modClick.current.tickAnchor = true;
+        pickFrom(e.target);
+      }}
+      onMouseDown={(e) => { if (modRecord(e)) e.preventDefault(); /* no text selection, and the cell isn't focused (which would choose it) */ }}
+      onClickCapture={(e) => {
+        if (!modClick.current.swallow) return;
+        modClick.current.swallow = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onFocusIn={(e) => pickFrom(e.target)}
+      onKeyDownCapture={() => { modClick.current.swallow = false; }}
       onKeyDown={(e) => {
         // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) in a view take back and redo what was changed in it, unless a text box is being typed in (it has its own)
         if (!(e.ctrlKey || e.metaKey) || e.altKey) return;

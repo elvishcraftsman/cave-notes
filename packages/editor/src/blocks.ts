@@ -5,7 +5,7 @@ import { knownHeight, rememberHeight } from './blockHeights';
 import { listTextIndent } from './listWidth';
 import { type EditorState, type Extension, type Range, Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
-import { TableWidget, tableAttrRefresh, tableEnd } from './tables';
+import { TableWidget, listTables, tableAttrRefresh, tableEnd } from './tables';
 import { divLines } from './divs';
 import { RESERVED_VALUES, frontmatterBody, reservedFrontmatter, yamlProblem } from './yamlHints';
 import { type SafeHtmlOptions, safeHtml } from './htmlSafe';
@@ -384,8 +384,16 @@ function compute(state: EditorState): DecorationSet {
   // The cursor counts as "inside" only strictly after the block's first character and up to its end.
   const inside = (from: number, to: number): boolean => sel.some((r) => r.to > from && r.from <= to && !(r.empty && r.from === from));
   const host = state.facet(viewBlockHost);
+  // a list table (a `::: table` block holding a list of rows) is drawn as a grid too, like a pipe table
+  const lists: Array<{ from: number; to: number }> = [];
+  for (const t of listTables(state)) {
+    if (inside(t.from, t.to) && !(state.readOnly || state.field(editorFocus, false) === false)) continue;
+    out.push(Decoration.replace({ widget: new TableWidget(t.text, true), block: true }).range(t.from, t.to));
+    lists.push(t);
+  }
   syntaxTree(state).iterate({
     enter: (ref) => {
+      if (lists.some((t) => ref.from >= t.from && ref.from <= t.to)) return false;
       const lang = host && ref.name === 'FencedCode' ? drawnFence(state, ref.from, ref.to, host) : null;
       if (host && lang) {
         if (inside(ref.from, ref.to)) {

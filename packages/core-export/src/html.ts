@@ -96,7 +96,10 @@ function block(b: Block, indent = false): string {
         const sp = b.spans?.[row]?.[i];
         if (sp === null) return '';
         const span = (sp && sp[0] > 1 ? ` rowspan="${sp[0]}"` : '') + (sp && sp[1] > 1 ? ` colspan="${sp[1]}"` : '');
-        return `<${tag}${span}${b.align[i] ? ` style="text-align:${b.align[i]}"` : ''}>${inline(c)}</${tag}>`;
+        // a list table's cell holds blocks (paragraphs, headings, lists); a pipe table's a line of text
+        const content = b.cells ? b.cells[row]?.[i]?.map((x) => block(x)).join('') ?? '' : inline(c);
+        const vertical = b.vrows?.[row] || b.vcols?.[i] ? ' class="cn-vertical"' : '';
+        return `<${tag}${span}${vertical}${b.align[i] ? ` style="text-align:${b.align[i]}"` : ''}>${content}</${tag}>`;
       };
       return `<table><thead><tr>${b.head.map((c, i) => cell('th', c, 0, i)).join('')}</tr></thead><tbody>${b.rows.map((r, k) => `<tr>${r.map((c, i) => cell('td', c, k + 1, i)).join('')}</tr>`).join('')}</tbody></table>`;
     }
@@ -152,6 +155,8 @@ hr{border:0;border-top:1pt solid #999;margin:10pt 0}
 table{border-collapse:collapse;margin:0 0 ${s.body.paragraphAfter}pt;max-width:100%}
 th,td{border:.5pt solid ${s.table.border};padding:3pt 6pt;vertical-align:top}
 th{background:${s.table.headerBackground}}
+th>:first-child,td>:first-child{margin-top:0}th>:last-child,td>:last-child{margin-bottom:0}
+.cn-vertical{writing-mode:vertical-rl;transform:rotate(180deg);text-align:left}
 .img{color:#777;font-style:italic}
 figure.diagram{margin:0 0 ${s.body.paragraphAfter}pt;text-align:center;page-break-inside:avoid}
 figure.diagram img{max-width:100%;height:auto}

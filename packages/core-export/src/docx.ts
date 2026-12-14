@@ -1,5 +1,5 @@
 import {
-  AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, ImageRun, LevelFormat, PageBreak, PageNumber, Packer, Paragraph, ShadingType, Tab, TabStopType, Table, TableCell, TableRow, TextRun, WidthType,
+  AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, ImageRun, LevelFormat, PageBreak, PageNumber, Packer, Paragraph, ShadingType, Tab, TabStopType, Table, TableCell, TableRow, TextDirection, TextRun, WidthType,
   type ILevelsOptions, type ParagraphChild,
 } from 'docx';
 import type { Block, Inline, ListKind } from './doc';
@@ -99,10 +99,11 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
   const spacing = (after = body.paragraphAfter) => ({ after: Math.round(after * 20), line: Math.round(body.lineHeight * 240) });
 
   /** Whether a paragraph gets the first-line indent: body text only, not a text that carries on after a quote, and (if the style says so) not right after a heading. */
-  const indentsFirstLine = (b: Block, before: Block | undefined, ctx: { quote: number; list: unknown; hang?: number }): boolean =>
-    body.firstLineIndentCm > 0 && b.t === 'para' && !b.cont && ctx.quote === 0 && !ctx.list && !ctx.hang && (body.indentAfterHeading || before?.t !== 'heading');
+  const indentsFirstLine = (b: Block, before: Block | undefined, ctx: { quote: number; list: unknown; hang?: number; cell?: boolean }): boolean =>
+    body.firstLineIndentCm > 0 && b.t === 'para' && !b.cont && ctx.quote === 0 && !ctx.list && !ctx.hang && !ctx.cell && (body.indentAfterHeading || before?.t !== 'heading');
 
-  function convert(bs: Block[], ctx: { quote: number; list: { ref: string; level: number } | null; hang?: number; named?: NamedStyle }): Array<Paragraph | Table> {
+  /** `cell`: the blocks are the content of a table cell (a list table's), where a paragraph has no first-line indent */
+  function convert(bs: Block[], ctx: { quote: number; list: { ref: string; level: number } | null; hang?: number; named?: NamedStyle; cell?: boolean }): Array<Paragraph | Table> {
     const out: Array<Paragraph | Table> = [];
     for (const [bi, given] of bs.entries()) {
       // a diagram that could not be made into a PNG is printed as its text
@@ -196,12 +197,18 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
           const cell = (c: Inline[], head: boolean, i: number, row: number): TableCell | null => {
             const sp = b.spans?.[row]?.[i];
             if (sp === null) return null;
+            // a list table's cell holds blocks (paragraphs, headings, lists); a pipe table's a line of text
+            const own = b.cells?.[row]?.[i];
+            const content = own ? convert(own, { quote: 0, list: null, cell: true }) : [];
             return new TableCell({
               ...(sp && sp[0] > 1 ? { rowSpan: sp[0] } : {}),
               ...(sp && sp[1] > 1 ? { columnSpan: sp[1] } : {}),
+              ...(b.vrows?.[row] || b.vcols?.[i] ? { textDirection: TextDirection.BOTTOM_TO_TOP_LEFT_TO_RIGHT } : {}),
               shading: head ? { type: ShadingType.CLEAR, fill: hex(style.table.headerBackground), color: 'auto' } : undefined,
               margins: { top: 40, bottom: 40, left: 100, right: 100 },
-              children: [new Paragraph({ alignment: b.align[i] === 'right' ? AlignmentType.RIGHT : b.align[i] === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT, children: runs(c, head ? { bold: true } : {}) })],
+              children: own
+                ? content.length > 0 ? content : [new Paragraph({ children: [] })]
+                : [new Paragraph({ alignment: b.align[i] === 'right' ? AlignmentType.RIGHT : b.align[i] === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT, children: runs(c, head ? { bold: true } : {}) })],
             });
           };
           const cells = (r: Inline[][], head: boolean, row: number): TableCell[] => r.map((c, i) => cell(c, head, i, row)).filter((x): x is TableCell => x !== null);

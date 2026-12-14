@@ -115,6 +115,22 @@ export const noteTheme = EditorView.theme({
   '.cm-table th': { background: 'var(--card-bg)', fontWeight: '700' },
   '.cm-table-cell': { outline: 'none', cursor: 'text', minWidth: '3em' },
   '.cm-table-cell:focus': { boxShadow: 'inset 0 0 0 2px var(--accent-bg)' },
+  // a cell being typed in keeps its new lines (Shift+Enter)
+  '.cm-table-cell[data-editing="1"]': { whiteSpace: 'pre-wrap' },
+  // a list table's cells hold blocks: paragraphs, headings, lists, quotes, code
+  '.cm-cell-p, .cm-cell-h, .cm-cell-list, .cm-cell-quote, .cm-cell-code': { margin: '0 0 0.45em' },
+  '.cm-table-cell > :last-child, .cm-cell-quote > :last-child, .cm-cell-list li > :last-child': { marginBottom: '0' },
+  '.cm-cell-list li > .cm-cell-p': { margin: '0' },
+  '.cm-cell-h': { fontWeight: '700', lineHeight: '1.25' },
+  '.cm-cell-h1': { fontSize: '1.3em' },
+  '.cm-cell-h2': { fontSize: '1.18em' },
+  '.cm-cell-h3': { fontSize: '1.08em' },
+  '.cm-cell-list': { paddingLeft: '1.4em' },
+  '.cm-cell-quote': { paddingLeft: '0.7em', borderLeft: '3px solid var(--border)', color: 'var(--dim-fg)' },
+  '.cm-cell-code': { fontFamily: 'var(--mono-font)', fontSize: 'var(--mono-font-size, 0.9em)', background: 'var(--card-bg)', borderRadius: '4px', padding: '0.3em 0.5em', whiteSpace: 'pre-wrap' },
+  '.cm-table th .cm-cell-p': { fontWeight: '700' },
+  // a row or column set to vertical text reads upwards (and turns back to be typed in)
+  '.cm-cell-vertical:not([data-editing="1"])': { writingMode: 'sideways-lr', verticalAlign: 'bottom' },
   '.cm-table .cm-cell-selected': { background: 'color-mix(in srgb, var(--accent-bg) 28%, var(--view-bg, transparent))' },
   '.cm-table-selecting .cm-table-cell': { userSelect: 'none', caretColor: 'transparent' },
   '.cm-table-wrap:focus .cm-cell-selected': { boxShadow: 'inset 0 0 0 1px var(--accent-bg)' },

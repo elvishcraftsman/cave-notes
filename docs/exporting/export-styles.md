@@ -193,7 +193,7 @@ Some text with a note.[^1] And another.[^2]
 
 A footnote that stays outside the block is left out of the count, as before. The block prints nothing itself, and the notes still appear where the style puts them.
 
-A block named **`table`** holds a table whose cells can be merged: see [Merged cells](../writing/tables.md#merged-cells).
+A block named **`table`** holds a table whose cells can be merged, or a list table whose cells hold paragraphs, headings and lists: see [Merged cells](../writing/tables.md#merged-cells) and [Several lines and Markdown in a cell](../writing/tables.md#several-lines-and-markdown-in-a-cell).
 
 Built-in styles: `hanging` (a 1.27 cm hanging indent), `noindent`, `center` and `right`, and `align-left`, `align-center`, `align-right` and `align-justify` (also written `::: {align=right}`). `right` and `align-right` look the same in an export; they differ only on slides, where `right` can mean the right-hand column (see [Left and right in Presentations](presentations.md)). Change them or add your own under `styles:` in a set, or once for the whole workspace in a `styles:` section of any file in `.cave-notes` (a set's own definition wins; bare lengths in a workspace's `styles:` count in cm, so write units):
 

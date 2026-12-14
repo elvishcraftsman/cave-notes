@@ -62,6 +62,15 @@ export type Block =
        * starts and null where the place is part of a cell before it or above it (and is left out). Absent: no joined cells.
        */
       spans?: Array<Array<[number, number] | null>>;
+      /**
+       * the content of every place as blocks (a list table: a `::: table` block holding a list of rows, each a list of cells,
+       * whose cells can hold any Markdown), the header row first. `head` and `rows` then hold the same text as one line of
+       * inlines (line breaks between the blocks), for whatever only reads text.
+       */
+      cells?: Block[][][];
+      /** rows (the header row first) and columns whose text runs upwards, from `vertical=` in the table's `<!-- cave-table -->` line */
+      vrows?: boolean[];
+      vcols?: boolean[];
     }
   /** `side` and `orient` come from `{.left}`, `{.right}`, `{.portrait}`, `{.landscape}` after the image */
   | { t: 'image'; alt: string; url: string; side?: 'left' | 'right'; orient?: 'portrait' | 'landscape'; /** the rest of what follows the picture in `{…}` (crop, size, background: see slideImages.ts) */ attrs?: ImageAttrs }
@@ -199,6 +208,11 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
       return `${lead2}<!--cn-div ${classes.join(' ')}${q ? ` ::${q}` : ''}-->`;
     }
     if (tableDivs[tableDivs.length - 1] && line.includes('|')) return markJoins(line);
+    // a cell of a list table (`- - text` or `  - text`) holding only `<` or `^` joins too
+    if (tableDivs[tableDivs.length - 1]) {
+      const j = /^([ \t]*(?:[-*+][ \t]+)?[-*+][ \t]+)([<^])[ \t]*$/.exec(line);
+      if (j) return j[1] + (j[2] === '<' ? JOIN_LEFT : JOIN_UP);
+    }
     const m = /^((?:[ \t]*>)*[ \t]*)([A-Za-z]{1,8}[.)])(?=[ \t])/.exec(line);
     if (!m) return line;
     const mk = markerOf(m[2]!);
@@ -414,6 +428,100 @@ function pictureParagraph(kids: Node[]): Block[] | null {
   return null;
 }
 
+type TableBlock = Extract<Block, { t: 'table' }>;
+type Align = 'left' | 'right' | 'center' | null;
+
+/**
+ * What an export uses of a table's `<!-- cave-table: … -->` line (the editor writes it right under the table): the
+ * alignment of a list table's columns (`align=left,,right`) and the rows and columns whose text runs upwards
+ * (`vertical=r1,c2`, counted from 1, the header being row 1). Null when the text is not such a line.
+ */
+export function tableMeta(html: string): { align: Align[]; vrows: boolean[]; vcols: boolean[] } | null {
+  const m = /^\s*<!--\s*cave-table:\s*(.*?)\s*-->\s*$/.exec(html);
+  if (!m) return null;
+  const get = (key: string): string => new RegExp(`(?:^|\\s)${key}=(\\S*)`).exec(m[1]!)?.[1] ?? '';
+  const vrows: boolean[] = [];
+  const vcols: boolean[] = [];
+  for (const part of get('vertical').split(',')) {
+    const v = /^([rc])(\d{1,4})$/i.exec(part.trim());
+    if (v && Number(v[2]) > 0) (v[1]!.toLowerCase() === 'r' ? vrows : vcols)[Number(v[2]) - 1] = true;
+  }
+  const align = get('align') === '' ? [] : get('align').split(',').map((a): Align => {
+    const t = a.trim().toLowerCase();
+    return t === 'left' || t === 'l' ? 'left' : t === 'right' || t === 'r' ? 'right' : t === 'center' || t === 'centre' || t === 'c' ? 'center' : null;
+  });
+  return { align, vrows: Array.from(vrows, Boolean), vcols: Array.from(vcols, Boolean) };
+}
+
+/** The vertical rows and columns of a table's line of settings put on the table. */
+function applyVertical(table: TableBlock, meta: ReturnType<typeof tableMeta>): void {
+  if (meta?.vrows.some(Boolean)) table.vrows = meta.vrows;
+  if (meta?.vcols.some(Boolean)) table.vcols = meta.vcols;
+}
+
+/** The text of blocks as one run of inlines, a line break between the blocks (what reads a table cell as text gets). */
+export function flatInlines(bs: readonly Block[]): Inline[] {
+  const out: Inline[] = [];
+  const add = (xs: Inline[]): void => {
+    if (xs.length === 0) return;
+    if (out.length > 0) out.push({ text: '', br: true });
+    out.push(...xs);
+  };
+  for (const b of bs) {
+    if (b.t === 'para' || b.t === 'heading') add(b.inlines);
+    else if (b.t === 'quote' || b.t === 'div') add(flatInlines(b.blocks));
+    else if (b.t === 'list') for (const it of b.items) add(flatInlines(it.blocks));
+    else if (b.t === 'code') add([{ text: b.text, code: true }]);
+    else if (b.t === 'table') add(flatInlines([b.head, ...b.rows].flat().map((c): Block => ({ t: 'para', inlines: c }))));
+  }
+  return out;
+}
+
+const isComment = (n: Node): boolean => n.type === 'html' && /^<!--[\s\S]*-->$/.test((n.value ?? '').trim());
+
+/**
+ * A list table: what a `::: table` block holds when it is a list of rows, each a list of cells, instead of a pipe table.
+ * Each cell is Markdown of its own (paragraphs, headings, lists…); the first row is the header. A cell of only `<` or `^`
+ * joins the cell before it or above it, as in a pipe table. Null when the block holds anything else.
+ */
+function listTable(kids: Node[], markers: Map<number, Marker>): TableBlock | null {
+  const content = kids.filter((k) => !isComment(k));
+  const list = content[0];
+  if (content.length !== 1 || list?.type !== 'list') return null;
+  const items = list.children ?? [];
+  if (items.length === 0 || !items.every((it) => it.children?.length === 1 && it.children[0]!.type === 'list')) return null;
+  const grid = items.map((it) => (it.children![0]!.children ?? []).map((li) => li.children ?? []));
+  const width = Math.max(1, ...grid.map((r) => r.length));
+  const markOf = (c: Node[] | undefined): string => {
+    const p = c?.length === 1 && c[0]!.type === 'paragraph' ? c[0]!.children : undefined;
+    const v = p?.length === 1 && p[0]!.type === 'text' ? (p[0]!.value ?? '').trim() : '';
+    return v === JOIN_LEFT ? '<' : v === JOIN_UP ? '^' : '';
+  };
+  const marks = grid.map((r) => Array.from({ length: width }, (_, k) => markOf(r[k])));
+  const keep = splitImages;
+  splitImages = false; // a picture in a cell stays where it is written
+  const cells = grid.map((r) => Array.from({ length: width }, (_, k) => (r[k] ? blocks(r[k], markers) : [])));
+  splitImages = keep;
+  const j = marks.some((r) => r.some(Boolean)) ? resolveJoins(marks) : null;
+  // a place that is part of a cell holds nothing; a mark that joins nothing stays as its text
+  if (j?.any) cells.forEach((r, i) => r.forEach((_, k) => {
+    if (j.span[i]![k] === null) r[k] = [];
+  }));
+  const flat = cells.map((r) => r.map(flatInlines));
+  const metaNode = kids.find((k) => k.type === 'html' && tableMeta(k.value ?? '') !== null);
+  const meta = metaNode ? tableMeta(metaNode.value ?? '') : null;
+  const table: TableBlock = {
+    t: 'table',
+    head: flat[0]!,
+    rows: flat.slice(1),
+    align: Array.from({ length: width }, (_, k) => meta?.align[k] ?? null),
+    cells,
+    ...(j?.any ? { spans: j.span } : {}),
+  };
+  applyVertical(table, meta);
+  return table;
+}
+
 function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[] {
   const nodes = input && input.some((x) => x.type === 'html' && /^<!--cn-(div|end)/.test((x.value ?? '').trim())) ? groupDivs(input) : input;
   const out: Block[] = [];
@@ -426,7 +534,9 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
   let listFlow = false; // a list that followed a paragraph (or touches one) and no blank line since
   let bridged = false; // the comment line was met right after such a list
   let prev: Node | null = null;
-  for (const n of nodes ?? []) {
+  const all = nodes ?? [];
+  for (let at = 0; at < all.length; at++) {
+    const n = all[at]!;
     const touches = !!prev && !!prev.position && !!n.position && !blankBetween(prev.position.end.line, n.position.start.line);
     const isMark = n.type === 'html' && /^<!--\s*-->$/.test((n.value ?? '').trim());
     const continued = (n.type === 'paragraph' && prev?.type === 'blockquote' && flow && touches) || (n.type === 'paragraph' && bridged && touches);
@@ -453,7 +563,9 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
       case 'cnDiv': {
         const [cls = '', q = ''] = (n.value ?? '').split(' ::');
         const attrs = Object.fromEntries(new URLSearchParams(q));
-        out.push({ t: 'div', classes: cls.split(' ').filter(Boolean), blocks: blocks(n.children, markers), ...(Object.keys(attrs).length ? { attrs } : {}) });
+        const classes = cls.split(' ').filter(Boolean);
+        const lt = classes.includes('table') ? listTable(n.children ?? [], markers) : null;
+        out.push({ t: 'div', classes, blocks: lt ? [lt] : blocks(n.children, markers), ...(Object.keys(attrs).length ? { attrs } : {}) });
         break;
       }
       case 'code':
@@ -508,6 +620,9 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
             table.spans = j.span;
           }
         }
+        // the line of settings right under the table: rows and columns whose text runs upwards
+        const next = all[at + 1];
+        if (next?.type === 'html' && next.position && n.position && next.position.start.line === n.position.end.line + 1) applyVertical(table, tableMeta(next.value ?? ''));
         out.push(table);
         break;
       }

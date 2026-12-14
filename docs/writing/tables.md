@@ -6,9 +6,9 @@ order: 3
 
 Insert a table from the formatting menu (right-click in the text, then the grid button): a 2 × 2 table, ready to type in.
 
-- **Type** in any cell. Tab and Shift+Tab move between cells (Tab in the last cell adds a row), Enter moves down, Esc leaves the table.
-- **Rows and columns**: the grips (⠿, six dots, as on the rows of a view) along the top and left open a menu to insert, delete and align. The grip in the corner selects the whole table and opens a menu to **copy** it (its Markdown code), **duplicate** it under itself or **delete** it. The **+** bars at the right and bottom add a column or row. **Edit as text** (`</>`) shows the Markdown.
-- **Resize**: drag the edge of a column grip or row grip; double-click the edge to make it automatic. Sizes are saved in one comment line under the table, `<!-- cave-table: cols=120,,200 rows=,48 -->`, which other Markdown programs ignore.
+- **Type** in any cell. Tab and Shift+Tab move between cells (Tab in the last cell adds a row), Enter moves down, Esc leaves the table. **Shift+Enter** starts a new line in the cell; in a cell of several lines, Up and Down move between its lines and leave the cell from its first or last line. A cell can hold paragraphs, headings and lists too: see [Several lines and Markdown in a cell](#several-lines-and-markdown-in-a-cell).
+- **Rows and columns**: the grips (⠿, six dots, as on the rows of a view) along the top and left open a menu to insert, delete and align, and to turn on **Vertical text** (see [Vertical text](#vertical-text)). The grip in the corner selects the whole table and opens a menu to **copy** it (its Markdown code), **duplicate** it under itself or **delete** it. The **+** bars at the right and bottom add a column or row. **Edit as text** (`</>`) shows the Markdown.
+- **Resize**: drag the edge of a column grip or row grip; double-click the edge to make it automatic. Sizes are saved in one comment line under the table, `<!-- cave-table: cols=120,,200 rows=,48 -->`, which other Markdown programs ignore. The same line holds which rows and columns have [vertical text](#vertical-text), and a list table's alignments.
 - **Select cells**: drag across them, Shift+click, or click a grip to select a row or column. Delete clears them.
 - **Spreadsheets**: Ctrl+C on selected cells copies tab-separated text plus an HTML table, so Excel, LibreOffice and Google Sheets paste them as separate cells. Cells copied from a spreadsheet paste into the grid, which grows to fit. Text selected in the raw Markdown copies the same way.
 - **Copy and paste a whole table**: with the whole table selected (the corner grip), Ctrl+C copies it as its Markdown code, so pasting it into a page or another table makes the same table, with its sizes. Pasted pipe-table code is read as a table, not as one column of lines. (The cells also go to the clipboard as an HTML table, for spreadsheets.)
@@ -61,4 +61,54 @@ Here each year spans two columns, North is two rows tall, and "no figures" spans
 - **Exports:** Word, OpenDocument, PDF and HTML exports draw merged cells as real merged cells. A Markdown program that doesn't know `::: table` blocks shows the `<` and `^` as plain text, so the table still reads sensibly.
 
 The `<` and `^` notation and the `::: table` block follow Portable Markdown (PMD), so tables written this way can be read by other programs that support it.
+
+## Several lines and Markdown in a cell
+
+**Lines of text.** Press **Shift+Enter** in a cell to start a new line. In an ordinary (pipe) table each line break is saved as `<br>`, which every Markdown program shows as a line break:
+
+```
+| Item | Notes           |
+| ---- | --------------- |
+| One  | first<br>second |
+```
+
+**Paragraphs, headings and lists.** A pipe table can only hold one line of text per cell. When a cell needs more, such as a blank line between two paragraphs, a heading, a list, a quote or code, the table is saved as a **list table** instead. This happens as you leave the cell. A list table is a `::: table` block that holds a list of rows. Each row is a list of its cells, and the first row is the header:
+
+````
+::: table
+- - Region
+  - Notes
+- - North
+  - ### Summary
+    First paragraph.
+
+    - a list in a cell
+    - second item
+- - South
+  - Plain cell
+:::
+````
+
+- **Each cell is Markdown of its own.** It starts after its `- ` (the first cell of a row after `- - `), and its other lines are indented four spaces. The grid shows each cell's paragraphs, headings (`#` to `######`), bulleted and numbered lists, quotes (`>`) and code fences, with bold, italics, code, links and `${…}` values in them. Click a cell to see and change its Markdown.
+- **Lines join, as everywhere in Markdown.** In a list table, two lines with no blank line between them are one paragraph. End a line with `\` (or write `<br>`) to break it, or leave a blank line to start a new paragraph. When a pipe table becomes a list table, its `<br>` line breaks are kept, and a cell's text that would now read as Markdown stays text: `1. Intro` is saved as `1\. Intro`, and `# 5` as `\# 5`.
+- **Everything else works as in a pipe table**: Tab, Enter and the arrows, inserting, moving and deleting rows and columns, sorting, resizing, and copying cells to a spreadsheet (a cell of several lines is copied as one quoted cell). [Merged cells](#merged-cells) are written the same way: a cell of only `<` or `^` joins the cell to its left or above.
+- **Alignment** can't go in a delimiter row (a list table has none), so it is saved in the comment line at the end of the block: `<!-- cave-table: align=,right -->`.
+- **Switching by hand:** the corner grip's menu has **Write as list table (Markdown in cells)** for a pipe table, and **Write as pipe table** for a list table. A list table can go back to a pipe table only while no cell holds more than lines of text. **Copy table** and **Duplicate table** copy a list table with its `::: table` lines, so it is still a table wherever you paste it.
+- **In other programs:** a list table is an ordinary nested list, so any Markdown program shows all of it, formatting included, as a list of rows. It has the same shape as MyST's `list-table` directive and the tables of Pandoc's `list-table` filter, which give the block a name of their own (`list-table`).
+- **Exports:** Word, OpenDocument, PDF and HTML exports draw it as a real table, with the paragraphs, headings and lists inside its cells.
+
+## Vertical text
+
+The text of a row or column can run upwards, reading from bottom to top. This is useful for narrow columns with long headings. Open the row's or the column's grip menu and choose **Vertical text** (choose it again to turn it off). A cell is vertical when its row or its column is. While you type in a vertical cell it turns back to horizontal, so the text is easy to edit.
+
+It is saved in the table's comment line as `vertical=`, with rows as `r` and columns as `c`, counted from 1, where `r1` is the header row:
+
+```
+| Name | Long heading | Another |
+| ---- | ------------ | ------- |
+| Ada  | 12           | 9       |
+<!-- cave-table: vertical=r1,c3 -->
+```
+
+Inserting, deleting, moving and sorting rows and columns keep the setting with its row or column. Word, PDF and HTML exports draw the text upwards too. OpenDocument exports draw it vertically but reading top to bottom. Other Markdown programs ignore the comment and show the text horizontally.
 
