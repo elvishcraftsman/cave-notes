@@ -17,9 +17,10 @@ import { ALL_WORKSPACE_ICONS, Icon, WorkspaceIcon, isIconName, searchIcons } fro
 const ALL_COUNT = ALL_WORKSPACE_ICONS.length;
 import { stripExt } from '../paths';
 import { SHORTCUTS } from '../../shared/shortcuts';
+import { CsvImportDialog } from '../views/csvImport';
 import { OTHER_CREDITS, THESAURUS_CREDITS, WORDNET_NOTICE, type Credit } from '../credits';
 
-function Modal({ title, onClose, children, wide, full, fixed }: { title: string; onClose: () => void; children: ComponentChildren; wide?: boolean; /** takes the whole window, for things that are seen better large */ full?: boolean; /** keeps one size whatever it holds (Preferences, whose pages differ in length) */ fixed?: boolean }): JSX.Element {
+export function Modal({ title, onClose, children, wide, full, fixed }: { title: string; onClose: () => void; children: ComponentChildren; wide?: boolean; /** takes the whole window, for things that are seen better large */ full?: boolean; /** keeps one size whatever it holds (Preferences, whose pages differ in length) */ fixed?: boolean }): JSX.Element {
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
@@ -2439,6 +2440,8 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       return <ImportDialog ctl={ctl} what={d.what} />;
     case 'exported':
       return <ExportedDialog ctl={ctl} file={d.path} />;
+    case 'csv-import':
+      return <CsvImportDialog ctl={ctl} job={d.job} />;
     case 'globals':
       return <GlobalsDialog ctl={ctl} d={d} />;
     case 'preferences':

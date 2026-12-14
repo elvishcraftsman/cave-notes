@@ -315,6 +315,9 @@ export async function openIndex(rootDir, options = {}) {
     q.setMeta.run('schema_hash', schemaHash);
     q.setMeta.run('globals_hash', globalsHash);
   }
+  // view files indexed before their settings were kept out of their properties are read again (once)
+  if (!fresh && !q.getMeta.get('view_settings_apart')) db.prepare("UPDATE pages SET mtime_ms = 0, hash = '' WHERE lower(path) LIKE '%.view'").run();
+  q.setMeta.run('view_settings_apart', '1');
 
   // ------------------------------------------------------------------ tree
   const tree =
@@ -339,7 +342,8 @@ export async function openIndex(rootDir, options = {}) {
   function writePage(item, parsed) {
     const p = item.path;
     const name = pageName(p);
-    const fm = parsed.frontmatter;
+    // a view file's settings are in its front matter beside its properties: they are not properties of the page
+    const fm = p.toLowerCase().endsWith('.view') ? { ...parsed.frontmatter, data: withoutViewSettings(parsed.frontmatter.data) } : parsed.frontmatter;
     const a = buildAttrs(ownAttributes(fm.data), schema); // only for `order` and `aliases`; the rows are written by applyInheritance
     const title = parsed.title ?? name;
 
@@ -1416,4 +1420,18 @@ export async function openIndex(rootDir, options = {}) {
     orderOf: (p) => q.orderOf.get(p)?.o ?? undefined,
     close,
   };
+}
+
+/** The settings a view file keeps in its front matter (`views:`, or the keys of a single view written there directly). */
+const VIEW_SETTINGS = ['type', 'query', 'title', 'name', 'columns', 'sort', 'group', 'groupDir', 'limit', 'pageSize', 'date', 'cover', 'hideTitle', 'colors', 'computed', 'formats', 'footer', 'freeze', 'wrap', 'newFields', 'relationFiles', 'noDuplicateWarning', 'open'];
+
+/** A view file's front matter without its view settings: what is left are the page's own properties. */
+export function withoutViewSettings(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data ?? {};
+  const out = { ...data };
+  const single = !('views' in out) && !('view' in out) && 'query' in out;
+  delete out.views;
+  delete out.view;
+  if (single) for (const k of VIEW_SETTINGS) delete out[k];
+  return out;
 }

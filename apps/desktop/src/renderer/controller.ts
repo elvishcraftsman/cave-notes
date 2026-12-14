@@ -74,7 +74,8 @@ export type DialogSpec =
   | { kind: 'transfer'; paths: string[]; mode: 'move' | 'copy' }
   | { kind: 'export-styles' }
   | { kind: 'exported'; path: string }
-  | { kind: 'page-icon'; path: string };
+  | { kind: 'page-icon'; path: string }
+  | { kind: 'csv-import'; job: import('./views/csvImport').CsvImportJob };
 
 export type NewPageMode = 'top' | 'sibling' | 'nested';
 
@@ -5680,6 +5681,11 @@ export class Controller {
   async declareProperty(name: string, type: PropertyType, choices: string[] = []): Promise<string | null> {
     const def = schemaDefFor(type, choices);
     if (!def) return null;
+    return this.declareSchemaEntry(name, def);
+  }
+
+  /** Declare a property with this schema entry (`{ type: multiselect, values: [...] }`). Same answers as `declareProperty`. */
+  async declareSchemaEntry(name: string, def: Record<string, unknown>): Promise<string | null> {
     const sections = await this.loadWorkspaceYaml();
     const next = addSchemaEntry(sections.schema, name, def);
     if (next === null) return sections.schema.toLowerCase().includes(`${name.toLowerCase()}:`) ? null : 'The schema of this workspace could not be read, so the property was not added. Fix it in Preferences > Workspace first.';

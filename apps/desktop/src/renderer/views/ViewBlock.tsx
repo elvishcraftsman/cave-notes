@@ -1,5 +1,5 @@
 import type { ViewBlockApi, ViewBlockHost, ViewFileEditorHost } from '@cave-notes/editor';
-import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, csvRecords, duplicateViewInSource, newPageContent, newPageDefaults, fieldsFor, ownQueryOf, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
+import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, duplicateViewInSource, fieldsFor, ownQueryOf, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, viewFileWithFrontmatter, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
 import { type JSX, render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AttributeKey } from '../../shared/api';
@@ -13,6 +13,7 @@ import { ViewError } from './ViewError';
 import { FilterBuilder } from './FilterBuilder';
 import { ColorRules, NewRow, Pager, PropsPanel, SelectionBar, SortEditor } from './ViewExtras';
 import { mountHtmlFrame } from './htmlFrame';
+import { startCsvImport } from './csvImport';
 
 /** How long after a page is made with New a view drawn anew gives its New button the focus (see `ctl.newFocus`). */
 const NEW_FOCUS_MS = 5000;
@@ -323,28 +324,9 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     await ctl.saveDataFile({ data: toCsv(all, columns), base: (config.title ?? 'view').replace(/[\\/:*?"<>|]+/g, '-'), extension: 'csv' });
   };
 
-  /** Each record of a CSV becomes a page in this view: the `title` column (or the first) is the title, the other columns become attributes. */
+  /** Each record of a CSV becomes a page in this view, after a dialog that guesses what each column is (see csvImport.tsx). */
   const fileInput = useRef<HTMLInputElement>(null);
-  const importCsv = async (file: File): Promise<void> => {
-    const { columns, records } = csvRecords(await file.text());
-    if (records.length === 0) { ctl.toast('That file has no records.'); return; }
-    const batch = records.slice(0, 500);
-    const titleCol = columns.find((c) => c.toLowerCase() === 'title') ?? (config.hideTitle ? undefined : columns[0]);
-    const defaults = newPageDefaults(query);
-    const types = Object.fromEntries(keys.map((k) => [k.key, { type: k.type, list: !!k.list }]));
-    let made = 0;
-    const madePaths: string[] = [];
-    for (const rec of batch) {
-      const title = titleCol ? (rec[titleCol] ?? '') : '';
-      if (!title && !config.hideTitle) continue;
-      const values: Record<string, string> = { ...defaults.attrs };
-      for (const [c, v] of Object.entries(rec)) if (c !== titleCol) values[c] = types[c]?.list ? v.split(/;|,/).map((x) => x.trim()).filter(Boolean).join(', ') : v;
-      const created = await ctl.createViewPage(title, newPageContent(title, values, types, {}, !config.hideTitle), defaults.under, { numbered: config.hideTitle === true, startAt: total + 1 + made, quiet: true, collect: madePaths });
-      if (created) made++;
-    }
-    ctl.toast(`Imported ${made} ${made === 1 ? 'record' : 'records'} from ${file.name}.`, made > 0 ? { label: 'Undo', run: () => void ctl.trashMade(madePaths) } : undefined);
-  };
-
+  const importCsv = (file: File): Promise<void> => startCsvImport(ctl, file, { query, config, update: (patch) => update(patch) });
   const panelButton = (id: 'filter' | 'props' | 'sort' | 'colors', content: JSX.Element): JSX.Element => (
     <button class={`pill-button small vb-panel-button ${panel === id ? 'on' : ''}`} data-panel={id} aria-expanded={panel === id} onClick={() => setPanel(panel === id ? null : id)}>
       {content}
@@ -658,6 +640,9 @@ export function createViewFileHost(ctl: Controller): ViewFileEditorHost {
     mount(el, text, api) {
       el.classList.add('vb-file');
       let current = text;
+      // a view file of plain YAML is put in front matter form, where it can also hold properties (after the editor is built)
+      const fixed = api.readOnly ? null : viewFileWithFrontmatter(text);
+      if (fixed !== null) setTimeout(() => api.setText(fixed), 0);
       const paint = (): void => {
         const blockApi: ViewBlockApi = {
           updateSource: (next) => { if (!api.readOnly) api.setText(withViewFileConfig(current, next)); },

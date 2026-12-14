@@ -85,7 +85,7 @@ Everything a view's settings say can be done with menus, and what you do is writ
 - **The + at the end of the headers** adds a property with a kind: *Text, Number, Date, Select* (you write the choices), *Checkbox*, *Links to pages* or *Formula*. The property is declared in the workspace's schema, so it has its kind everywhere, and it is added to the view as a column. (To make a two-way connection between two kinds of pages, see Relations below.)
 - **An empty view says why.** A view of `under:$this` on a page with no sub-pages says so, and offers **Add a page here**. A filter naming a property that no page has gives a **did you mean** (for `staus:todo`, “Use status”) or offers to remove the filter; any empty view offers to open its filters.
 - **A view whose settings cannot be read** shows the problem, a **Learn more** button that opens this documentation at the right heading, and, where the cure is obvious (a misspelt `type:`, nothing written yet), a button that applies it.
-- **No question asked, but Undo.** Deleting a view and importing records from a CSV happen at once, and the message that follows has an **Undo** button (for an import it moves the pages it made to the trash).
+- **No question asked, but Undo.** Deleting a view happens at once, and the message that follows has an **Undo** button. An import from a CSV file has one too, once it's done: it moves the pages it made to the trash and puts back the properties it changed.
 
 ### Choosing a record: Preview and Find
 
@@ -97,6 +97,32 @@ The right sidebar then has two tabs for the view:
 - **Find** searches every record of the view, not just those on screen: all the pages of a paged view, all the groups, whatever the **Filter rows** box shows. Words are looked for in the pages' text, titles and property values. Filters work too, the same as in search: `status:done` narrows to the view's records that have that status. Results are listed in the view's order with the matching words picked out. Click one to choose it: the view turns to the page where it is and scrolls to it, and Preview shows it. Double-click a result to open its page. Find never changes the view's own filter.
 
 In a [view file](#view-files) the sidebar has only these two tabs, as a view has no headings or links of its own. On a page with views, Preview and Find are beside Outline and Links. They're about the view you last clicked in (or the first one on the page), and Find names it at the top. On a phone they're tabs of the drawer.
+
+### Importing a CSV file
+
+The upload button in a view's toolbar takes a CSV file, such as a database exported from Notion, a spreadsheet or another app. Before anything is made, a dialog shows one row per column of the file, with a few of its values:
+
+- **Goes to:** the page title, a **new property** (its name is filled in: `Due Date` becomes `due_date`, and you can change it), an **existing property** of the workspace, or **Don't import**.
+- **Kind:** Text, Number, Date, Checkbox, Select, Multi-select or Links to pages, guessed from the values. Change any guess that's wrong. A new Select or Multi-select lists the choices it found, which you can edit.
+- A warning says how many values don't fit the kind chosen ("3 values aren't a date"). Those are kept as text.
+- **Preview** shows the first pages as they'll be written.
+
+How the guesses are made:
+
+- **Number:** every value is a number, written as people write them: `1,204`, `$3.50`, `12%`, `(2)`.
+- **Date:** values like `2026-12-14`, `December 14, 2026` (with a time, `December 14, 2026 3:30 PM`), `14 Dec 2026` or `12/14/2026`. A Notion date range (`January 3, 2027 → January 9, 2027`) gives its start date. A tick box offers to keep the end dates in a property of their own.
+- **Checkbox:** `Yes` and `No` (as Notion writes them), `true` and `false`, ✓.
+- **Multi-select:** lists separated by commas whose items come back across rows.
+- **Select:** a few short values that come back again and again, such as a status.
+- **Links to pages:** Notion's relations, `Page name (https://www.notion.so/…)`, become `[[Page name]]`.
+- **Title:** a column called Name or Title, or else the first column.
+- Notion's `Created time`, `Created by` and `Last edited…` columns, and empty columns, start as **Don't import**.
+
+**Into a view that has pages already,** each column is matched to a property the workspace has. A match is sure when the names differ only in case, spaces, `_` or `-`, or a plural: `Due Date` matches `due_date`, `Tag` matches `tags`. It's a guess, marked so you check it, when the spelling is close or most of the values are that property's choices. A property declared in the schema keeps its kind. For one that is only used, the kind is read from the file, and a property the view's pages hold as lists stays a list. Values that aren't yet among a declared select's choices become new choices, unless you untick that.
+
+**Rows whose title is a page the view already has** are asked about each time, with no answer chosen: **update those pages** (their properties take the file's values, their text is untouched), **skip those rows**, or **make new pages anyway**. Import waits until you choose.
+
+On **Import**, new properties are declared in the workspace's schema with their kinds (and choices), the pages are made (up to 2,000 rows at a time) with a progress circle, and a view that was empty shows the imported columns in the file's order. The message at the end counts what was made, updated and skipped, and has **Undo**.
 
 ### Starter pages
 
@@ -139,7 +165,7 @@ All of these are settings of a view (written in its YAML), except where a button
 - **Keyboard:** click a table cell and use the arrow keys to move, Enter or F2 to edit, Space to tick a box, Delete to clear, Ctrl+D to fill down from the cell above. Pasting text copied from a spreadsheet fills cells from the focused one, down and across.
 - **Quick filter:** the box in the toolbar narrows the rows already loaded without changing the view's own filter.
 - **Groups fold** with the arrow in their heading.
-- **Import and duplicate:** the upload button makes a page of this view from each line of a CSV (the `title` column, or the first, is the title; the other columns become properties; up to 500 lines). **Duplicate view** copies a view with all its settings.
+- **Import and duplicate:** the upload button makes a page of this view from each line of a CSV file, after asking how to read it (see [Importing a CSV file](#importing-a-csv-file)). **Duplicate view** copies a view with all its settings.
 
 ## View files
 
@@ -154,7 +180,7 @@ A view can be a page of its own: a file ending in `.view` (**New → New View…
 
 - Opened by itself, the view fills the editor area. Its toolbar stays put and the records scroll. **Edit settings** shows the file as text; **Show as a view** goes back.
 - A view file can have children like any page (a folder of the same name). `under:$this` in a view file lists them, which makes the file a small database.
-- Other front matter keys and any text after the front matter belong to the page (properties, a description).
+- Other front matter keys and any text after the front matter belong to the page: properties of its own, and `children:` blocks that give properties to its sub-pages, as on any page. The view's settings (`views:`) are not properties of the page. A view file written as plain YAML, without the `---` lines, is put in this form when it is opened, its settings moved under `views:`.
 - `![[Tasks.view]]` embeds it in a page, drawn as the view. There `$this` is the page that holds the embed, so one view file can serve many pages; tab and filter changes made in an embed last only while it is shown. **Open** goes to the file itself.
 
 ## View settings

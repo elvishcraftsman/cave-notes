@@ -448,6 +448,25 @@ export function viewFileConfig(text: string): { config: string; from: number; to
   return { config: text, from: 0, to: text.length };
 }
 
+/**
+ * A view file written without front matter (plain YAML: the settings of one view, or a `views:` list) made into the
+ * front matter form, where the file can also have properties of its own and give properties to its sub-pages: the settings
+ * go under `views:` between `---` lines. An empty file becomes a new view. Returns null when the file is in that form
+ * already, or cannot be read as settings (it is then left alone, to be fixed by hand).
+ */
+export function viewFileWithFrontmatter(text: string): string | null {
+  if (text.trim() === '') return NEW_VIEW_FILE;
+  if (viewFileConfig(text).from > 0) return null;
+  const doc = YAML.parseDocument(protectShortcodes(text));
+  if (doc.errors.length > 0 || !YAML.isMap(doc.contents)) return null;
+  const body = text.replace(/\s+$/, '');
+  if (doc.contents.has('views')) return `---\n${body}\n---\n`;
+  // one view's settings become the first item of the list, each line moved in under its "- "
+  const lines = body.split(/\r?\n/);
+  const item = lines.map((l, i) => (i === 0 ? `  - ${l}` : l.trim() === '' ? '' : `    ${l}`)).join('\n');
+  return `---\nviews:\n${item}\n---\n`;
+}
+
 /** The file text with its settings replaced (everything outside them, the description included, stays as it is). */
 export function withViewFileConfig(text: string, next: string): string {
   const at = viewFileConfig(text);
@@ -534,6 +553,32 @@ export function schemaDefFor(type: PropertyType, choices: string[] = []): Record
     case 'select': return { type: 'enum', values: choices };
     default: return null;
   }
+}
+
+/**
+ * Add choices to a select or multi-select declared in the text of a workspace's `schema:` section (those it has already
+ * stay as they are). Returns the new text, or null when nothing changes (no new choices, or the property is not declared
+ * with a list of choices, or the text cannot be read).
+ */
+export function addSchemaChoices(text: string, name: string, choices: string[]): string | null {
+  const doc = YAML.parseDocument(text);
+  if (doc.errors.length > 0) return null;
+  const inner = YAML.isMap(doc.contents) ? doc.contents.get('schema', true) : null;
+  const root = YAML.isMap(inner) ? inner : doc.contents;
+  if (!YAML.isMap(root)) return null;
+  const entry = root.items.find((it) => String(YAML.isScalar(it.key) ? it.key.value : it.key).toLowerCase() === name.toLowerCase());
+  if (!entry || !YAML.isMap(entry.value)) return null;
+  const values = entry.value.get('values', true);
+  if (!YAML.isSeq(values)) return null;
+  const have = new Set(values.items.map((v) => String(YAML.isScalar(v) ? v.value : v).toLowerCase()));
+  let added = 0;
+  for (const c of choices) {
+    if (have.has(c.toLowerCase())) continue;
+    values.add(doc.createNode(c));
+    have.add(c.toLowerCase());
+    added++;
+  }
+  return added === 0 ? null : doc.toString();
 }
 
 /**
