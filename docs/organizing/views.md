@@ -87,6 +87,17 @@ Everything a view's settings say can be done with menus, and what you do is writ
 - **A view whose settings cannot be read** shows the problem, a **Learn more** button that opens this documentation at the right heading, and, where the cure is obvious (a misspelt `type:`, nothing written yet), a button that applies it.
 - **No question asked, but Undo.** Deleting a view and importing records from a CSV happen at once, and the message that follows has an **Undo** button (for an import it moves the pages it made to the trash).
 
+### Choosing a record: Preview and Find
+
+**A click anywhere on a record chooses it:** a row of a table or list, a card of a gallery or board, an entry of a calendar. The chosen record is highlighted. In a table, clicking into a cell to edit it chooses its row too, and the Up and Down arrows move to the record above or below. The title stays a link that opens the page. In a gallery and a calendar, where a click used to open the page, **double-click** (or Enter) opens it now. Choosing a record doesn't tick its box: the checkboxes are still for acting on several records at once.
+
+The right sidebar then has two tabs for the view:
+
+- **Preview** shows the chosen record: its title and where it is, **Open** and an open-in-a-new-tab button, every property (change them here as in the view), and the text of its page, read-only. Click a link in the text to follow it. Choose another record and the pane follows, so you can go down a table reading each page without leaving it.
+- **Find** searches every record of the view, not just those on screen: all the pages of a paged view, all the groups, whatever the **Filter rows** box shows. Words are looked for in the pages' text, titles and property values. Filters work too, the same as in search: `status:done` narrows to the view's records that have that status. Results are listed in the view's order with the matching words picked out. Click one to choose it: the view turns to the page where it is and scrolls to it, and Preview shows it. Double-click a result to open its page. Find never changes the view's own filter.
+
+In a [view file](#view-files) the sidebar has only these two tabs, as a view has no headings or links of its own. On a page with views, Preview and Find are beside Outline and Links. They're about the view you last clicked in (or the first one on the page), and Find names it at the top. On a phone they're tabs of the drawer.
+
 ### Starter pages
 
 Typing `/` and choosing **Task board**, **Reading list** or **Budget with totals** puts a working view into the page, declares the properties it uses in the workspace's schema and makes a few sample sub-pages under the page, so there is something to change at once: a board and a table of tasks with status, due date and priority; books with a shelf, a star rating and page totals; a budget with amounts, a total, a share of the total and a paid tick box. The samples are ordinary pages: edit or delete them. A property that is already declared keeps its definition.

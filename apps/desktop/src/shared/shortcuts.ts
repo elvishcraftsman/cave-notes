@@ -58,6 +58,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: 'F3 / Ctrl+G', does: 'Next match (Shift for the previous one)' },
       { keys: 'Ctrl+B / Ctrl+I / Ctrl+E', does: 'Bold / italic / code' },
       { keys: 'Ctrl+Shift+X', does: 'Strike-through' },
+      { keys: 'Ctrl+. / Ctrl+Shift+.', does: 'Superscript / subscript' },
       { keys: 'Ctrl+K', does: 'Insert a link' },
       { keys: 'Ctrl+Alt+V', does: 'Insert a database view' },
       { keys: 'Tab / Shift+Tab', does: 'Indent / outdent a list item' },

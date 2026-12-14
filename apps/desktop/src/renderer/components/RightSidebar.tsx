@@ -9,6 +9,8 @@ import { PresenterPane } from './PresenterPane';
 import { FloatingMenu, MenuItem } from './Overlays';
 import { useState } from 'preact/hooks';
 import type { Annotation } from '@cave-notes/editor';
+import type { Settings } from '../../shared/api';
+import { FindPane, PreviewPane, viewPanesApply } from './RecordPanes';
 
 /** `[=Label](automation:rule-id)` is a button, not a link to anywhere. */
 const isAutomationButton = (l: { target: string }): boolean => /^automation:/i.test(l.target.trim());
@@ -18,9 +20,15 @@ export function RightSidebar({ ctl }: { ctl: Controller }): JSX.Element {
   // the Annotations tab is only there when the page has highlights or comments; with none, the sidebar shows the outline
   // while a show runs with its pane here, the Presenter tab is there (and chosen, until another tab is picked)
   const presenting = !!ctl.presenter.value && ctl.presenterDock() === 'right';
-  const chosen = ctl.settings.value.rightTab === 'annotations' && notes.length === 0 ? 'outline' : ctl.settings.value.rightTab;
+  // a view file has Preview and Find in place of Outline and Links; a page with views on it has them beside those
+  const viewFile = /\.view$/i.test(ctl.current.value?.path ?? '');
+  const records = viewFile || viewPanesApply(ctl);
+  const want = ctl.settings.value.rightTab;
+  const chosen: Settings['rightTab'] = viewFile
+    ? (want === 'find' ? 'find' : 'preview')
+    : (want === 'annotations' && notes.length === 0) || ((want === 'preview' || want === 'find') && !records) ? 'outline' : want;
   const tab = presenting && ctl.presenterTab.value ? 'presenter' : chosen;
-  const pick = (t: 'outline' | 'links' | 'annotations'): void => {
+  const pick = (t: Settings['rightTab']): void => {
     ctl.presenterTab.value = false;
     ctl.setRightTab(t);
   };
@@ -34,13 +42,27 @@ export function RightSidebar({ ctl }: { ctl: Controller }): JSX.Element {
             Presenter
           </button>
         )}
-        <button role="tab" aria-selected={tab === 'outline'} class={tab === 'outline' ? 'on' : ''} onClick={() => pick('outline')}>
-          {onCanvas ? 'Objects' : 'Outline'}
-        </button>
-        <button role="tab" aria-selected={tab === 'links'} class={tab === 'links' ? 'on' : ''} onClick={() => pick('links')}>
-          Links{linkCount + ctl.backlinks.value.length > 0 ? <span class="count">{linkCount + ctl.backlinks.value.length}</span> : null}
-        </button>
-        {notes.length > 0 && (
+        {!viewFile && (
+          <button role="tab" aria-selected={tab === 'outline'} class={tab === 'outline' ? 'on' : ''} onClick={() => pick('outline')}>
+            {onCanvas ? 'Objects' : 'Outline'}
+          </button>
+        )}
+        {!viewFile && (
+          <button role="tab" aria-selected={tab === 'links'} class={tab === 'links' ? 'on' : ''} onClick={() => pick('links')}>
+            Links{linkCount + ctl.backlinks.value.length > 0 ? <span class="count">{linkCount + ctl.backlinks.value.length}</span> : null}
+          </button>
+        )}
+        {records && (
+          <button role="tab" aria-selected={tab === 'preview'} class={tab === 'preview' ? 'on' : ''} data-right-tab="preview" onClick={() => pick('preview')}>
+            Preview
+          </button>
+        )}
+        {records && (
+          <button role="tab" aria-selected={tab === 'find'} class={tab === 'find' ? 'on' : ''} data-right-tab="find" onClick={() => pick('find')}>
+            Find
+          </button>
+        )}
+        {notes.length > 0 && !viewFile && (
           <button role="tab" aria-selected={tab === 'annotations'} class={tab === 'annotations' ? 'on' : ''} onClick={() => pick('annotations')}>
             Notes<span class="count">{notes.length}</span>
           </button>
@@ -50,8 +72,8 @@ export function RightSidebar({ ctl }: { ctl: Controller }): JSX.Element {
         <div class="right-body presenter-body"><PresenterPane ctl={ctl} /></div>
       ) : (
         <>
-          <div class="right-body">{tab === 'outline' ? <Outline ctl={ctl} /> : tab === 'annotations' ? <Annotations ctl={ctl} /> : <Links ctl={ctl} />}</div>
-          <DocStats ctl={ctl} />
+          <div class="right-body">{tab === 'outline' ? <Outline ctl={ctl} /> : tab === 'annotations' ? <Annotations ctl={ctl} /> : tab === 'preview' ? <PreviewPane ctl={ctl} /> : tab === 'find' ? <FindPane ctl={ctl} /> : <Links ctl={ctl} />}</div>
+          {!viewFile && <DocStats ctl={ctl} />}
         </>
       )}
     </div>

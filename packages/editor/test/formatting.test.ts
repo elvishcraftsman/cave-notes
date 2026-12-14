@@ -42,6 +42,33 @@ suite('inline formats', () => {
     expect(ed.text()).toBe('say [hello]() there');
   });
 
+  it('toggles superscript and subscript as <sup> and <sub> tags, one excluding the other', () => {
+    const ed = make('E = mc‸2‸ and H2O');
+    toggleInline(ed.view, 'sup');
+    expect(ed.text()).toBe('E = mc<sup>2</sup> and H2O');
+    expect(activeFormats(ed.state).inline.has('sup')).toBe(true);
+    toggleInline(ed.view, 'sub');
+    expect(ed.text()).toBe('E = mc<sub>2</sub> and H2O');
+    expect(activeFormats(ed.state).inline.has('sup')).toBe(false);
+    expect(activeFormats(ed.state).inline.has('sub')).toBe(true);
+    toggleInline(ed.view, 'sub');
+    expect(ed.text()).toBe('E = mc2 and H2O');
+  });
+
+  it('takes superscript off with the cursor inside it, and leaves a neighbouring one alone', () => {
+    const ed = make('a<sup>1</sup> b<sup>x‸y</sup>');
+    toggleInline(ed.view, 'sup');
+    expect(ed.text()).toBe('a<sup>1</sup> bxy');
+    const between = make('a<sup>1</sup> b‸ c<sup>2</sup>');
+    expect(activeFormats(between.state).inline.has('sup')).toBe(false);
+  });
+
+  it('has keys for superscript (Ctrl+.) and subscript (Ctrl+Shift+.)', () => {
+    const ed = make('x‸2‸');
+    runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: '.', ctrlKey: true, bubbles: true }), 'editor');
+    expect(ed.text()).toBe('x<sup>2</sup>');
+  });
+
   it('turns a link back into its text', () => {
     const ed = make('see [‸text‸](http://x.y) now');
     expect(activeFormats(ed.state).inline.has('link')).toBe(true);

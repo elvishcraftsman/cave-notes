@@ -5,6 +5,7 @@ import { MainMenuItems } from './HeaderBar';
 import { Icon, type IconName } from './icons';
 import { IndexBars } from './IndexBars';
 import { Links, Outline } from './RightSidebar';
+import { FindPane, PreviewPane, viewPanesApply } from './RecordPanes';
 import { SearchPanel } from './SearchPanel';
 import { SidebarToolbar } from './SidebarToolbar';
 import { TreeView } from './TreeView';
@@ -13,6 +14,8 @@ const PANES: Array<{ id: DrawerPane; label: string; icon: IconName }> = [
   { id: 'pages', label: 'Pages', icon: 'folder' },
   { id: 'outline', label: 'Outline', icon: 'sidebar-right' },
   { id: 'links', label: 'Links', icon: 'globe' },
+  { id: 'preview', label: 'Preview', icon: 'page' },
+  { id: 'find', label: 'Find', icon: 'search' },
   { id: 'menu', label: 'Menu', icon: 'menu' },
 ];
 
@@ -27,7 +30,10 @@ export function MobileDrawer({ ctl, rootKey }: { ctl: Controller; rootKey: strin
   // the outline and the links are tabs only while the page has something to show in them (the pages and the menu always are)
   const hasOutline = onCanvas || ctl.outline.value.length > 0;
   const hasLinks = !config && ctl.links.value.filter((l) => !(l.kind === 'page' && l.target === '')).length + ctl.backlinks.value.length > 0;
-  const panes = PANES.filter((p) => (p.id === 'outline' ? hasOutline : p.id === 'links' ? hasLinks : true));
+  // Preview and Find are about a view: on a view file, or a page with views on it
+  const viewFile = /\.view$/i.test(ctl.current.value?.path ?? '');
+  const records = viewFile || viewPanesApply(ctl);
+  const panes = PANES.filter((p) => (p.id === 'outline' ? hasOutline && !viewFile : p.id === 'links' ? hasLinks && !viewFile : p.id === 'preview' || p.id === 'find' ? records : true));
   const pane = panes.some((p) => p.id === drawerPane.value) ? drawerPane.value : 'pages';
   const close = (): void => {
     if (ctl.settings.value.showLeft) ctl.toggleLeft();
@@ -38,7 +44,7 @@ export function MobileDrawer({ ctl, rootKey }: { ctl: Controller; rootKey: strin
   };
   const pick = (id: DrawerPane): void => {
     drawerPane.value = id;
-    if (id === 'outline' || id === 'links') ctl.setRightTab(id);
+    if (id === 'outline' || id === 'links' || id === 'preview' || id === 'find') ctl.setRightTab(id);
   };
   const run = (fn: () => void) => (): void => {
     close();
@@ -67,6 +73,16 @@ export function MobileDrawer({ ctl, rootKey }: { ctl: Controller; rootKey: strin
       {pane === 'outline' && (
         <div class="right-body drawer-body" onClick={closeAfter}>
           <Outline ctl={ctl} />
+        </div>
+      )}
+      {pane === 'preview' && (
+        <div class="right-body drawer-body">
+          <PreviewPane ctl={ctl} />
+        </div>
+      )}
+      {pane === 'find' && (
+        <div class="right-body drawer-body">
+          <FindPane ctl={ctl} />
         </div>
       )}
       {pane === 'links' && (

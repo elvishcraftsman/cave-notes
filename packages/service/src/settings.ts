@@ -208,7 +208,7 @@ export function portableSettings(raw: unknown): Partial<Settings> {
     if (typeof r[k] === 'number' && Number.isFinite(r[k])) out[k] = Math.max(200, Math.min(520, Math.round(r[k] as number)));
   }
   if (typeof r.autoCollapseSeconds === 'number' && Number.isFinite(r.autoCollapseSeconds)) out.autoCollapseSeconds = Math.max(1, Math.min(3600, Math.round(r.autoCollapseSeconds)));
-  if (r.rightTab === 'outline' || r.rightTab === 'links') out.rightTab = r.rightTab;
+  if (r.rightTab === 'outline' || r.rightTab === 'links' || r.rightTab === 'annotations' || r.rightTab === 'preview' || r.rightTab === 'find') out.rightTab = r.rightTab;
   if (r.newPageDefault === 'top' || r.newPageDefault === 'sibling' || r.newPageDefault === 'nested') out.newPageDefault = r.newPageDefault;
   if (r.conflictMerge === 'ask' || r.conflictMerge === 'auto' || r.conflictMerge === 'never') out.conflictMerge = r.conflictMerge;
   if (r.openExternal === 'tab' || r.openExternal === 'window') out.openExternal = r.openExternal;

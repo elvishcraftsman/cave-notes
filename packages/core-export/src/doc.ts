@@ -13,6 +13,9 @@ export interface Inline {
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;
+  /** raised or lowered (`<sup>…</sup>`, `<sub>…</sub>` in the page) */
+  sup?: boolean;
+  sub?: boolean;
   code?: boolean;
   link?: string;
   /** a line break after this piece */
@@ -301,9 +304,17 @@ function inlines(nodes: Node[] | undefined, style: Omit<Inline, 'text'> = {}): I
   return criticize(inlinesRaw(nodes, style), () => ++criticSeq);
 }
 
-function inlinesRaw(nodes: Node[] | undefined, style: Omit<Inline, 'text'> = {}): Inline[] {
+function inlinesRaw(nodes: Node[] | undefined, base: Omit<Inline, 'text'> = {}): Inline[] {
   const out: Inline[] = [];
+  // `<sup>` and `<sub>` arrive as tags of their own among the pieces of text: what lies between them is raised or lowered
+  let script: 'sup' | 'sub' | null = null;
   for (const n of nodes ?? []) {
+    const style: Omit<Inline, 'text'> = script ? { ...base, [script]: true } : base;
+    const tag = n.type === 'html' ? /^<(\/?)(sup|sub)>$/i.exec((n.value ?? '').trim()) : null;
+    if (tag) {
+      script = tag[1] ? null : (tag[2]!.toLowerCase() as 'sup' | 'sub');
+      continue;
+    }
     switch (n.type) {
       case 'footnoteReference': {
         const id = n.identifier ?? '';

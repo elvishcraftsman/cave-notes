@@ -1421,7 +1421,8 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 
 /* a view file: the view fills the editor area, with its toolbar fixed and the records scrolling under it */
 .vb-file > .view-block { height: 100%; display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; background: none; }
-.vb-file > .view-block > .vb-toolbar { flex: none; padding: 8px 12px; }
+/* the toolbar starts below the corner buttons (sidebar, zoom; the page's marks) that float over the top of the editor */
+.vb-file > .view-block > .vb-toolbar { flex: none; padding: calc(var(--pane-bar-top) + var(--pane-bar-h) + 4px) 12px 8px; }
 .vb-file > .view-block .vb-body { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; }
 .vb-file .vb-scroll { overflow: visible; }
 .vb-file .vb-table thead th { position: sticky; top: 0; z-index: 2; background: var(--window-bg); }
@@ -1576,3 +1577,31 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .presenter-pane.dock-right .presenter-strip { flex-direction: column; }
 .presenter-pane.dock-right .presenter-notes { height: clamp(110px, 30%, 280px); }
 .presenter-pane.dock-right .presenter-controls { flex-wrap: wrap; row-gap: 4px; }
+
+/* ---- a view's chosen record, and the Preview and Find panes of the right sidebar (RecordPanes.tsx) */
+.vb-table tr.vb-current td { background: color-mix(in srgb, var(--accent-color) 9%, transparent); }
+.vb-table tr.vb-current td:first-child { box-shadow: inset 3px 0 0 var(--accent-bg); }
+.vb-list li.vb-current { background: color-mix(in srgb, var(--accent-color) 9%, transparent); box-shadow: inset 3px 0 0 var(--accent-bg); }
+.vb-card.vb-current, .vb-kcard.vb-current { outline: 2px solid var(--accent-bg); outline-offset: 1px; }
+.vb-event.vb-current { outline: 2px solid var(--accent-bg); }
+@keyframes vb-flash { from { background-color: color-mix(in srgb, var(--accent-color) 35%, transparent); } to { background-color: transparent; } }
+.vb-flash, .vb-table tr.vb-flash td { animation: vb-flash 1.2s ease-out; }
+.record-preview { display: flex; flex-direction: column; }
+.record-head { padding: 4px 10px 2px; }
+.record-title { margin: 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.record-head .result-path { margin: 2px 0 0; }
+.record-actions { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.record-preview .vb-peek-props { padding: 10px 10px 12px; border-bottom: 1px solid var(--border-color, color-mix(in srgb, var(--window-fg) 12%, transparent)); }
+.record-preview .vb-peek-prop { grid-template-columns: 90px 1fr; }
+.record-text { padding: 8px 10px 16px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.record-text img { max-width: 100%; }
+.record-text .embed-link { color: var(--accent-color); cursor: pointer; }
+.record-note { padding: 8px 10px; color: var(--dim-fg); font-size: 12px; }
+.find-pane { display: flex; flex-direction: column; gap: 6px; padding: 2px 4px; }
+.find-scope { margin: 0; font-size: 12px; color: var(--dim-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-scope strong { color: var(--window-fg); }
+.find-input { width: 100%; box-sizing: border-box; }
+.find-count { margin: 0; font-size: 11px; color: var(--dim-fg); }
+.find-results { list-style: none; margin: 0; padding: 0; }
+.find-hit { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; }
+.find-hit .result-snippet { margin-left: 0; }

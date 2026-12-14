@@ -708,7 +708,8 @@ export interface Settings {
   showRight: boolean;
   leftWidth: number;
   rightWidth: number;
-  rightTab: 'outline' | 'links' | 'annotations';
+  /** `preview` and `find` are about the database view being worked with (see the right sidebar) */
+  rightTab: 'outline' | 'links' | 'annotations' | 'preview' | 'find';
   /** keep the sub-page bar under the editor expanded */
   childrenDocked: boolean;
   bounds: { width: number; height: number } | null;

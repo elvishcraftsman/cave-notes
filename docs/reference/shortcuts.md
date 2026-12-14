@@ -60,6 +60,7 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 | `F3 / Ctrl+G` | Next match (Shift for the previous one) |
 | `Ctrl+B / Ctrl+I / Ctrl+E` | Bold / italic / code |
 | `Ctrl+Shift+X` | Strike-through |
+| `Ctrl+. / Ctrl+Shift+.` | Superscript / subscript |
 | `Ctrl+K` | Insert a link |
 | `Ctrl+Alt+V` | Insert a database view |
 | `Ctrl+Alt+F` | Insert a footnote: a reference after the cursor or selection and the note itself at the end of the page, with the cursor in it. The selection toolbar has the same button (**Insert footnote**) |

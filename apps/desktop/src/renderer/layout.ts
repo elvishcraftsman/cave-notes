@@ -39,5 +39,5 @@ export function sidebarFit(width: number, wantLeft: boolean, wantRight: boolean,
 }
 
 /** The panes of the one drawer a narrow window has: pages (files and search), the outline, the links, and the main menu. */
-export type DrawerPane = 'pages' | 'outline' | 'links' | 'menu';
+export type DrawerPane = 'pages' | 'outline' | 'links' | 'preview' | 'find' | 'menu';
 export const drawerPane = signal<DrawerPane>('pages');

@@ -109,9 +109,10 @@ export function viewFileMode(o: ViewFileModeOptions): Extension {
 
 export const viewFileTheme = EditorView.baseTheme({
   '&.cm-viewfile': { height: '100%', position: 'relative' },
-  // the text stays in the document, out of sight, until the file is edited as text
-  '&.cm-viewfile .cm-scroller': { display: 'none' },
-  '&.cm-viewfile.cm-viewfile-raw .cm-scroller': { display: 'flex' },
+  // the text stays in the document, out of sight, until the file is edited as text (CodeMirror's own sheet says
+  // `display: flex !important`, so these must be important too)
+  '&.cm-viewfile .cm-scroller': { display: 'none !important' },
+  '&.cm-viewfile.cm-viewfile-raw .cm-scroller': { display: 'flex !important' },
   '.cm-viewfile-wrap': { position: 'absolute', inset: '0', overflow: 'auto', padding: '0' },
   '&.cm-viewfile.cm-viewfile-raw .cm-viewfile-wrap': { display: 'none' },
   '.cm-viewfile-back': { display: 'none', position: 'absolute', top: '8px', right: '12px', zIndex: '5' },

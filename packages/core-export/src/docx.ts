@@ -66,6 +66,8 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
       bold: i.bold || extra.bold,
       italics: i.italic || extra.italics,
       strike: i.strike,
+      superScript: i.sup || undefined,
+      subScript: i.sub || undefined,
       break: i.br ? 1 : undefined,
       size: extra.size,
       font: i.code ? font(style.code.font) : extra.font ? font(extra.font) : undefined,

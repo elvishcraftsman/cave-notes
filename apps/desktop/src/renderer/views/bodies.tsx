@@ -25,7 +25,12 @@ export interface BodyProps {
   query: string;
   /** the rows ticked for a bulk action (tables and lists) */
   selection?: { selected: Set<string>; toggle: (path: string) => void; setMany: (paths: string[], on: boolean) => void };
+  /** the key (see `rowKey`) of the record chosen in this view, shown highlighted; a click anywhere on a record chooses it (see ViewBlock) */
+  current?: string | null;
 }
+
+/** The class of a record that is the chosen one. */
+const curCls = (current: string | null | undefined, r: Row): string => (current && current === rowKey(r) ? 'vb-current' : '');
 
 /** The relation a column belongs to, and which of its two columns it is. */
 function relationOf(ctl: Controller, k: string): { def: RelationDef; side: 'forward' | 'back' } | null {
@@ -48,9 +53,9 @@ const hasOutsidePage = (e: DragEvent): boolean => !!e.dataTransfer?.types.includ
 
 /** Pages of this workspace only: the ones that can be selected, dragged and changed (a row of another workspace is shown, not edited). */
 const own = (rows: Row[]): Row[] => rows.filter((r) => !r.workspace);
-/** React key of a row: the same path can come from two workspaces. */
-const rowKey = (r: Row): string => (r.workspace ? `${r.workspace}\u0000${r.path}` : r.path);
-const open = (ctl: Controller, row: Row): void => void (row.workspace ? ctl.openWorkspaceLink(row.workspace, row.path, null) : ctl.openPage(row.path, { reveal: true }));
+/** Key of a row (React's, and `data-record`): the same path can come from two workspaces. */
+export const rowKey = (r: Row): string => (r.workspace ? `${r.workspace}\u0000${r.path}` : r.path);
+export const openRow = (ctl: Controller, row: Row): void => void (row.workspace ? ctl.openWorkspaceLink(row.workspace, row.path, null) : ctl.openPage(row.path, { reveal: true }));
 
 function Cell({ ctl, row, k, keys, config, update }: { ctl: Controller; row: Row; k: string; keys: AttributeKey[]; config: ViewConfig; update: BodyProps['update'] }): JSX.Element {
   if (k === 'title') return <EditableTitle ctl={ctl} row={row} />;
@@ -91,8 +96,6 @@ function Cell({ ctl, row, k, keys, config, update }: { ctl: Controller; row: Row
 function RecordPeek({ ctl, config, row, order, keys, update, onStep, onClose }: { ctl: Controller; config: ViewConfig; row: Row; order: string[]; keys: AttributeKey[]; update: BodyProps['update']; onStep: (d: number) => void; onClose: () => void }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), [row.path]);
-  const hidden = new Set(['title']);
-  const names = [...new Set([...order, ...Object.keys(row.attrs), ...Object.keys(row.related ?? {})])].filter((n) => !hidden.has(n) && !(n.toLowerCase() === 'modified'));
   return (
     <aside ref={box} class="vb-peek" role="dialog" aria-label={`Record: ${row.title}`} tabIndex={-1}
       onKeyDown={(e) => { if ((e.target as HTMLElement).closest('input, textarea, select')) { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } return; } if (e.key === 'Escape') { e.stopPropagation(); onClose(); } else if (e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); onStep(1); } else if (e.key === 'ArrowUp' && e.altKey) { e.preventDefault(); onStep(-1); } }}>
@@ -100,20 +103,29 @@ function RecordPeek({ ctl, config, row, order, keys, update, onStep, onClose }: 
         <button class="icon-button small" aria-label="Previous record" title="Previous record (Alt+Up)" onClick={() => onStep(-1)}>↑</button>
         <button class="icon-button small" aria-label="Next record" title="Next record (Alt+Down)" onClick={() => onStep(1)}>↓</button>
         <span class="vb-spacer" />
-        <button class="pill-button small" onClick={() => open(ctl, row)}>Open page</button>
+        <button class="pill-button small" onClick={() => openRow(ctl, row)}>Open page</button>
         <button class="icon-button small" aria-label="Close" title="Close (Esc)" onClick={onClose}><Icon name="close" size={12} /></button>
       </header>
       <div class="vb-peek-title">{config.hideTitle ? <span class="vb-dim">{row.title}</span> : <EditableTitle ctl={ctl} row={row} />}</div>
-      <dl class="vb-peek-props">
-        {names.map((n) => (
-          <div key={n} class="vb-peek-prop">
-            <dt>{label(n)}</dt>
-            <dd><Cell ctl={ctl} row={row} k={n} keys={keys} config={config} update={update} /></dd>
-          </div>
-        ))}
-        <div class="vb-peek-prop"><dt>Modified</dt><dd><span class="vb-dim">{valuesOf(row, 'modified')[0]}</span></dd></div>
-      </dl>
+      <RecordProps ctl={ctl} config={config} row={row} order={order} keys={keys} update={update} />
     </aside>
+  );
+}
+
+/** Every property of a record, editable as in the view (the view's columns first): for the peek and the Preview pane. */
+export function RecordProps({ ctl, config, row, order, keys, update }: { ctl: Controller; config: ViewConfig; row: Row; order: string[]; keys: AttributeKey[]; update: BodyProps['update'] }): JSX.Element {
+  const hidden = new Set(['title']);
+  const names = [...new Set([...order, ...Object.keys(row.attrs), ...Object.keys(row.related ?? {})])].filter((n) => !hidden.has(n) && !(n.toLowerCase() === 'modified'));
+  return (
+    <dl class="vb-peek-props">
+      {names.map((n) => (
+        <div key={n} class="vb-peek-prop">
+          <dt>{label(n)}</dt>
+          <dd><Cell ctl={ctl} row={row} k={n} keys={keys} config={config} update={update} /></dd>
+        </div>
+      ))}
+      <div class="vb-peek-prop"><dt>Modified</dt><dd><span class="vb-dim">{valuesOf(row, 'modified')[0]}</span></dd></div>
+    </dl>
   );
 }
 
@@ -262,7 +274,7 @@ function GroupCheck({ paths, selection, name, class: cls }: { paths: string[]; s
   return <input ref={ref} type="checkbox" class={cls} aria-label={`Select all in ${name}`} title={`Select all in ${name}`} checked={all} onChange={(e) => selection.setMany(paths, (e.currentTarget as HTMLInputElement).checked)} />;
 }
 
-export function TableBody({ ctl, config, rows, keys, update, edit, selection, query }: BodyProps): JSX.Element {
+export function TableBody({ ctl, config, rows, keys, update, edit, selection, query, current }: BodyProps): JSX.Element {
   const cols = viewColumns(config, rows, 4, relationAliases(ctl.saved.value.relations));
   const hideTitle = config.hideTitle === true;
   const [dragCol, setDragCol] = useState<string | null>(null);
@@ -371,9 +383,9 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
               </tr>
             )}
             {!folded.has(g.value ?? '') && g.rows.map((r) => (
-              <tr key={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
+              <tr key={rowKey(r)} data-record={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''} ${curCls(current, r)}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
                 {selection && <td class="vb-select">{!r.workspace && <input type="checkbox" aria-label={`Select ${r.title}`} checked={selection.selected.has(r.path)} onChange={() => selection.toggle(r.path)} />}</td>}
-                {hideTitle && <td class="vb-open"><button class="icon-button small" aria-label={`Open ${r.title}`} title={`Peek at this record (Ctrl+Click opens the page)`} onClick={(e) => { if (r.workspace || e.ctrlKey || e.metaKey) open(ctl, r); else setPeekPath(r.path); }}>↗</button></td>}
+                {hideTitle && <td class="vb-open"><button class="icon-button small" aria-label={`Open ${r.title}`} title={`Peek at this record (Ctrl+Click opens the page)`} onClick={(e) => { if (r.workspace || e.ctrlKey || e.metaKey) openRow(ctl, r); else setPeekPath(r.path); }}>↗</button></td>}
                 {cols.map((c) => <td key={c} tabIndex={-1} data-col={c} data-path={r.path} data-readonly={r.workspace || r.isVirtual ? 'true' : undefined} class={isFit(ctl, c, keys, config) ? 'fit' : ''}><div class="vb-cellbox"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />{c === 'title' && !r.workspace && <button class="vb-peek-btn" aria-label={`Peek at ${r.title}`} title="Peek at this record" onClick={(e) => { e.stopPropagation(); setPeekPath(r.path); }}>↗</button>}</div></td>)}
               </tr>
             ))}
@@ -389,7 +401,7 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
 
 // ---------------------------------------------------------------- list
 
-export function ListBody({ ctl, config, rows, keys, update, selection, query }: BodyProps): JSX.Element {
+export function ListBody({ ctl, config, rows, keys, update, selection, query, current }: BodyProps): JSX.Element {
   const cols = pickColumns(config.columns, rows, 3, relationAliases(ctl.saved.value.relations)).filter((c) => c !== 'title');
   const info = keyInfo(keys, config.group);
   const groups = config.group ? groupRows(rows, config.group, info?.values ?? [], config.groupDir ?? 'asc').filter((g) => g.rows.length > 0) : [{ value: '', rows }];
@@ -407,7 +419,7 @@ export function ListBody({ ctl, config, rows, keys, update, selection, query }: 
           )}
           <ul class="vb-list">
             {g.rows.map((r) => (
-              <li key={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
+              <li key={rowKey(r)} data-record={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''} ${curCls(current, r)}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
                 {selection && !r.workspace && <input type="checkbox" class="vb-select" aria-label={`Select ${r.title}`} checked={selection.selected.has(r.path)} onChange={() => selection.toggle(r.path)} />}
                 <Icon name={r.isVirtual ? 'folder' : 'page'} size={14} class="vb-icon" />
                 <EditableTitle ctl={ctl} row={r} />
@@ -427,7 +439,7 @@ export function ListBody({ ctl, config, rows, keys, update, selection, query }: 
 
 const hue = (s: string): number => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
 
-export function GalleryBody({ ctl, config, rows, keys, update }: BodyProps): JSX.Element {
+export function GalleryBody({ ctl, config, rows, keys, update, current }: BodyProps): JSX.Element {
   const cols = pickColumns(config.columns, rows, 3, relationAliases(ctl.saved.value.relations)).filter((c) => c !== 'title' && c !== config.cover);
   return (
     <div class="vb-gallery">
@@ -435,7 +447,8 @@ export function GalleryBody({ ctl, config, rows, keys, update }: BodyProps): JSX
         const href = config.cover ? attrsOf(r, config.cover)[0]?.text : undefined;
         const src = href ? ctl.assetUrlFor(r.path, href) : null;
         return (
-          <div key={rowKey(r)} class={`vb-card ${r.color ? 'has-color' : ''}`} style={tint(r)} role="button" tabIndex={0} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} onClick={() => open(ctl, r)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open(ctl, r))}>
+          // a click chooses the card (for the Preview pane); a double-click or Enter opens its page
+          <div key={rowKey(r)} data-record={rowKey(r)} class={`vb-card ${r.color ? 'has-color' : ''} ${curCls(current, r)}`} style={tint(r)} role="button" tabIndex={0} title="Double-click to open" onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} onDblClick={() => openRow(ctl, r)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openRow(ctl, r))}>
             <div class="vb-cover" style={src ? undefined : { background: `hsl(${hue(r.title)} 35% 32%)` }}>
               {src ? <img src={src} alt="" loading="lazy" /> : (() => {
                 // a page's own icon stands in for the initial
@@ -483,7 +496,7 @@ function coerce(value: string | null, type: string): string | number | boolean |
 
 // ---------------------------------------------------------------- kanban
 
-export function KanbanBody({ ctl, config, rows, keys, update, query }: BodyProps): JSX.Element {
+export function KanbanBody({ ctl, config, rows, keys, update, query, current }: BodyProps): JSX.Element {
   const key = config.group;
   const info = keyInfo(keys, key);
   const [moved, setMoved] = useState<Record<string, string | null>>({});
@@ -542,7 +555,8 @@ export function KanbanBody({ ctl, config, rows, keys, update, query }: BodyProps
               {g.rows.map((r) => (
                 <div
                   key={rowKey(r)}
-                  class={`vb-kcard ${r.color ? "has-color" : ""}`} style={tint(r)}
+                  class={`vb-kcard ${r.color ? "has-color" : ""} ${curCls(current, r)}`} style={tint(r)}
+                  data-record={rowKey(r)}
                   draggable={draggable && !r.workspace}
                   data-path={r.path}
                   onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)}
@@ -570,7 +584,7 @@ export function KanbanBody({ ctl, config, rows, keys, update, query }: BodyProps
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export function CalendarBody({ ctl, config, rows, keys, update, query }: BodyProps): JSX.Element {
+export function CalendarBody({ ctl, config, rows, keys, update, query, current }: BodyProps): JSX.Element {
   const dateKey = config.date;
   const [ym, setYm] = useState<{ year: number; month: number } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -598,13 +612,15 @@ export function CalendarBody({ ctl, config, rows, keys, update, query }: BodyPro
   const chip = (r: Row): JSX.Element => (
     <button
       key={rowKey(r)}
-      class="vb-event"
+      class={`vb-event ${curCls(current, r)}`}
       draggable={!r.workspace}
-      title={r.title}
+      title={`${r.title} (double-click to open)`}
       data-path={r.path}
+      data-record={rowKey(r)}
       onDragStart={(e) => e.dataTransfer?.setData('text/plain', r.path)}
       onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)}
-      onClick={() => open(ctl, r)}
+      onDblClick={() => openRow(ctl, r)}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openRow(ctl, r); } }}
     >
       {r.title}
     </button>

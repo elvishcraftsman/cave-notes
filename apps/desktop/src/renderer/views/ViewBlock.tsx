@@ -3,10 +3,10 @@ import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explai
 import { type JSX, render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AttributeKey } from '../../shared/api';
-import type { Controller } from '../controller';
+import type { ActiveView, Controller } from '../controller';
 import { Icon, type IconName } from '../components/icons';
 import { FloatingMenu, MenuItem } from '../components/Overlays';
-import { CalendarBody, GalleryBody, KanbanBody, ListBody, TableBody, type BodyProps } from './bodies';
+import { CalendarBody, GalleryBody, KanbanBody, ListBody, TableBody, rowKey, type BodyProps } from './bodies';
 import { EmptyView } from './EmptyView';
 import { MermaidBlock } from '../diagrams/MermaidBlock';
 import { ViewError } from './ViewError';
@@ -78,8 +78,15 @@ interface Data {
   failure: string | null;
 }
 
-/** `self`: the page the view is written in, when that is not the page showing it (an embedded view file or template). */
-export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source: string; api: ViewBlockApi; self?: string | null }): JSX.Element {
+let viewIds = 0;
+
+/**
+ * `self`: the page the view is written in, when that is not the page showing it (an embedded view file or template).
+ * `fill`: the view is the whole page (a view file).
+ */
+export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; source: string; api: ViewBlockApi; self?: string | null; fill?: boolean }): JSX.Element {
+  const viewId = useMemo(() => `view-${++viewIds}`, []);
+  const root = useRef<HTMLDivElement>(null);
   const parsed = useMemo(() => parseViewSet(source), [source]);
   const set = parsed.ok ? parsed.set : null;
   // a block can hold several views (see `view:` in docs/organizing/views.md); one is shown at a time
@@ -192,6 +199,77 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
     return allRows.filter((r) => r.title.toLowerCase().includes(q) || Object.values(r.attrs).some((a) => a.some((x) => x.text.toLowerCase().includes(q))));
   }, [allRows, quick]);
 
+  // ---- the active view and its chosen record (the Preview and Find panes in the right sidebar)
+  const page0 = ctl.current.value?.path ?? null;
+  const findQuery = config ? resolveQuery({ query: config.query }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) }) : '';
+  const columnsNow = config ? viewColumns(config, data.rows, 4, relationAliases(saved.relations)) : [];
+  const describe = (): ActiveView | null => (config ? {
+    id: viewId,
+    page: page0,
+    label: config.title ?? (page0 ? (page0.split('/').pop() ?? page0).replace(/\.[^.]+$/, '') : 'View'),
+    query,
+    findQuery,
+    pageSize,
+    config,
+    columns: columnsNow,
+    update: (patch) => api.updateSource(updateViewSource(source, idx, patch as never)),
+  } : null);
+  // the first view drawn on a page is the active one until another is clicked; a view file's always is
+  useEffect(() => {
+    const me = describe();
+    if (!me) return;
+    const a = ctl.activeView.value;
+    if (!a || a.id === viewId || a.page !== page0 || fill) ctl.activeView.value = me;
+  }, [viewId, query, findQuery, config, columnsNow.join('\u0000'), page0]);
+  useEffect(() => () => {
+    // a view that goes away while chosen: its record stays in the Preview pane only if the page is still the one open
+    if (ctl.activeView.value?.id === viewId && ctl.current.value?.path !== page0) {
+      ctl.activeView.value = null;
+      if (ctl.record.value?.viewId === viewId) ctl.record.value = null;
+    }
+  }, []);
+  // the chosen record follows the view's data (an edit made anywhere comes back as a new row)
+  const chosen = ctl.record.value;
+  const currentKey = chosen && chosen.viewId === viewId ? chosen.key : null;
+  useEffect(() => {
+    const c = ctl.record.value;
+    if (!c || c.viewId !== viewId) return;
+    const fresh = allRows.find((r) => rowKey(r) === c.key);
+    const me = describe();
+    if (fresh && me && (fresh !== c.row)) ctl.record.value = { ...c, row: fresh, view: me };
+  }, [allRows]);
+  /** A click (or the focus) anywhere on a record chooses it. */
+  const pickFrom = (target: EventTarget | null): void => {
+    const me = describe();
+    if (!me) return;
+    const el = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-record]');
+    if (!el || !root.current?.contains(el)) {
+      if (ctl.activeView.value?.id !== viewId) ctl.activeView.value = me;
+      return;
+    }
+    const key = el.dataset.record!;
+    const row = allRows.find((r) => rowKey(r) === key);
+    if (row) ctl.chooseRecord(me, row, key);
+  };
+  // a record found with the Find pane: turn to its page of the view, then scroll it into sight
+  const reveal = ctl.revealRecord.value;
+  useEffect(() => {
+    if (!reveal || reveal.viewId !== viewId) return;
+    if (quick) setQuick('');
+    const here = data.rows.some((r) => rowKey(r) === reveal.key);
+    if (!here && reveal.index !== null && pageSize > 0) {
+      const want = Math.floor(reveal.index / pageSize) + 1;
+      if (want !== pageNo) { setPageNo(want); return; }
+    }
+    const el = root.current?.querySelector<HTMLElement>(`[data-record="${CSS.escape(reveal.key)}"]`);
+    if (!el) { if (!data.loading) ctl.revealRecord.value = null; return; }
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.classList.remove('vb-flash');
+    void el.offsetWidth;
+    el.classList.add('vb-flash');
+    ctl.revealRecord.value = null;
+  }, [reveal, data.rows, data.loading, pageNo]);
+
   if (!config) {
     return (
       <ViewError message={parsed.ok ? '' : parsed.error} source={source} onFix={(text) => api.updateSource(text)} onEdit={() => api.edit()} onLearn={(page, heading) => void ctl.openDocumentation(page, heading)} />
@@ -289,8 +367,12 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
 
   return (
     <div
-      class={`view-block t-${config.type} ${dropOver ? 'drop-over' : ''}`}
+      ref={root}
+      class={`view-block t-${config.type} ${dropOver ? 'drop-over' : ''} ${ctl.activeView.value?.id === viewId ? 'vb-active' : ''}`}
       data-view-type={config.type}
+      data-view-id={viewId}
+      onPointerDown={(e) => pickFrom(e.target)}
+      onFocusIn={(e) => pickFrom(e.target)}
       onKeyDown={(e) => {
         // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) in a view take back and redo what was changed in it, unless a text box is being typed in (it has its own)
         if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -532,7 +614,7 @@ export function ViewBlock({ ctl, source, api, self }: { ctl: Controller; source:
               onClear={() => setSelected(new Set())}
             />
           )}
-          <BodyView ctl={ctl} config={config} rows={rowsShown} keys={keys} update={update} edit={edit} selection={selection} query={query} />
+          <BodyView ctl={ctl} config={config} rows={rowsShown} keys={keys} update={update} edit={edit} selection={selection} query={query} current={currentKey} />
         </div>
       )}
       {paged && <Pager page={pageNo} size={pageSize} total={total} onPage={setPageNo} onSize={(n) => update({ pageSize: n })} />}
@@ -583,7 +665,7 @@ export function createViewFileHost(ctl: Controller): ViewFileEditorHost {
           remove: () => ctl.toast('Delete a view file from the page tree.'),
           readOnly: api.readOnly,
         };
-        render(<ViewBlock ctl={ctl} source={viewFileConfig(current).config} api={blockApi} />, el);
+        render(<ViewBlock ctl={ctl} source={viewFileConfig(current).config} api={blockApi} fill />, el);
       };
       paint();
       return {

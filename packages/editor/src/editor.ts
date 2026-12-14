@@ -26,6 +26,7 @@ import { expressions } from './expressions';
 import { dashes, spacedEllipsis } from './dashes';
 import { footnotes, openingFixes } from './footnotes';
 import { formatMenu, type SpellHost, type ThesaurusHost } from './formatMenu';
+import { toggleInline } from './formatting';
 import { commentAutoClose, criticAutoClose, fenceAutoClose, insertLink, insertViewBlock, listEnterKeepsSpace, pairOnlyBesideSpace, toggleWrap } from './commands';
 import { type Annotation, annotationsOf, criticMarkup, removeAnnotation } from './critic';
 import { indentGuide } from './indentGuide';
@@ -485,6 +486,9 @@ export class NoteEditor {
         { key: 'Mod-i', run: toggleWrap('*') },
         { key: 'Mod-e', run: toggleWrap('`') },
         { key: 'Mod-Shift-x', run: toggleWrap('~~') },
+        // (Ctrl+= and Ctrl+Shift+= are the window's zoom, as in a browser, and Ctrl+, is Preferences)
+        { key: 'Mod-.', run: (v) => toggleInline(v, 'sup') },
+        { key: 'Mod-Shift-.', run: (v) => toggleInline(v, 'sub') },
         { key: 'Mod-k', run: insertLink },
         { key: 'Mod-Alt-v', run: insertViewBlock },
         {

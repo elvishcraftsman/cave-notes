@@ -368,6 +368,23 @@ export class Controller {
   readonly atBottom = signal(true);
   /** bumped (debounced) whenever the index changed, so views re-run their queries */
   readonly viewTick = signal(0);
+  /**
+   * The database view being worked with: the one last clicked in, or the first drawn on the open page. The Find pane
+   * searches its records. Set by the view itself (see ViewBlock).
+   */
+  readonly activeView = signal<ActiveView | null>(null);
+  /** The record chosen in a view (a click anywhere on it): the Preview pane shows it. */
+  readonly record = signal<ChosenRecord | null>(null);
+  /** A record picked in the Find pane, for its view to bring into sight (the view clears it once it has). */
+  readonly revealRecord = signal<{ viewId: string; key: string; index: number | null } | null>(null);
+
+  /** Make a record the chosen one (and its view the active one). */
+  chooseRecord(view: ActiveView, row: Row, key: string): void {
+    if (this.activeView.value?.id !== view.id) this.activeView.value = view;
+    const cur = this.record.value;
+    if (cur && cur.viewId === view.id && cur.key === key && cur.row === row) return;
+    this.record.value = { viewId: view.id, key, row, view };
+  }
   /** bumped when the source of an embed (`![[…]]`) was edited, so every embed redraws */
   readonly embedTick = signal(0);
   private viewTickTimer: ReturnType<typeof setTimeout> | null = null;
@@ -380,7 +397,7 @@ export class Controller {
   /** which pane of the left sidebar each tab was showing (true: search), so a tab comes back to its own */
   private readonly tabSearchPane = new Map<string, boolean>();
   /** which right-sidebar pane (outline or links) each tab last had open */
-  private readonly tabRightPane = new Map<string, 'outline' | 'links' | 'annotations'>();
+  private readonly tabRightPane = new Map<string, Settings['rightTab']>();
   /** which sidebars each tab had open, and how wide: a tab (and a window) keeps its own; a new tab starts like the one it came from */
   /** which branches of the page tree each tab had open: tabs of one workspace do not share them, and a new tab starts with its source's */
   private readonly tabExpanded = new Map<string, string[]>();
@@ -1097,7 +1114,7 @@ export class Controller {
     if (this.editor) this.annotations.value = this.editor.annotations();
   }
 
-  setRightTab(rightTab: 'outline' | 'links' | 'annotations'): void {
+  setRightTab(rightTab: Settings['rightTab']): void {
     this.patchSettings({ rightTab });
   }
   setWidths(leftWidth: number, rightWidth: number): void {
@@ -6809,4 +6826,33 @@ function slidePreview(line: number, text: string): { line: number; title: string
     else if (raw.trim() !== '' && !/^(?:---+|\*\*\*+|\+\+\+)$/.test(raw.trim()) && !/^:::/.test(raw.trim())) rest.push(plain(raw.replace(/^#{1,6}\s+/, '')));
   }
   return { line, title, body: rest.filter(Boolean).slice(0, 3).join(' · ') };
+}
+
+/** A database view as the side panes see it (see `Controller.activeView`). */
+export interface ActiveView {
+  /** stays the same while the view is on screen */
+  id: string;
+  /** the page it is drawn in (a view file, or a page with ```view blocks) */
+  page: string | null;
+  /** what to call it: its name, else the page's */
+  label: string;
+  /** the query it runs, `$this` worked out, in the order it shows its records (grouping first) */
+  query: string;
+  /** the same without any sort: what Find narrows */
+  findQuery: string;
+  /** records per page of the view (0: all at once), to bring a found record into sight */
+  pageSize: number;
+  /** what the Preview pane needs to draw a record's properties the way the view does */
+  config: import('@cave-notes/ui-views').ViewConfig;
+  columns: string[];
+  update: (patch: Record<string, unknown>) => void;
+}
+
+/** The record chosen in a view (see `Controller.record`). */
+export interface ChosenRecord {
+  viewId: string;
+  /** the row's key: its path, with the workspace in front for a page of another workspace */
+  key: string;
+  row: Row;
+  view: ActiveView;
 }

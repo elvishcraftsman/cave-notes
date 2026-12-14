@@ -26,6 +26,8 @@ function inline(items: Inline[]): string {
       let h = esc(i.text);
       if (i.code) h = `<code>${h}</code>`;
       if (i.strike) h = `<s>${h}</s>`;
+      if (i.sup) h = `<sup>${h}</sup>`;
+      if (i.sub) h = `<sub>${h}</sub>`;
       if (i.italic) h = `<em>${h}</em>`;
       if (i.bold) h = `<strong>${h}</strong>`;
       if (i.hl !== undefined) h = `<mark class="hl">${h}</mark>`;

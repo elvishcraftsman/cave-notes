@@ -38,6 +38,7 @@ The right sidebar (`Shift+F9`) has tabs:
 - **Outline**: the headings of the page; click one to go there. Numbered lists are listed too, in a lighter colour (a preference turns this off).
 - **Links**: the pages and web addresses this page links to, the pages that link to it, and links into other workspaces.
 - **Notes**: the highlights and comments of the page, when it has any; see [Highlights and comments](../writing/comments.md).
+- **Preview** and **Find**: on a page with database views, the record chosen in a view and a search through all of a view's records; see [Choosing a record](../organizing/views.md#choosing-a-record-preview-and-find). A view file has only these two tabs.
 
 At the bottom it counts the words of the page (or of the selection) and, when the page names an export style, its pages.
 

@@ -11,7 +11,10 @@ import { insertBlock, isHierarchical, itemOnLine, listBlockIndent, listOp, makeH
  * it highlights `activeFormats` and a click runs `toggleInline` or `toggleBlock`.
  */
 
-export type InlineFormat = 'bold' | 'italic' | 'strike' | 'code' | 'link';
+export type InlineFormat = 'bold' | 'italic' | 'strike' | 'code' | 'link' | 'sup' | 'sub';
+/** Formats that Markdown has no mark for, written as the HTML tags that Markdown allows in text: `x<sup>2</sup>`, `H<sub>2</sub>O`. */
+type TagFormat = 'sup' | 'sub';
+type MarkFormat = Exclude<InlineFormat, TagFormat>;
 export type BlockFormat =
   | 'paragraph'
   | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
@@ -26,11 +29,11 @@ export interface ActiveFormats {
   block: Set<BlockFormat>;
 }
 
-const INLINE_NODE: Record<InlineFormat, string> = { bold: 'StrongEmphasis', italic: 'Emphasis', strike: 'Strikethrough', code: 'InlineCode', link: 'Link' };
-const INLINE_MARK: Record<InlineFormat, string> = { bold: 'EmphasisMark', italic: 'EmphasisMark', strike: 'StrikethroughMark', code: 'CodeMark', link: 'LinkMark' };
+const INLINE_NODE: Record<MarkFormat, string> = { bold: 'StrongEmphasis', italic: 'Emphasis', strike: 'Strikethrough', code: 'InlineCode', link: 'Link' };
+const INLINE_MARK: Record<MarkFormat, string> = { bold: 'EmphasisMark', italic: 'EmphasisMark', strike: 'StrikethroughMark', code: 'CodeMark', link: 'LinkMark' };
 
 /** The innermost node of `format` that contains the whole selection range, if there is one. */
-function inlineNodeAt(state: EditorState, format: InlineFormat, from: number, to: number): SyntaxNode | null {
+function inlineNodeAt(state: EditorState, format: MarkFormat, from: number, to: number): SyntaxNode | null {
   const tree = syntaxTree(state);
   const name = INLINE_NODE[format];
   for (let n: SyntaxNode | null = tree.resolveInner(from, 1); n; n = n.parent) {
@@ -94,7 +97,8 @@ function blockFormatsOfLine(state: EditorState, lineNumber: number): Set<BlockFo
 export function activeFormats(state: EditorState): ActiveFormats {
   const inline = new Set<InlineFormat>();
   const main = state.selection.main;
-  for (const f of Object.keys(INLINE_NODE) as InlineFormat[]) if (inlineNodeAt(state, f, main.from, main.to)) inline.add(f);
+  for (const f of Object.keys(INLINE_NODE) as MarkFormat[]) if (inlineNodeAt(state, f, main.from, main.to)) inline.add(f);
+  for (const f of ['sup', 'sub'] as const) if (tagPairAt(state, f, main.from, main.to)) inline.add(f);
   let block = null as Set<BlockFormat> | null;
   for (const n of selectedLineNumbers(state)) {
     if (state.doc.line(n).text.trim() === '' && selectedLineNumbers(state).length > 1) continue;
@@ -119,8 +123,66 @@ function wordAround(state: EditorState, pos: number): { from: number; to: number
   return a < b ? { from: a, to: b } : null;
 }
 
+/**
+ * The `<sup>…</sup>` (or `<sub>…</sub>`) around a selection on one line: where its two tags are. Only the exact tags
+ * count (no attributes), and the nearest pair: a tag closed before the selection, or opened after it, is not around it.
+ */
+export function tagPairAt(state: EditorState, tag: TagFormat, from: number, to: number): { open: number; close: number } | null {
+  const line = state.doc.lineAt(from);
+  if (to > line.to) return null;
+  const text = line.text;
+  const a = from - line.from;
+  const b = to - line.from;
+  const openTag = `<${tag}>`;
+  const closeTag = `</${tag}>`;
+  // the nearest opening tag at or before the selection, and the first closing tag after it, which must reach past the
+  // selection (a cursor right after the closing tag still counts)
+  const open = text.lastIndexOf(openTag, a);
+  if (open < 0) return null;
+  const close = text.indexOf(closeTag, open + openTag.length);
+  if (close < 0 || close + closeTag.length < b) return null;
+  return { open: line.from + open, close: line.from + close };
+}
+
+/** Turn superscript or subscript on or off: the tags go round the selection (or the word at the cursor), or come off. */
+function toggleTag(view: EditorView, format: TagFormat): boolean {
+  const { state } = view;
+  const main = state.selection.main;
+  const openTag = `<${format}>`;
+  const closeTag = `</${format}>`;
+  const here = tagPairAt(state, format, main.from, main.to);
+  if (here) {
+    view.dispatch({ changes: [{ from: here.open, to: here.open + openTag.length }, { from: here.close, to: here.close + closeTag.length }], userEvent: 'delete.format', scrollIntoView: true });
+    return true;
+  }
+  // superscript and subscript exclude each other: the other one is switched to this one
+  const other: TagFormat = format === 'sup' ? 'sub' : 'sup';
+  const there = tagPairAt(state, other, main.from, main.to);
+  if (there) {
+    view.dispatch({
+      changes: [{ from: there.open, to: there.open + other.length + 2, insert: openTag }, { from: there.close, to: there.close + other.length + 3, insert: closeTag }],
+      userEvent: 'input.format',
+      scrollIntoView: true,
+    });
+    return true;
+  }
+  let { from, to } = main;
+  if (main.empty) {
+    const w = wordAround(state, main.head);
+    if (w) ({ from, to } = w);
+  }
+  view.dispatch({
+    changes: [{ from, insert: openTag }, { from: to, insert: closeTag }],
+    selection: from === to ? { anchor: from + openTag.length } : EditorSelection.range(from + openTag.length, to + openTag.length),
+    userEvent: 'input.format',
+    scrollIntoView: true,
+  });
+  return true;
+}
+
 /** Turn an inline format on or off for the selection (or the word at the cursor). */
 export function toggleInline(view: EditorView, format: InlineFormat): boolean {
+  if (format === 'sup' || format === 'sub') return toggleTag(view, format);
   const { state } = view;
   const main = state.selection.main;
   const node = inlineNodeAt(state, format, main.from, main.to);

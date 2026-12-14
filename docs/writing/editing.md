@@ -14,8 +14,9 @@ Cave Notes saves as you type. `Ctrl+S` saves at once, if you want to be sure.
 
 ## Formatting
 
-- **Keys:** `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+Shift+X` strike-through, `Ctrl+K` a link.
+- **Keys:** `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+Shift+X` strike-through, `Ctrl+.` superscript, `Ctrl+Shift+.` subscript, `Ctrl+K` a link.
 - **The formatting menu:** select some text, or right-click, for a menu of text styles, headings, lists, quotes, links and comments. What is already applied is highlighted, and choosing it again takes it away.
+- **Superscript and subscript** (x² and x₂ in the menu) are written as the HTML tags Markdown allows in text: `E = mc<sup>2</sup>`, `H<sub>2</sub>O`. The page shows them raised and lowered, and exports to Word, OpenDocument, PDF and HTML keep them. Choosing one on text that has the other switches it. For a numbered note at the foot of the page, use a footnote instead (the page icon, `Ctrl+Alt+F`), which numbers itself.
 - **The slash menu:** type `/` at the start of a line for the same choices, plus things to insert: a table, a database view, a link or an embed, a picture, a diagram, a divider, a page break and a slide.
 
 ## Lists

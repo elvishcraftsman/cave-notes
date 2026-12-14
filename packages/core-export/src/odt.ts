@@ -27,7 +27,7 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
   const spans = new Map<string, string>();
   const spanDefs: string[] = [];
   const spanName = (i: Inline): string | null => {
-    const key = [i.bold ? 'b' : '', i.italic ? 'i' : '', i.strike ? 's' : '', i.code ? 'c' : '', i.link ? 'l' : '', i.hl !== undefined ? 'h' : ''].join('');
+    const key = [i.bold ? 'b' : '', i.italic ? 'i' : '', i.strike ? 's' : '', i.sup ? 'u' : '', i.sub ? 'd' : '', i.code ? 'c' : '', i.link ? 'l' : '', i.hl !== undefined ? 'h' : ''].join('');
     if (!key) return null;
     let n = spans.get(key);
     if (!n) {
@@ -37,6 +37,7 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
         i.bold ? 'fo:font-weight="bold"' : '',
         i.italic ? 'fo:font-style="italic"' : '',
         i.strike ? 'style:text-line-through-style="solid"' : '',
+        i.sup ? 'style:text-position="super 58%"' : i.sub ? 'style:text-position="sub 58%"' : '',
         i.hl !== undefined ? 'fo:background-color="#ffff00"' : '',
         i.code ? `style:font-name="${esc(style.code.font)}" fo:font-size="${pt(style.code.sizePt)}" fo:background-color="${style.code.background}"` : '',
         i.link ? `fo:color="${style.link.color}" ${style.link.underline ? 'style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"' : ''}` : '',

@@ -37,7 +37,9 @@ const ICON_PATHS: Record<IconKey, string> = {
   selectall: 'M2.5 2.5h11v11h-11z M5.5 6h5 M5.5 8h5 M5.5 10h3',
   selecthtml: 'M2.5 2.5h11v11h-11z M6 5.5L4.5 8 6 10.5 M10 5.5L11.5 8 10 10.5',
   copy: 'M5.5 5.5h8v8h-8z M2.5 10.5v-8h8',
-  footnote: 'M2.5 13L6 4.5 9.5 13 M3.7 10h4.6 M11.2 4.3l1.3-.8v4',
+  // a page (folded corner) with its text, the short rule that starts the notes and a note at the foot (not a raised
+  // number: that is superscript's)
+  footnote: 'M3.5 1.5h6.5l2.5 2.5v10.5h-9z M5.5 4.5h3 M5.5 6.8h5 M5.5 10h2.2 M5.5 12.3h5',
   comment: 'M2.5 3.5h11v7h-5.2l-3.1 2.6v-2.6h-2.7z',
   outdent: 'M2.5 3.5h11 M8 7.5h5.5 M8 11.5h5.5 M5.3 6.2L2.5 8.5 5.3 10.8',
 };
@@ -86,6 +88,9 @@ const INLINE: Tool[] = [
   { label: 'Bold', hint: 'Ctrl+B', glyph: { text: 'B', cls: 'cm-glyph-bold' }, inline: 'bold' },
   { label: 'Italic', hint: 'Ctrl+I', glyph: { text: 'I', cls: 'cm-glyph-italic' }, inline: 'italic' },
   { label: 'Strikethrough', hint: 'Ctrl+Shift+X', glyph: { text: 'S', cls: 'cm-glyph-strike' }, inline: 'strike' },
+  // written as <sup>…</sup> and <sub>…</sub>, which Markdown allows in text (the exports make them real superscript and subscript)
+  { label: 'Superscript', hint: 'Ctrl+.', glyph: { text: 'x\u00b2', cls: 'cm-glyph-script' }, inline: 'sup' },
+  { label: 'Subscript', hint: 'Ctrl+Shift+.', glyph: { text: 'x\u2082', cls: 'cm-glyph-script' }, inline: 'sub' },
   { label: 'Code', hint: 'Ctrl+E', icon: 'code', inline: 'code' },
   { label: 'Link', hint: 'Ctrl+K', icon: 'link', inline: 'link' },
   // a reference at the end of the selection and the note itself at the end of the page, with the cursor in it

@@ -279,6 +279,7 @@ export const formatMenuCss = `
 .cm-glyph-bold { font-weight: 800; }
 .cm-glyph-italic { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 600; }
 .cm-glyph-strike { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.cm-glyph-script { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 15px; white-space: nowrap; }
 .cm-glyph-heading { font-weight: 700; font-size: 14px; }
 .cm-format-sub { position: fixed; z-index: 1001; min-width: 190px; padding: 4px; border-radius: 10px;
   background: var(--popover-bg, var(--view-bg)); color: var(--view-fg); border: 1px solid var(--border); box-shadow: 0 4px 18px rgba(0,0,0,.28); }
