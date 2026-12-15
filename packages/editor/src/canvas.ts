@@ -125,7 +125,8 @@ export const canvasFlag = Facet.define<boolean, boolean>({ combine: (v) => v.som
 
 export const canvasTheme = EditorView.baseTheme({
   '&.cm-canvas': { height: '100%', position: 'relative' },
-  // the text stays in the document, out of sight; the canvas covers the editor (CodeMirror's own sheet says `display: flex !important`)
-  '&.cm-canvas .cm-scroller': { display: 'none !important' },
+  // the text stays in the document, out of sight; the canvas covers the editor (CodeMirror's own sheet says `display: flex !important`).
+  // Only the editor's own scroller (`>`): the editors in the cards are inside this one, and must stay visible
+  '&.cm-canvas > .cm-scroller': { display: 'none !important' },
   '.cm-canvas-wrap': { position: 'absolute', inset: '0' },
 });

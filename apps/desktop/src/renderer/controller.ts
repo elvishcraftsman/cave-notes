@@ -587,7 +587,12 @@ export class Controller {
   private readonly sourcePages = new Set<string>();
 
   private isSourcePage(path: string): boolean {
-    return this.sourcePages.has(path) && this.isMarkdownPage(path);
+    return this.sourcePages.has(path) && this.canShowSource(path);
+  }
+
+  /** A page that the code button can show as its text: a Markdown page, or a view file (its settings and properties as text). */
+  canShowSource(path: string): boolean {
+    return this.isMarkdownPage(path) || (this.isViewFilePage(path) && !this.readOnlyPages);
   }
 
   /** A Markdown page: not a settings file, canvas, view file or the documentation (what can be shown as its source). */
@@ -599,20 +604,48 @@ export class Controller {
   toggleSourceView(): void {
     const ed = this.editorRef;
     const cur = this.current.value;
-    if (!ed || !cur?.exists || !this.isMarkdownPage(cur.path)) return;
+    if (!ed || !cur?.exists || !this.canShowSource(cur.path)) return;
     if (this.sourcePages.has(cur.path)) this.sourcePages.delete(cur.path);
     else this.sourcePages.add(cur.path);
     const text = ed.text();
     const at = ed.state.selection.main.head;
     const place = ed.scrollSnapshot();
     // the text as it is now (saved or not: the save that is due still happens), in the other view, at the same place
-    ed.load(text, { source: this.isSourcePage(cur.path) });
+    ed.load(text, { source: this.isSourcePage(cur.path), viewFile: this.isViewFilePage(cur.path) });
     ed.view.dispatch({ selection: { anchor: Math.min(at, ed.state.doc.length) } });
     ed.restoreScroll(place);
     ed.view.focus();
     this.sourceView.value = ed.isSource;
     this.refreshPresentation();
   }
+  /** Show the open view file as its text (the view's "edit as text"), if it is not already. */
+  viewFileAsText(): void {
+    const cur = this.current.value;
+    if (cur?.exists && this.isViewFilePage(cur.path) && !this.sourcePages.has(cur.path)) this.toggleSourceView();
+  }
+
+  /**
+   * Add a property to the open view file: show it as text, with a new line at the end of its front matter (after the view's
+   * settings, where a key of the page's own goes) and the cursor on it.
+   */
+  addViewFileProperty(): void {
+    this.viewFileAsText();
+    const ed = this.editorRef;
+    if (!ed?.isSource) return;
+    const doc = ed.state.doc;
+    // the closing --- of the front matter (a view file always has one once it has been opened)
+    let close = -1;
+    if (doc.lines > 1 && doc.line(1).text.trimEnd() === '---') {
+      for (let n = 2; n <= doc.lines; n++) if (/^(---|\.\.\.)\s*$/.test(doc.line(n).text)) { close = doc.line(n).from; break; }
+    }
+    if (close < 0) {
+      ed.view.dispatch({ changes: { from: 0, insert: '---\n\n---\n' }, selection: { anchor: 4 }, scrollIntoView: true, userEvent: 'input' });
+    } else {
+      ed.view.dispatch({ changes: { from: close, insert: '\n' }, selection: { anchor: close }, scrollIntoView: true, userEvent: 'input' });
+    }
+    ed.view.focus();
+  }
+
   /** Give the editor the list styles of the preferences. */
   private applyListOptions(): void {
     const s = this.settings.value;

@@ -119,6 +119,8 @@ export class CanvasView {
   private readonly world: HTMLElement;
   private readonly svg: SVGSVGElement;
   private readonly edgeLayer: SVGGElement;
+  /** The ends of the selected arrow, drawn above every card so that a press on one picks up the end, not a card under it. */
+  private readonly endSvg: SVGSVGElement;
   private readonly overlay: HTMLElement;
   private readonly toolbar: HTMLElement;
   private readonly rubberEl: HTMLElement;
@@ -181,6 +183,8 @@ export class CanvasView {
     this.svg.innerHTML = '<defs><marker id="cv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>';
     this.edgeLayer = d.createElementNS('http://www.w3.org/2000/svg', 'g');
     this.svg.append(this.edgeLayer);
+    this.endSvg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.endSvg.setAttribute('class', 'cv-edges cv-edge-ends');
     this.overlay = d.createElement('div');
     this.overlay.className = 'cv-overlay';
     this.toolbar = d.createElement('div');
@@ -189,7 +193,7 @@ export class CanvasView {
     this.rubberEl = d.createElement('div');
     this.rubberEl.className = 'cv-rubber';
     this.rubberEl.hidden = true;
-    this.world.append(this.svg);
+    this.world.append(this.svg, this.endSvg);
     this.root.append(this.world, this.rubberEl, this.toolbar, this.overlay, this.palette(), this.zoomControls());
     parent.append(this.root);
     this.bind();
@@ -482,6 +486,7 @@ export class CanvasView {
     [...groups].sort((a, b) => b.width * b.height - a.width * a.height).forEach((g, i) => zOf.set(g.id, i + 1));
     let order = groups.length;
     for (const n of this.canvas.nodes) if (n.type !== 'group') zOf.set(n.id, ++order);
+    this.endSvg.style.zIndex = String(order + 1);
     for (const n of this.canvas.nodes) {
       seen.add(n.id);
       let rec = this.els.get(n.id);
@@ -717,6 +722,7 @@ export class CanvasView {
     const ns = 'http://www.w3.org/2000/svg';
     const r = 7 / this.vp.zoom;
     const frag: SVGElement[] = [];
+    const top: SVGElement[] = [];
     const moving = this.mode.kind === 'reconnect' ? this.mode.edge : null;
     for (const e of this.canvas.edges) {
       const ends = this.edgeEnds(e);
@@ -783,8 +789,13 @@ export class CanvasView {
         t.textContent = e.label;
         g.append(t);
       }
-      // the ends of a selected arrow can be picked up and put on another card or another side
+      // the ends of a selected arrow can be picked up and put on another card or another side; they lie above the cards (in a
+      // layer of their own, in a group that names the arrow), so a card or its dots beside an end never take the press
       if (selected && this.selection.size === 1 && !this.readOnly) {
+        const eg = d.createElementNS(ns, 'g');
+        eg.setAttribute('class', 'cv-edge-end-group');
+        eg.dataset.edge = e.id;
+        top.push(eg);
         for (const end of ['from', 'to'] as const) {
           const at = end === 'from' ? ends.geo.from : ends.geo.to;
           const c = d.createElementNS(ns, 'circle');
@@ -793,7 +804,7 @@ export class CanvasView {
           c.setAttribute('cy', String(at.y));
           c.setAttribute('r', String(r));
           c.dataset.end = end;
-          g.append(c);
+          eg.append(c);
         }
       }
       frag.push(g);
@@ -831,6 +842,7 @@ export class CanvasView {
       }
     }
     this.edgeLayer.replaceChildren(...frag);
+    this.endSvg.replaceChildren(...top);
   }
 
   private selectionRect(): Rect | null {

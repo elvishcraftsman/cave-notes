@@ -475,6 +475,11 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         <input ref={fileInput} type="file" accept=".csv,text/csv" hidden data-import-csv onChange={(e) => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; (e.currentTarget as HTMLInputElement).value = ''; if (f) void importCsv(f); }} />
         {!api.readOnly && <button class="icon-button small vb-csv" title="Import records from a CSV file" aria-label="Import from CSV" onClick={() => fileInput.current?.click()}><Icon name="upload" size={13} /></button>}
         <button class="icon-button small vb-csv" title="Export all rows as CSV" aria-label="Export as CSV" data-export-csv onClick={() => void exportCsv()}><Icon name="download" size={13} /></button>
+        {fill && !api.readOnly && (
+          <button class="icon-button small vb-add-props" title="Add properties to this view file (they go in its front matter, beside the view's settings)" aria-label="Add properties" data-add-properties onClick={() => ctl.addViewFileProperty()}>
+            <Icon name="tag" size={13} />
+          </button>
+        )}
         <button class="icon-button small" title="Edit settings as text" aria-label="Edit view settings" onClick={() => api.edit()}>
           <Icon name="code" size={13} />
         </button>
@@ -702,7 +707,8 @@ export function createViewFileHost(ctl: Controller): ViewFileEditorHost {
       const paint = (): void => {
         const blockApi: ViewBlockApi = {
           updateSource: (next) => { if (!api.readOnly) api.setText(withViewFileConfig(current, next)); },
-          edit: () => api.edit(),
+          // as text in the same way as the code button at the top left does (and back with it)
+          edit: () => ctl.viewFileAsText(),
           remove: () => ctl.toast('Delete a view file from the page tree.'),
           readOnly: api.readOnly,
         };

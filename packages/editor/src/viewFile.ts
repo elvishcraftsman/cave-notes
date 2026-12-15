@@ -1,4 +1,4 @@
-import { type Extension, Annotation, Facet } from '@codemirror/state';
+import { type Extension, Annotation, Facet, StateEffect, StateField } from '@codemirror/state';
 import { type ViewUpdate, EditorView, ViewPlugin } from '@codemirror/view';
 import { redo, undo } from '@codemirror/commands';
 import { textDiff } from './canvas';
@@ -32,6 +32,21 @@ export interface ViewFileModeOptions {
 
 /** Marks the transactions the view itself made, so that they are not drawn again from the text. */
 const fromViewFile = Annotation.define<boolean>();
+
+/** Show the file's text (true) or the view (false). */
+const setRaw = StateEffect.define<boolean>();
+/**
+ * Whether the file's text is shown. It is state, given to the editor as a class through `editorAttributes`: a class put on
+ * the editor by hand is wiped by CodeMirror the next time it writes its own (when the focus moves, say).
+ */
+const rawField = StateField.define<boolean>({
+  create: () => false,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setRaw)) value = e.value;
+    return value;
+  },
+  provide: (f) => EditorView.editorAttributes.from(f, (on): Record<string, string> => (on ? { class: 'cm-viewfile-raw' } : {})),
+});
 
 class ViewFilePlugin {
   private readonly wrap: HTMLElement;
@@ -75,7 +90,7 @@ class ViewFilePlugin {
   }
 
   private raw(on: boolean): void {
-    this.view.dom.classList.toggle('cm-viewfile-raw', on);
+    this.view.dispatch({ effects: setRaw.of(on) });
     if (on) this.view.focus();
   }
 
@@ -100,6 +115,7 @@ export const viewFileFlag = Facet.define<boolean, boolean>({ combine: (v) => v.s
 /** Show the document as a view that fills the editor. */
 export function viewFileMode(o: ViewFileModeOptions): Extension {
   return [
+    rawField,
     ViewPlugin.define((view) => new ViewFilePlugin(view, o)),
     EditorView.editorAttributes.of({ class: 'cm-viewfile' }),
     viewFileFlag.of(true),
@@ -110,11 +126,12 @@ export function viewFileMode(o: ViewFileModeOptions): Extension {
 export const viewFileTheme = EditorView.baseTheme({
   '&.cm-viewfile': { height: '100%', position: 'relative' },
   // the text stays in the document, out of sight, until the file is edited as text (CodeMirror's own sheet says
-  // `display: flex !important`, so these must be important too)
-  '&.cm-viewfile .cm-scroller': { display: 'none !important' },
-  '&.cm-viewfile.cm-viewfile-raw .cm-scroller': { display: 'flex !important' },
+  // `display: flex !important`, so these must be important too). Only the editor's own parts (`>`): an editor drawn inside
+  // the view is a descendant too, and must not be hidden with it
+  '&.cm-viewfile > .cm-scroller': { display: 'none !important' },
+  '&.cm-viewfile.cm-viewfile-raw > .cm-scroller': { display: 'flex !important' },
   '.cm-viewfile-wrap': { position: 'absolute', inset: '0', overflow: 'auto', padding: '0' },
-  '&.cm-viewfile.cm-viewfile-raw .cm-viewfile-wrap': { display: 'none' },
+  '&.cm-viewfile.cm-viewfile-raw > .cm-viewfile-wrap': { display: 'none' },
   '.cm-viewfile-back': { display: 'none', position: 'absolute', top: '8px', right: '12px', zIndex: '5' },
-  '&.cm-viewfile.cm-viewfile-raw .cm-viewfile-back': { display: 'inline-flex' },
+  '&.cm-viewfile.cm-viewfile-raw > .cm-viewfile-back': { display: 'inline-flex' },
 });

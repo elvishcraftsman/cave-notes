@@ -680,7 +680,7 @@ export class NoteEditor {
    * `early`: a Markdown page shown before its workspace is open (see `earlyMode`).
    */
   createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false, early = false, source = false): EditorState {
-    if (source && !plain && !canvas && !viewFile) {
+    if (source && !plain && !canvas) {
       this.sourceExtensions ??= this.buildPlainExtensions(true);
       return EditorState.create({ doc, extensions: readOnly ? [this.sourceExtensions, EditorState.readOnly.of(true)] : this.sourceExtensions });
     }

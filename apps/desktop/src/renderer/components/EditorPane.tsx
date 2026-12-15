@@ -345,11 +345,13 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
             <Icon name="menu" />
           </button>
         )}
-        {showEditor && !!cur?.exists && !ctl.quick.value && ctl.isMarkdownPage(cur.path) && (
+        {showEditor && !!cur?.exists && !ctl.quick.value && ctl.canShowSource(cur.path) && (
           <button
             class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''}`}
-            title={ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source'}
-            aria-label={ctl.sourceView.value ? 'Show the page' : 'Show the Markdown source'}
+            title={/\.view$/i.test(cur.path)
+              ? (ctl.sourceView.value ? 'Show as a view' : 'Show the view file as text: its settings and properties')
+              : (ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source')}
+            aria-label={ctl.sourceView.value ? (/\.view$/i.test(cur.path) ? 'Show as a view' : 'Show the page') : (/\.view$/i.test(cur.path) ? 'Show the view file as text' : 'Show the Markdown source')}
             aria-pressed={ctl.sourceView.value}
             onClick={() => ctl.toggleSourceView()}
           >

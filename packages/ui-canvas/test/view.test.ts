@@ -559,6 +559,18 @@ describe('moving the end of an arrow', () => {
     expect(parent.querySelectorAll('.cv-edge-end')).toHaveLength(0);
   });
 
+  it('the ends of a selected arrow lie above every card', () => {
+    view.destroy();
+    open(edged());
+    view.select(['e']);
+    const layer = parent.querySelector('.cv-edge-ends') as SVGSVGElement;
+    expect(layer.querySelectorAll('.cv-edge-end')).toHaveLength(2);
+    const cards = [...parent.querySelectorAll<HTMLElement>('.cv-node')].map((n) => Number(n.style.zIndex));
+    expect(Number(layer.style.zIndex)).toBeGreaterThan(Math.max(...cards));
+    // a press on an end still says which arrow it belongs to
+    expect(layer.querySelector('.cv-edge-end')!.closest<SVGElement>('[data-edge]')!.dataset.edge).toBe('e');
+  });
+
   it('dragging the arrowhead onto another card, at the side picked, moves that end', () => {
     view.destroy();
     open(edged());
