@@ -1,12 +1,12 @@
-import type { ComponentChildren, JSX } from 'preact';
+import { Fragment, type ComponentChildren, type JSX } from 'preact';
 import { frameObserver } from '@cave-notes/editor';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import YAML from 'yaml';
-import { PAGE_CM, SLIDE_PT, paginate, cropFractions, formatLen, parseDoc, pxToLen, type Fractions, type ImageRef, type Unit, type DiagramImage, parseStyleSetsYaml, renderHtml, stringifyStyleSets, type StyleSet } from '@cave-notes/core-export';
+import { PAGE_CM, SLIDE_PT, paginate, cropFractions, formatLen, parseDoc, pxToLen, type Fractions, type ImageRef, type Unit, type DiagramImage, parseStyleSetsYaml, renderHtml, stringifyStyleSets, withoutSlides, type StyleSet } from '@cave-notes/core-export';
 import { logLinesOfDay } from '../logText';
 import { latestOnly } from '../latestOnly';
-import { exportDiagrams } from '../diagrams/mermaid';
-import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, IgnoreSuggestion, LogSource, PermissionPrompt, PermissionStatus, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
+import { exportDiagrams } from '../diagrams/exportImages';
+import type { ConflictMerge, ExternalOpen, FontKind, PluginAsk, FontSizes, FontStyle, HistoryEntry, IgnoreFileInfo, IgnoreSuggestion, InstalledPluginInfo, LogSource, PluginSettingsPage, PermissionPrompt, PermissionStatus, WindowDefaults, TreeItem, YamlSection } from '../../shared/api';
 import { AUTO_FONT_SIZE, type Controller, type DialogSpec, type HelpPage, type NewPageMode } from '../controller';
 import { HELP_TOPICS } from '../helpTopics';
 import { ACCENT_FAMILIES, familyColor, familyOf } from '../color';
@@ -666,12 +666,21 @@ function IgnoreFilesPage({ ctl }: { ctl: Controller }): JSX.Element {
 interface PrefsPage {
   id: string;
   title: string;
+  /** a small heading in the list, above the first page of each group */
+  group?: string;
   body: JSX.Element;
 }
 
 /** Preferences in categories: a list of them on the left, the chosen one on the right (above the page on a narrow window). */
 function PrefsLayout({ pages, initial }: { pages: PrefsPage[]; initial?: string }): JSX.Element {
   const [cur, setCur] = useState(pages.some((p) => p.id === initial) ? initial! : pages[0]!.id);
+  // a page that is asked for may come a moment later than the window (those of plugins do)
+  const asked = useRef(initial);
+  useEffect(() => {
+    if (!asked.current || !pages.some((p) => p.id === asked.current)) return;
+    setCur(asked.current);
+    asked.current = undefined;
+  }, [pages.length]);
   const page = pages.find((p) => p.id === cur) ?? pages[0]!;
   const nav = useRef<HTMLElement>(null);
   const onKey = (e: KeyboardEvent): void => {
@@ -681,17 +690,96 @@ function PrefsLayout({ pages, initial }: { pages: PrefsPage[]; initial?: string 
     e.preventDefault();
     const next = pages[(to + pages.length) % pages.length]!;
     setCur(next.id);
-    nav.current?.querySelector<HTMLElement>(`[data-page="${next.id}"]`)?.focus();
+    nav.current?.querySelector<HTMLElement>(`[data-page="${CSS.escape(next.id)}"]`)?.focus();
   };
   return (
     <div class="prefs-layout">
       <nav class="prefs-nav" ref={nav} role="tablist" aria-orientation="vertical" aria-label="Preference categories" onKeyDown={onKey}>
-        {pages.map((p) => (
-          <button key={p.id} role="tab" data-page={p.id} class={p.id === page.id ? 'on' : ''} aria-selected={p.id === page.id} tabIndex={p.id === page.id ? 0 : -1} onClick={() => setCur(p.id)}>{p.title}</button>
+        {pages.map((p, i) => (
+          <Fragment key={p.id}>
+            {p.group && p.group !== pages[i - 1]?.group && <span class="prefs-group" role="presentation">{p.group}</span>}
+            <button role="tab" data-page={p.id} class={p.id === page.id ? 'on' : ''} aria-selected={p.id === page.id} tabIndex={p.id === page.id ? 0 : -1} onClick={() => { asked.current = undefined; setCur(p.id); }}>{p.title}</button>
+          </Fragment>
         ))}
       </nav>
       <div class="prefs" role="tabpanel" aria-label={page.title}>{page.body}</div>
     </div>
+  );
+}
+
+/** The page of Preferences that belongs to an installed plugin. */
+const pluginPrefsPage = (folder: string): string => `plugin:${folder}`;
+
+/** The pages of the plugins that have settings, for those installed in the app or in the workspace. */
+function pluginPages(ctl: Controller, where: 'app' | 'workspace'): PrefsPage[] {
+  return ctl.installedPlugins.value
+    .filter((i) => i.where === where && i.hasSettings)
+    .map((i) => ({ id: pluginPrefsPage(i.folder), group: 'Plugins', title: i.name, body: <PluginSettingsBody key={`${where}/${i.folder}`} ctl={ctl} plugin={i} /> }));
+}
+
+/** A text or number field of a plugin's settings: kept when it is left (or with Enter), not at every letter. */
+function SettingInput({ id, number, value, min, max, onCommit }: { id: string; number: boolean; value: string; min: number | null; max: number | null; onCommit: (v: string) => void }): JSX.Element {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  // closing the window with Escape or Done takes the field away before it is "left"
+  const latest = useRef({ text, value, onCommit });
+  latest.current = { text, value, onCommit };
+  useEffect(() => () => { if (latest.current.text !== latest.current.value) latest.current.onCommit(latest.current.text); }, []);
+  const commit = (): void => { if (text !== value) onCommit(text); };
+  return (
+    <input id={id} type={number ? 'number' : 'text'} step={number ? 'any' : undefined} min={min ?? undefined} max={max ?? undefined} value={text} spellcheck={false}
+      onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
+  );
+}
+
+/** A plugin's page in Preferences, made from the `settings:` of its plugin.yaml. */
+function PluginSettingsBody({ ctl, plugin }: { ctl: Controller; plugin: InstalledPluginInfo }): JSX.Element {
+  const [page, setPage] = useState<PluginSettingsPage | null | undefined>(undefined);
+  const [error, setError] = useState<{ name: string | null; text: string } | null>(null);
+  useEffect(() => {
+    void ctl.pluginSettings(plugin).then(setPage);
+  }, []);
+  const save = async (name: string | null, values: Record<string, string | number | boolean> | null): Promise<void> => {
+    const r = await ctl.setPluginSettings(plugin, values);
+    if (r.ok) setPage(r.page);
+    setError(r.ok ? null : { name, text: r.error });
+  };
+  if (page === undefined) return <p class="pref-hint">Loading…</p>;
+  if (page === null) return <p class="pref-hint">This plugin has no settings.</p>;
+  const changed = page.fields.some((f) => f.type !== 'info' && page.values[f.name] !== (f.default ?? (f.type === 'boolean' ? false : f.type === 'select' ? f.options?.[0] : '')));
+  return (
+    <section class="plugin-settings">
+      <h3>{plugin.name}</h3>
+      {page.description && <p class="pref-hint">{page.description}</p>}
+      {page.fields.map((f) => {
+        const id = `ps-${plugin.folder}-${f.name}`.replace(/[^\w-]/g, '_');
+        if (f.type === 'info') return <p key={f.name} class="pref-hint">{f.label}</p>;
+        if (f.type === 'boolean') return <Switch key={f.name} label={f.label} {...(f.hint ? { hint: f.hint } : {})} checked={page.values[f.name] === true} onChange={(v) => void save(f.name, { [f.name]: v })} />;
+        return (
+          <div key={f.name}>
+            <label class="pref-field" for={id}>
+              <span class="pref-text">
+                <span class="pref-label">{f.label}</span>
+                {f.hint && <span class="pref-hint">{f.hint}</span>}
+              </span>
+              {f.type === 'select' ? (
+                <select id={id} value={String(page.values[f.name])} onChange={(e) => void save(f.name, { [f.name]: (e.currentTarget as HTMLSelectElement).value })}>
+                  {(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : (
+                <SettingInput id={id} number={f.type === 'number'} value={String(page.values[f.name] ?? '')} min={f.min} max={f.max} onCommit={(v) => void save(f.name, { [f.name]: v })} />
+              )}
+            </label>
+            {error?.name === f.name && <p class="field-error" role="alert">{error.text}</p>}
+          </div>
+        );
+      })}
+      {error?.name === null && <p class="field-error" role="alert">{error.text}</p>}
+      <p class="pref-hint">{plugin.where === 'app' ? 'These settings are for every workspace on this computer.' : 'These settings are kept in this workspace, so they follow your notes to other computers.'}</p>
+      <div class="dialog-actions start">
+        <button type="button" class="pill-button" disabled={!changed} onClick={() => void save(null, null)}>Reset to Defaults</button>
+      </div>
+    </section>
   );
 }
 
@@ -743,6 +831,7 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
   const [displays, setDisplays] = useState<Array<{ id: string; label: string; primary: boolean; width: number; height: number; hasApp: boolean }>>([]);
   useEffect(() => {
     void ctl.listDisplays().then(setDisplays).catch(() => undefined);
+    void ctl.refreshInstalledPlugins();
   }, []);
   const nt = ctl.noteTypes.value;
   const [ownTypes, setOwnTypes] = useState('');
@@ -1168,7 +1257,7 @@ function PreferencesDialog({ ctl, first, page }: { ctl: Controller; first: 'app'
         <button role="tab" class={tab === 'app' ? 'on' : ''} aria-selected={tab === 'app'} onClick={() => setTab('app')}>App Preferences</button>
         <button role="tab" class={tab === 'workspace' ? 'on' : ''} aria-selected={tab === 'workspace'} disabled={!ws} title={ws ? `Preferences of “${ws.name}”` : 'Open a workspace first'} onClick={() => setTab('workspace')}>Workspace Preferences</button>
       </div>
-      {tab === 'workspace' && ws ? <WorkspacePrefs ctl={ctl} root={ws.root} appTypes={{ types, create }} /> : <PrefsLayout key="app" initial={page} pages={appPages.filter((p) => p.id !== 'presentations' || ctl.caps.windows)} />}
+      {tab === 'workspace' && ws ? <WorkspacePrefs ctl={ctl} root={ws.root} appTypes={{ types, create }} {...(first === 'workspace' && page ? { initial: page } : {})} /> : <PrefsLayout key="app" initial={page} pages={[...appPages.filter((p) => p.id !== 'presentations' || ctl.caps.windows), ...pluginPages(ctl, 'app')]} />}
       <div class="dialog-actions">
         <button class="pill-button suggested" onClick={() => ctl.closeDialog()}>Done</button>
       </div>
@@ -1418,7 +1507,7 @@ function IconPicker({ value, onPick }: { value: string | null; onPick: (name: st
 }
 
 /** Everything that belongs to the open workspace: how it looks, which files are notes, and its YAML. */
-function WorkspacePrefs({ ctl, root, appTypes }: { ctl: Controller; root: string; appTypes: { types: string; create: string } }): JSX.Element {
+function WorkspacePrefs({ ctl, root, appTypes, initial }: { ctl: Controller; root: string; appTypes: { types: string; create: string }; initial?: string }): JSX.Element {
   const look = ctl.looks.value[root] ?? { color: null, icon: null, fontStyle: null, fontSizes: { sans: null, serif: null, mono: null } };
   const app = ctl.settings.value;
   const name = ctl.nameOf(root) ?? 'Workspace';
@@ -1441,6 +1530,7 @@ function WorkspacePrefs({ ctl, root, appTypes }: { ctl: Controller; root: string
   }, [nt?.own?.exts.join(','), nt?.effective.exts.join(',')]);
   return (
     <PrefsLayout
+      {...(initial ? { initial } : {})}
       pages={[
         {
           id: 'look',
@@ -1521,6 +1611,7 @@ function WorkspacePrefs({ ctl, root, appTypes }: { ctl: Controller; root: string
             </section>
           ),
         },
+        ...pluginPages(ctl, 'workspace'),
       ]}
     />
   );
@@ -2068,7 +2159,9 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
   const [format, setFormat] = useState<'docx' | 'odt' | 'pdf'>(s.exportFormat);
   // a page that is not a presentation but has `::: slide` blocks: export the page, its slides, or both (one PDF)
   const hasSlides = ctl.slideMode.value === 'blocks';
-  const [what, setWhat] = useState<'page' | 'slides' | 'both'>('page');
+  const [what, setWhat] = useState<'page' | 'text' | 'slides' | 'both'>('page');
+  // a page is exported without its slides, unless they are asked for as part of its text
+  const pageText = useMemo(() => (hasSlides && what !== 'text' ? withoutSlides(markdown) : markdown), [markdown, hasSlides, what === 'text']);
   const [slideFormat, setSlideFormat] = useState<'pdf' | 'html'>('pdf');
   const [busy, setBusy] = useState(false);
   const [pages, setPages] = useState<number | null>(null);
@@ -2077,10 +2170,10 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
   const [diagrams, setDiagrams] = useState<Record<string, DiagramImage>>({});
   useEffect(() => {
     let live = true;
-    void exportDiagrams(markdown).then((d) => { if (live) setDiagrams(d); }, () => undefined);
+    void exportDiagrams(ctl, pageText).then((d) => { if (live) setDiagrams(d); }, () => undefined);
     return () => { live = false; };
-  }, [markdown]);
-  const blocks = useMemo(() => parseDoc(markdown, { diagrams }), [markdown, diagrams]);
+  }, [pageText]);
+  const blocks = useMemo(() => parseDoc(pageText, { diagrams }), [pageText, diagrams]);
   const html = useMemo(() => renderHtml(blocks, chosen, { title, paged: true, css: ctl.fontCss.value }), [blocks, chosen, title, ctl.fontCss.value]);
   const go = async (): Promise<void> => {
     setBusy(true);
@@ -2090,8 +2183,8 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
       if (ok) ctl.closeDialog();
       return;
     }
-    ctl.setPreferences({ exportStyle: chosen.name, ...(what === 'page' ? { exportFormat: format } : {}) });
-    const ok = what === 'both' ? await ctl.exportPageWithSlides({ markdown, title, style: chosen as unknown as Record<string, unknown> }) : await ctl.exportPage({ format, markdown, title, style: chosen as unknown as Record<string, unknown> });
+    ctl.setPreferences({ exportStyle: chosen.name, ...(what !== 'both' ? { exportFormat: format } : {}) });
+    const ok = what === 'both' ? await ctl.exportPageWithSlides({ markdown, title, style: chosen as unknown as Record<string, unknown> }) : await ctl.exportPage({ format, markdown: pageText, title, style: chosen as unknown as Record<string, unknown> });
     // the page remembers the style it was exported in: the next export, and the page count, start with it
     if (ok) await saveTheme();
     setBusy(false);
@@ -2109,10 +2202,11 @@ function ExportDialog({ ctl, markdown, title, path }: { ctl: Controller; markdow
           {hasSlides && (
             <label class="pref-field">
               <span class="pref-label">Export</span>
-              <select aria-label="What to export" value={what} onChange={(e) => setWhat((e.currentTarget as HTMLSelectElement).value as 'page' | 'slides' | 'both')}>
-                <option value="page">The page</option>
-                <option value="slides">The slides</option>
-                <option value="both">The page, with the slides after it</option>
+              <select aria-label="What to export" value={what} onChange={(e) => setWhat((e.currentTarget as HTMLSelectElement).value as 'page' | 'text' | 'slides' | 'both')}>
+                <option value="page">Page only</option>
+                <option value="text">Page with slide text</option>
+                <option value="slides">Slides only</option>
+                <option value="both">Page, then slides</option>
               </select>
             </label>
           )}
@@ -2916,6 +3010,7 @@ function PluginsDialog({ ctl }: { ctl: Controller }): JSX.Element {
                   <span class="pref-label">{i.name}</span>
                   <span class="pref-hint">Version {i.version} · {i.scope === 'app' ? 'the whole app' : i.scope === 'shared' ? 'this workspace, shared' : 'this workspace'}</span>
                 </span>
+                {i.hasSettings && <button type="button" class="pill-button" onClick={() => ctl.openPreferences(pluginPrefsPage(i.folder), i.where)}>Settings…</button>}
                 <button type="button" class="pill-button" onClick={() => void ctl.removePlugin(i.folder, i.where)}>Remove</button>
               </li>
             ))}

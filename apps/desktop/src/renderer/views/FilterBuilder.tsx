@@ -11,14 +11,16 @@ interface Props {
   loadValues: (field: string) => Promise<string[]>;
   /** how many pages a filter text matches (null when it cannot say); lets each row show what it does by itself */
   count?: (query: string) => Promise<number | null>;
+  /** what the filters find: pages, or the records of a data file */
+  noun?: 'page' | 'record';
 }
 
-const pagesText = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'page' : 'pages'}`;
+const pagesText = (n: number, noun = 'page'): string => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
 
 /** Written example for the empty text field: what the rows above would be written as. */
 export const FILTER_EXAMPLE = 'under:$this status:todo';
 
-const fieldLabel = (f: FieldInfo): string => (f.builtin ? ({ title: 'Title', under: 'Under page', is: 'Page kind', 'links-to': 'Links to', 'linked-from': 'Linked from' } as Record<string, string>)[f.key] ?? f.key : f.key);
+const fieldLabel = (f: FieldInfo): string => (f.builtin ? ({ title: 'Title', under: 'Under page', is: 'Page kind', 'links-to': 'Links to', 'linked-from': 'Linked from' } as Record<string, string>)[f.key] ?? f.key : f.label ?? f.key);
 
 function ValueControl({ field, clause, onChange, loadValues }: { field: FieldInfo; clause: Clause; onChange: (values: string[]) => void; loadValues: Props['loadValues'] }): JSX.Element | null {
   const control = controlFor(field, clause.op);
@@ -91,7 +93,7 @@ function ValueControl({ field, clause, onChange, loadValues }: { field: FieldInf
   }
 }
 
-function Row({ fields, clause, onChange, onRemove, loadValues, count }: { fields: FieldInfo[]; clause: Clause; onChange: (c: Clause) => void; onRemove: () => void; loadValues: Props['loadValues']; count?: number | null }): JSX.Element {
+function Row({ fields, clause, onChange, onRemove, loadValues, count, noun }: { noun?: string; fields: FieldInfo[]; clause: Clause; onChange: (c: Clause) => void; onRemove: () => void; loadValues: Props['loadValues']; count?: number | null }): JSX.Element {
   const field = fields.find((f) => f.key === clause.field) ?? { key: clause.field, type: 'string' };
   const ops = opsFor(field);
   return (
@@ -113,7 +115,7 @@ function Row({ fields, clause, onChange, onRemove, loadValues, count }: { fields
         {ops.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
       </select>
       <ValueControl field={field} clause={clause} onChange={(values) => onChange({ ...clause, values })} loadValues={loadValues} />
-      {count !== undefined && count !== null && <span class="fb-count" data-fb-count title="How many pages match this filter by itself">{pagesText(count)}</span>}
+      {count !== undefined && count !== null && <span class="fb-count" data-fb-count title={`How many ${noun ?? 'page'}s match this filter by itself`}>{pagesText(count, noun)}</span>}
       <button class="icon-button small" aria-label="Remove filter" title="Remove filter" onClick={onRemove}>
         <Icon name="close" size={12} />
       </button>
@@ -126,7 +128,7 @@ function Row({ fields, clause, onChange, onRemove, loadValues, count }: { fields
  * input that fits the property (dropdowns for enums, date pickers, number boxes, tag text).
  * The query text stays the single source of truth, so anything written by hand still shows up.
  */
-export function FilterBuilder({ query, fields, onChange, loadValues, count }: Props): JSX.Element {
+export function FilterBuilder({ query, fields, onChange, loadValues, count, noun }: Props): JSX.Element {
   const rows = clausesOf(query);
   const [drafts, setDrafts] = useState<Clause[]>([]);
   // the text of the filters, editable: the rows and the text are two views of the same string
@@ -178,9 +180,9 @@ export function FilterBuilder({ query, fields, onChange, loadValues, count }: Pr
 
   return (
     <div class="filter-builder">
-      {rows.length === 0 && drafts.length === 0 && <p class="empty-note small">No filters yet. Add one to narrow the pages.</p>}
+      {rows.length === 0 && drafts.length === 0 && <p class="empty-note small">No filters yet. Add one to narrow the {noun ?? 'page'}s.</p>}
       {rows.map((r, i) => (
-        <Row key={`${i}-${r.clause.field}`} fields={fields} clause={r.clause} onChange={(c) => edit(i, c)} onRemove={() => onChange(replaceClause(query, r.token, null))} loadValues={loadValues} count={shown?.each[i]} />
+        <Row key={`${i}-${r.clause.field}`} fields={fields} clause={r.clause} onChange={(c) => edit(i, c)} onRemove={() => onChange(replaceClause(query, r.token, null))} loadValues={loadValues} count={shown?.each[i]} noun={noun} />
       ))}
       {drafts.map((c, i) => (
         <Row key={`d${i}-${c.field}`} fields={fields} clause={c} onChange={(n) => editDraft(i, n)} onRemove={() => setDrafts((d) => d.filter((_, j) => j !== i))} loadValues={loadValues} />
@@ -201,14 +203,14 @@ export function FilterBuilder({ query, fields, onChange, loadValues, count }: Pr
         <option value="">+ Add filter…</option>
         {fields.map((f) => <option key={f.key} value={f.key}>{fieldLabel(f)}</option>)}
       </select>
-      {shown && shown.all !== null && <p class="fb-total" data-fb-total>All the filters together: {pagesText(shown.all)}</p>}
+      {shown && shown.all !== null && <p class="fb-total" data-fb-total>All the filters together: {pagesText(shown.all, noun)}</p>}
       <label class="fb-text">
         <span class="fb-text-label">The same filters as text</span>
         <input
           class="fb-text-input"
           type="text"
           aria-label="Filter text"
-          placeholder={`for example ${FILTER_EXAMPLE}`}
+          placeholder={noun === 'record' ? 'for example year:>2020 -has:rating' : `for example ${FILTER_EXAMPLE}`}
           value={text}
           spellcheck={false}
           onInput={(e) => {

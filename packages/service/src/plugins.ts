@@ -23,6 +23,9 @@ const isPresentationFile = (d: Record<string, unknown>): boolean => 'presentatio
 export const PLUGIN_SCOPES: PluginScope[] = ['workspace', 'app', 'shared'];
 export const PLUGIN_MANIFEST = 'plugin.yaml';
 export const PLUGIN_RECORD = '.installed.json';
+/** What the person chose on the plugin's page in Preferences. Not a file of the package: an update never touches it. */
+export const PLUGIN_SETTINGS = 'settings.yaml';
+export type PluginValues = Record<string, string | number | boolean>;
 
 /** The sections a file of each part may hold (the settings loader enforces the same lists). */
 export const PART_SECTIONS = {
@@ -39,6 +42,11 @@ export interface SetupQuestion {
   options: string[] | null;
   min: number | null;
   max: number | null;
+}
+
+/** A field of a plugin's page in Preferences: a question as in `setup:`, with an optional line of explanation under it. */
+export interface SettingField extends SetupQuestion {
+  hint: string | null;
 }
 
 export interface PluginTemplateEntry {
@@ -69,6 +77,8 @@ export interface PluginManifest {
   scopes: PluginScope[];
   icon: string | null;
   setup: SetupQuestion[];
+  /** the fields of its page in Preferences */
+  settings: SettingField[];
   automations: string[];
   definitions: string[];
   styles: string[];
@@ -134,7 +144,7 @@ export function parsePackage(files: Record<string, Uint8Array> | Map<string, Uin
     return { ok: false, errors: [`${PLUGIN_MANIFEST} is not valid YAML: ${(e as Error).message}`] };
   }
   if (!isMap(doc) || !isMap(doc.plugin)) return { ok: false, errors: [`${PLUGIN_MANIFEST} must start with a “plugin:” section (id, name, version, description).`] };
-  const KNOWN = new Set(['plugin', 'setup', 'automations', 'definitions', 'export-styles', 'templates', 'pages', 'assets', 'renamed']);
+  const KNOWN = new Set(['plugin', 'setup', 'settings', 'automations', 'definitions', 'export-styles', 'templates', 'pages', 'assets', 'renamed']);
   for (const k of Object.keys(doc)) if (!KNOWN.has(k)) warnings.push(`${PLUGIN_MANIFEST}: “${k}” is not something a plugin file says, so it is ignored`);
   const p = doc.plugin;
   const str = (k: string, required: boolean): string | null => {
@@ -170,6 +180,21 @@ export function parsePackage(files: Record<string, Uint8Array> | Map<string, Uin
     setup = normalizeAsk(doc.setup) as SetupQuestion[];
   } catch (e) {
     errors.push(`setup: ${(e as Error).message.replace(/^ask: /, '')}`);
+  }
+
+  let settings: SettingField[] = [];
+  try {
+    settings = readSettingFields(doc.settings);
+    // the defaults have to be values the fields allow
+    coerceAnswers(settings, {});
+  } catch (e) {
+    errors.push(`settings: ${(e as Error).message.replace(/^ask: /, '')}`);
+  }
+  if (settings.length > 0) {
+    // the values are kept beside the plugin, where the rules of another workspace would not find them
+    if (list(p.scopes).includes('shared')) errors.push('plugin: a plugin with settings cannot have the scope “shared”; leave it out of scopes');
+    const at = scopes.indexOf('shared');
+    if (at >= 0) scopes.splice(at, 1);
   }
 
   const need = (kind: string, rel: unknown): string | null => {
@@ -262,7 +287,7 @@ export function parsePackage(files: Record<string, Uint8Array> | Map<string, Uin
 
   const manifest: PluginManifest = {
     id: id!, name: name!, version: version!, description: description!,
-    author: str('author', false), homepage: str('homepage', false), minAppVersion, scopes, icon, setup, automations, definitions, styles, templates, pages, assets, renamed,
+    author: str('author', false), homepage: str('homepage', false), minAppVersion, scopes, icon, setup, settings, automations, definitions, styles, templates, pages, assets, renamed,
   };
   const pkg: PluginPackage = { manifest, files: all, readme: all.has('README.md') ? text(all.get('README.md')!) : null };
 
@@ -387,6 +412,93 @@ function fillYaml(file: string, body: string, values: Record<string, unknown>): 
 export function fillPath(p: string, values: Record<string, unknown>): string {
   const cleaned = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v).replace(/[/\\]/g, '-').replace(/^\.+/, '').trim()]));
   return plain(p, cleaned).split('/').map((s) => s.trim()).filter((s) => s !== '').join('/');
+}
+
+// ---------------------------------------------------------------- the settings page
+
+/** The fields under `settings:` of a manifest. Throws a message a person can read. */
+export function readSettingFields(raw: unknown): SettingField[] {
+  const fields = normalizeAsk(raw) as SetupQuestion[];
+  const specs = isMap(raw) ? raw : {};
+  return fields.map((f) => {
+    const s = specs[f.name];
+    return { ...f, hint: isMap(s) && typeof s.hint === 'string' && s.hint.trim() ? s.hint.trim() : null };
+  });
+}
+
+/** The values chosen for a plugin's fields, with the default for each that has none (or one that does not fit any more). */
+export function settingValues(fields: SettingField[], chosen: unknown): PluginValues {
+  const given = isMap(chosen) ? chosen : {};
+  const out: PluginValues = {};
+  for (const f of fields) {
+    if (f.type === 'info') continue;
+    let v: PluginValues;
+    try {
+      v = coerceAnswers([f], given) as PluginValues;
+    } catch {
+      v = coerceAnswers([f], {}) as PluginValues;
+    }
+    Object.assign(out, v);
+  }
+  return out;
+}
+
+export interface PluginSettings {
+  fields: SettingField[];
+  values: PluginValues;
+  description: string;
+}
+
+const readYaml = async (file: string): Promise<unknown> => {
+  try {
+    return YAML.parse(await fs.readFile(file, 'utf8')) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+/** The settings page of a plugin installed in `settingsDir`, or null when it has none. */
+export async function readPluginSettings(settingsDir: string, folder: string): Promise<PluginSettings | null> {
+  const dir = path.join(settingsDir, 'plugins', folder);
+  const manifest = await readYaml(path.join(dir, PLUGIN_MANIFEST));
+  if (!isMap(manifest)) return null;
+  let fields: SettingField[];
+  try {
+    fields = readSettingFields(manifest.settings);
+  } catch {
+    return null; // (checked when it was installed: the file was changed since)
+  }
+  if (fields.length === 0) return null;
+  return { fields, values: settingValues(fields, await readYaml(path.join(dir, PLUGIN_SETTINGS))), description: isMap(manifest.plugin) ? String(manifest.plugin.description ?? '') : '' };
+}
+
+/** Keep values for a plugin's fields (only those that differ from the defaults are written); `null` goes back to the defaults. Throws a message a person can read. */
+export async function writePluginSettings(settingsDir: string, folder: string, values: Record<string, unknown> | null): Promise<PluginSettings> {
+  const have = await readPluginSettings(settingsDir, folder);
+  if (!have) throw new Error('This plugin has no settings.');
+  const file = path.join(settingsDir, 'plugins', folder, PLUGIN_SETTINGS);
+  const next = values === null ? settingValues(have.fields, {}) : (coerceAnswers(have.fields, { ...have.values, ...values }) as PluginValues);
+  const defaults = settingValues(have.fields, {});
+  const own = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== defaults[k]));
+  if (Object.keys(own).length === 0) await fs.rm(file, { force: true });
+  else {
+    await fs.writeFile(`${file}.tmp`, `# Chosen in Preferences, on this plugin's page.\n${YAML.stringify(own)}`);
+    await fs.rename(`${file}.tmp`, file);
+  }
+  return { ...have, values: next };
+}
+
+/** The values of every installed plugin that has settings, by the start of its rules' source (`workspace:plugins/Name`). */
+export async function allPluginSettings(workspaceDir: string, appDir: string | null): Promise<Map<string, PluginValues>> {
+  const out = new Map<string, PluginValues>();
+  for (const [where, dir] of [['workspace', workspaceDir], ['app', appDir]] as const) {
+    if (!dir) continue;
+    for (const i of await listInstalled(dir)) {
+      const s = await readPluginSettings(dir, i.folder);
+      if (s) out.set(`${where}:plugins/${i.folder}`, s.values);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- what a plugin can do

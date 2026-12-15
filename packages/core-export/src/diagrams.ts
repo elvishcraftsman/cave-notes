@@ -11,3 +11,6 @@ export function fitDiagram(image: DiagramImage, style: StyleSet): { width: numbe
   const k = Math.min(1, px(w - 2 * style.page.marginCm) / image.width, (0.85 * px(h - 2 * style.page.marginCm)) / image.height);
   return { width: Math.max(1, Math.round(image.width * k)), height: Math.max(1, Math.round(image.height * k)) };
 }
+
+/** What a picture of it is called. */
+export const diagramName = (lang: string): string => (/^vega/i.test(lang) ? 'chart' : `${lang} diagram`);

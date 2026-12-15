@@ -5,7 +5,15 @@
   "type": "module",
   "main": "src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./abbr": {
+      "types": "./src/abbr.d.ts",
+      "default": "./src/abbr.js"
+    },
+    "./toc": {
+      "types": "./src/toc.d.ts",
+      "default": "./src/toc.js"
+    }
   },
   "engines": {
     "node": ">=20"

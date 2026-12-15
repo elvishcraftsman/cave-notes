@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import type { Controller } from '../controller';
+import { fileOfRecord, isRecordPath, type Controller } from '../controller';
 import { FloatingMenu, MenuItem } from './Overlays';
 
 /**
@@ -35,6 +35,17 @@ export function PageMenuHost({ ctl }: { ctl: Controller }): JSX.Element | null {
     close();
     run(p);
   };
+  // a record of a data file shown in a view is not a page
+  if (isRecordPath(menu.path)) {
+    return (
+      <FloatingMenu x={menu.x} y={menu.y} onClose={close}>
+        <MenuItem icon="page" label="Show Record" onClick={on(() => ctl.showRecord())} />
+        {ctl.caps.systemFileActions && <MenuItem icon="folder" label="Reveal the File in File Explorer" onClick={on((p) => void ctl.revealFile({ path: fileOfRecord(p) }))} />}
+        <div class="menu-separator" />
+        <MenuItem icon="trash" label="Delete Record" destructive onClick={on((p) => void ctl.deleteRecord(p))} />
+      </FloatingMenu>
+    );
+  }
   // the documentation is read only: its pages can be opened and copied elsewhere, nothing more
   if (ctl.activeDocs.value) {
     const ps = menu.paths && menu.paths.length > 1 ? menu.paths : [menu.path];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSlides, hasSlideBlocks, parseDoc, setSlideLayout, slideBlocks, splitSlides } from '../src/index';
+import { buildSlides, hasSlideBlocks, parseDoc, setSlideLayout, slideBlocks, splitSlides, withoutSlides } from '../src/index';
 
 const PAGE = [
   '---', // 1
@@ -138,5 +138,50 @@ describe('the Cyprian example: a block, separators, blank slides', () => {
   it('and the one whose fence is under the marker breaks the list', () => {
     const md = '1. Here.\n::: note\n   Inside.\n:::\n1. Again\n';
     expect((parseDoc(md) as Array<{ t: string }>).map((b) => b.t)).toEqual(['list', 'div', 'list']);
+  });
+});
+
+describe('a page without its slides', () => {
+  const texts = (md: string): string => JSON.stringify(parseDoc(withoutSlides(md)));
+  const kinds = (md: string): string => parseDoc(withoutSlides(md)).map((b) => b.t).join(' ');
+
+  it('has nothing of the blocks in it, in a list item either, and leaves other pages as they are', () => {
+    const t = texts(PAGE);
+    for (const gone of ['One', 'Hello', 'Second', 'Third', 'In a list']) expect(t).not.toContain(gone);
+    for (const kept of ['Notes', 'Some text.', 'More text.', 'Item']) expect(t).toContain(kept);
+    const code = '# A\n\n```\n::: slide\nx\n:::\n```\n\n::: note\nslide\n:::\n';
+    expect(withoutSlides(code)).toBe(code);
+    expect(texts('A\n\n::: slide\nnever closed\n')).not.toContain('never closed');
+    expect(texts(':::: note\nin\n\n::: slide\nout\n:::\n\nafter\n::::\n\nlast')).toMatch(/in.*after.*last/);
+  });
+
+  it('keeps what stood on either side apart', () => {
+    expect(kinds('one\n::: slide\nx\n:::\ntwo')).toBe('para para');
+    expect(kinds('1. a\n\n::: slide\nx\n:::\n\n1. b')).toBe('list list');
+  });
+
+  it('leaves no empty page where a block stood between page breaks', () => {
+    const S = '::: slide\nx\n:::';
+    expect(kinds(`a\n\n+++\n\n${S}\n\n+++\n\nb`)).toBe('para pagebreak para');
+    expect(kinds(`a\n\n+++\n\n${S}\n\n+++\n\n${S}\n\n+++\n\nb`)).toBe('para pagebreak para');
+    expect(kinds(`a\n\n---\n\n${S}\n\n---\n\nb`)).toBe('para hr para');
+    expect(kinds(`a\n\n+++\n\n${S}\n`)).toBe('para');
+    expect(kinds(`a\n\n+++\n\n${S}\n\n+++\n\n${S}\n`)).toBe('para');
+    expect(kinds(`---\nx: 1\n---\n\n${S}\n\n+++\n\nb`)).toBe('para');
+    expect(kinds(`a\n\n+++\n\n${S}\n\nb`)).toBe('para pagebreak para'); // the one break is still a break
+    expect(withoutSlides(`---\nx: 1\n---\n${S}\n`)).toMatch(/^---\nx: 1\n---\n/);
+  });
+
+  it('keeps a footnote, a link or an abbreviation that the rest of the page uses, and prints no note of a slide', () => {
+    const md = 'The LXX[^a] and [this][l].\n\n::: slide\n# S[^note]\n\n[^note]: Pause.\n\n[^a]: Kept\n    on.\n\n    Second part.\n\nSlide text.\n\n[l]: https://example.com\n*[LXX]: Septuagint\n:::\n\nEnd.\n';
+    const t = texts(md);
+    expect(withoutSlides(md)).toContain('[l]: https://example.com');
+    for (const kept of ['Kept', 'on.', 'Second part.', 'Septuagint', 'End.']) expect(t).toContain(kept);
+    for (const gone of ['Pause', 'Slide text', 'no text']) expect(t).not.toContain(gone);
+  });
+
+  it('has no headings of slides in its table of contents', () => {
+    const toc = parseDoc(withoutSlides('[[toc]]\n\n# A\n\n::: slide\n# B\n:::\n\n# C')).find((b) => b.t === 'toc');
+    expect(toc && toc.t === 'toc' && toc.entries.map((e) => e.text)).toEqual(['A', 'C']);
   });
 });

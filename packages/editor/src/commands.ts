@@ -3,6 +3,7 @@ import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { EditorSelection, type EditorState, type Extension, Prec } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView, keymap } from '@codemirror/view';
+import { startCompletion } from '@codemirror/autocomplete';
 import { continueLetteredItem, insertBlock } from './lists';
 
 /**
@@ -95,6 +96,28 @@ const VIEW_TEMPLATE = 'type: table\nquery: under:$this\n';
 /** Insert an empty database view block after the current line (or on it, when it is blank); in a list item, inside the item. */
 export const insertViewBlock = (view: import('@codemirror/view').EditorView, template: string = VIEW_TEMPLATE): boolean =>
   insertBlock(view, '```view\n' + template + '```');
+
+/** Insert a view of a data file, with the cursor where its name goes and the workspace's data files offered. */
+export function insertDataViewBlock(view: import('@codemirror/view').EditorView): boolean {
+  const head = '```view\ntype: table\nsource: ';
+  const done = insertBlock(view, `${head}\n\`\`\``, head.length);
+  startCompletion(view);
+  return done;
+}
+
+const CHART_TEMPLATE = `data:
+  values:
+    - { month: Jan, hours: 12 }
+    - { month: Feb, hours: 19 }
+    - { month: Mar, hours: 8 }
+mark: bar
+encoding:
+  x: { field: month, type: ordinal, sort: null }
+  y: { field: hours, type: quantitative }`;
+
+/** Insert a small bar chart to start from, with the cursor in its text. */
+export const insertChartBlock = (view: import('@codemirror/view').EditorView): boolean =>
+  insertBlock(view, '```vega-lite\n' + CHART_TEMPLATE + '\n```', '```vega-lite\n'.length + CHART_TEMPLATE.length);
 
 const MERMAID_TEMPLATE = 'flowchart TD\n  A[Start] --> B[Finish]';
 

@@ -10,8 +10,8 @@ import { SearchSession, setSort, toggleToken, type SessionState } from '@cave-no
 import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-notes/ui-tree';
 import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
-import { BUILTIN_STYLES, countWords, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, hasSlideBlocks, withImageAttrs, type SlideMode, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
-import type { ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, AutomationStatus, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, IgnoreFileInfo, IgnoreSuggestion, WindowDefaults } from '../shared/api';
+import { BUILTIN_STYLES, countWords, needsPaging, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withoutSlides, hasSlideBlocks, withImageAttrs, type SlideMode, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
+import type { DataEdit, DataSource, ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, AutomationStatus, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, PluginSettingsPage, IgnoreFileInfo, IgnoreSuggestion, WindowDefaults } from '../shared/api';
 import type { UninstallResult } from '../shared/api';
 import type { PermissionPrompt, PermissionStatus } from '../shared/api';
 import { htmlBlocks, shellBlocks } from './scripts';
@@ -20,7 +20,7 @@ import { type Deps, capabilitiesOf, explain } from './bridge';
 import { accentRoles, headerColorFor } from './color';
 import { drawerPane, narrow } from './layout';
 import { isNoteName, pageTitleOf, parseNoteTypes, relativeLinkPath, stripExt } from './paths';
-import { exportDiagrams } from './diagrams/mermaid';
+import { exportDiagrams } from './diagrams/exportImages';
 
 export type Theme = 'dark' | 'light';
 
@@ -1595,9 +1595,9 @@ export class Controller {
     try {
       const style = this.withWorkspaceStyles(req.style as unknown as StyleSet);
       // diagrams are drawn here, the one place that can: the export gets them as pictures
-      const diagrams = await exportDiagrams(req.markdown);
-      if (req.format === 'pdf' && !style.footnotes.endnotes && /\[\^[^\]\s]+\]/.test(req.markdown)) {
-        // footnotes at the foot of each page: the text is cut into pages here (as in the preview) and those pages are printed
+      const diagrams = await exportDiagrams(this, req.markdown);
+      if (req.format === 'pdf' && needsPaging(req.markdown, style)) {
+        // footnotes at the foot of each page, or a table of contents with page numbers: the text is cut into pages here (as in the preview) and those pages are printed
         const html = await this.paginatedPrintHtml(req.markdown, style, req.title, diagrams);
         if (html) {
           const saved = await this.main.exportPresentation({ html, format: 'pdf', defaultName: req.title, title: 'Export Page' });
@@ -1622,10 +1622,11 @@ export class Controller {
     try {
       const style = this.withWorkspaceStyles(req.style as unknown as StyleSet);
       await this.loadFonts();
-      const diagrams = await exportDiagrams(req.markdown);
+      const text = withoutSlides(req.markdown); // the slides come after it, not in it as well
+      const diagrams = await exportDiagrams(this, text);
       // as Export Page makes a PDF: cut into pages here when the notes go at the foot of each page, otherwise by the printer
-      const paged = !style.footnotes.endnotes && /\[\^[^\]\s]+\]/.test(req.markdown) ? await this.paginatedPrintHtml(req.markdown, style, req.title, diagrams) : null;
-      const page = paged ?? renderHtml(parseDoc(req.markdown, { diagrams }), style, { title: req.title, css: this.fontCss.value });
+      const paged = needsPaging(text, style) ? await this.paginatedPrintHtml(text, style, req.title, diagrams) : null;
+      const page = paged ?? renderHtml(parseDoc(text, { diagrams }), style, { title: req.title, css: this.fontCss.value });
       const { html: slides } = await this.buildPresentation(0, true, req.markdown);
       const saved = await this.main.exportPdfParts({ parts: [page, slides], defaultName: req.title, title: 'Export Page' });
       if (saved) this.exportDone(saved);
@@ -1657,8 +1658,8 @@ export class Controller {
     if (err) this.toast(err);
   }
 
-  openPreferences(page?: string): void {
-    this.dialog.value = page ? { kind: 'preferences', page } : { kind: 'preferences' };
+  openPreferences(page?: string, tab?: 'app' | 'workspace'): void {
+    this.dialog.value = { kind: 'preferences', ...(page ? { page } : {}), ...(tab ? { tab } : {}) };
   }
 
   /** The list of keyboard shortcuts (Help > Keyboard Shortcuts). */
@@ -3335,7 +3336,7 @@ export class Controller {
   private async countPages(markdown: string, style: StyleSet, title: string): Promise<number | null> {
     await this.loadFonts();
     // diagrams take room on the page: counted as the pictures an export prints
-    const diagrams = await exportDiagrams(markdown).catch(() => ({}));
+    const diagrams = await exportDiagrams(this, markdown).catch(() => ({}));
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.setAttribute('aria-hidden', 'true');
@@ -3379,7 +3380,7 @@ export class Controller {
       if (run !== this.statsRun) return;
     }
     const set = this.exportStyleNamed(style);
-    const pages = await this.countPages(text, set ?? this.withWorkspaceStyles(BUILTIN_STYLES[0]!), pageTitleOf(cur.path)).catch(() => null);
+    const pages = await this.countPages(this.slideMode.value === 'blocks' ? withoutSlides(text) : text, set ?? this.withWorkspaceStyles(BUILTIN_STYLES[0]!), pageTitleOf(cur.path)).catch(() => null);
     if (run !== this.statsRun) return;
     this.docStats.value = { path: cur.path, words: this.docStats.value.words, pages, slides: null, style, missing: set === null };
   }
@@ -3522,7 +3523,7 @@ export class Controller {
     const want = (this.presentationTheme.value ?? '').toLowerCase();
     const theme = themes.find((t) => t.name.toLowerCase() === want) ?? themes[0]!;
     const sizes = await this.measureImages(md);
-    const diagrams = await exportDiagrams(md).catch(() => ({}));
+    const diagrams = await exportDiagrams(this, md).catch(() => ({}));
     const look = this.active ? this.looks.value[this.active.root] : undefined;
     const { html, presenter, placed, slides, presenterSlides, notes } = renderSlidesHtml(md, theme, {
       mode: this.slideMode.value ?? 'page',
@@ -3920,6 +3921,15 @@ export class Controller {
     } catch {
       this.installedPlugins.value = [];
     }
+  }
+
+  /** The settings page of an installed plugin, or null when it has none (or is gone). */
+  async pluginSettings(p: InstalledPluginInfo): Promise<PluginSettingsPage | null> {
+    return this.ws.pluginSettings(p.folder, p.where).catch(() => null);
+  }
+
+  async setPluginSettings(p: InstalledPluginInfo, values: Record<string, string | number | boolean> | null): Promise<{ ok: true; page: PluginSettingsPage } | { ok: false; error: string }> {
+    return this.ws.setPluginSettings(p.folder, p.where, values).catch((e) => ({ ok: false as const, error: explain(e) }));
   }
 
   async removePlugin(folder: string, scope: 'workspace' | 'app'): Promise<UninstallResult> {
@@ -4624,9 +4634,13 @@ export class Controller {
    * and, when it was dropped in a group (a board column, a calendar day), that group's value. If the view wants its
    * pages in a place (`under:`) and a page is not there, nothing is changed: that would mean moving the file.
    */
-  async dropPagesOnView(paths: string[], query: string, group?: { key: string; value: string | null }): Promise<boolean> {
+  async dropPagesOnView(paths: string[], query: string | null, group?: { key: string; value: string | null }): Promise<boolean> {
     const pages = [...new Set(paths)].filter((p) => !!p);
     if (pages.length === 0) return false;
+    if (query === null) {
+      this.toast('This view shows the records of a file, so a page cannot be put in it.');
+      return false;
+    }
     for (const p of pages) {
       for (const req of placementOf(query)) {
         if (!(await this.fitsPlace(p, req))) {
@@ -5016,6 +5030,7 @@ export class Controller {
 
   /** Edit a page's title from a view: the heading is rewritten and the file renamed to match. */
   async setPageTitle(path: string, title: string): Promise<boolean> {
+    if (isRecordPath(path)) return this.dataEdit(() => this.ws.setDataCell(path, null, title.trim()));
     const clean = title.trim();
     const name = nameFromTitle(clean);
     if (!name) {
@@ -5064,15 +5079,15 @@ export class Controller {
   }
 
   /** What changing attributes in a view did, newest last: each entry is one action (a checkbox, a menu, a card dragged), with the page text before and after. */
-  private attrUndo: Array<Array<{ path: string; before: string; after: string }>> = [];
-  private attrRedo: Array<Array<{ path: string; before: string; after: string }>> = [];
+  private attrUndo: Array<Array<TextEdit>> = [];
+  private attrRedo: Array<Array<TextEdit>> = [];
   private attrRoot = '';
-  private attrGroup: Array<{ path: string; before: string; after: string }> | null = null;
+  private attrGroup: Array<TextEdit> | null = null;
 
   /** Several attribute changes that Undo takes back together (a card set on many pages, a group of rows dropped). */
   async inAttributeGroup<T>(run: () => Promise<T>): Promise<T> {
     if (this.attrGroup) return run();
-    const group: Array<{ path: string; before: string; after: string }> = [];
+    const group: Array<TextEdit> = [];
     this.attrGroup = group;
     try {
       return await run();
@@ -5082,7 +5097,7 @@ export class Controller {
     }
   }
 
-  private recordAttributeEdit(group: Array<{ path: string; before: string; after: string }>): void {
+  private recordAttributeEdit(group: Array<TextEdit>): void {
     if (group.length === 0) return;
     const root = this.active?.root ?? '';
     if (root !== this.attrRoot) {
@@ -5112,6 +5127,7 @@ export class Controller {
       const todo = redo ? group : [...group].reverse();
       // only when every page is as the change left it (or, redoing, as it was before): else something else has edited it since
       for (const e of todo) {
+        if (e.data) continue; // (a data file is compared as it is put back)
         const now = await this.ws.readPage(e.path);
         if (now.text !== (redo ? e.before : e.after)) {
           from.pop();
@@ -5120,6 +5136,15 @@ export class Controller {
         }
       }
       for (const e of todo) {
+        if (e.data) {
+          const r = await this.ws.restoreData(e.path, redo ? e.before : e.after, redo ? e.after : e.before);
+          if (!r.ok) {
+            from.pop();
+            this.toast(r.error);
+            return true;
+          }
+          continue;
+        }
         const now = await this.ws.readPage(e.path);
         const r = await this.ws.writePage(e.path, redo ? e.after : e.before, now.hash ?? null);
         if (!r.ok) {
@@ -5141,6 +5166,7 @@ export class Controller {
 
   /** Change one frontmatter attribute of a page (drag a card to another column, drop on a day). Undo takes it back. */
   async setPageAttribute(path: string, key: string, value: AttrValue | null): Promise<boolean> {
+    if (isRecordPath(path)) return this.dataEdit(() => this.ws.setDataCell(path, key, value));
     const isCurrent = this.current.value?.path === path;
     if (isCurrent) await this.flush();
     try {
@@ -5161,6 +5187,63 @@ export class Controller {
       this.toast(explain(e));
       return false;
     }
+  }
+
+  // ---- records of data files (a view's `source:`)
+
+  /** Make a change to a data file, so that Undo takes it back. Says what went wrong and gives false when it was not made. */
+  private async dataEdit(run: () => Promise<DataEdit>): Promise<boolean> {
+    try {
+      const r = await run();
+      if (!r.ok) {
+        this.toast(r.error);
+        this.viewTick.value++; // the row goes back to what the file says
+        return false;
+      }
+      // (the whole text is kept for Undo: not for a very large file)
+      if (r.after !== r.before && r.before.length < 4_000_000) {
+        const edit: TextEdit = { path: r.file, before: r.before, after: r.after, data: true };
+        if (this.attrGroup) this.attrGroup.push(edit);
+        else this.recordAttributeEdit([edit]);
+      }
+      return true;
+    } catch (e) {
+      this.toast(explain(e));
+      return false;
+    }
+  }
+
+  /** The data files of the workspace as `source:` names them from the open page: those beside it by name, the others by their path. */
+  async dataFileNames(): Promise<string[]> {
+    const here = this.current.value?.path ?? '';
+    const dir = here.includes('/') ? here.slice(0, here.lastIndexOf('/') + 1) : '';
+    const r = await this.ws.search('filetype:csv,tsv,json,jsonl,ndjson,yaml,yml', { limit: 300 }).catch(() => null);
+    const names = (r?.results ?? []).map((x) => x.path).map((p) => (dir && p.startsWith(dir) && !p.slice(dir.length).includes('/') ? p.slice(dir.length) : p));
+    return names.sort((a, b) => Number(a.includes('/')) - Number(b.includes('/')) || a.localeCompare(b));
+  }
+
+  addRecord(source: DataSource, values: Record<string, AttrValue | null>): Promise<boolean> {
+    return this.dataEdit(() => this.ws.addDataRecord(source, values));
+  }
+
+  async deleteRecord(row: string): Promise<void> {
+    if (await this.dataEdit(() => this.ws.deleteDataRecord(row))) this.toast('Record deleted.', { label: 'Undo', run: () => void this.undoAttribute() });
+  }
+
+  /** The records of a view, whatever they are: pages a query finds, or records of a data file. */
+  async queryRecords(data: DataSource | undefined, query: string, sort: string | undefined, limit: number, offset: number): Promise<ViewData> {
+    if (!data) return this.queryView(query, null, limit, offset);
+    const r = await this.ws.queryData(data, query, { ...(sort ? { sort } : {}), limit, offset });
+    return r.ok ? r : { rows: [], total: 0, errors: [r.error] };
+  }
+
+  /** Show the chosen record in the Preview pane. */
+  showRecord(): void {
+    // a narrow window has no right sidebar: Preview is a pane of the one drawer
+    if (narrow.value) {
+      drawerPane.value = 'preview';
+      this.patchSettings({ showLeft: true, rightTab: 'preview' });
+    } else this.patchSettings({ showRight: true, rightTab: 'preview' });
   }
 
   /** The pages a relation cell may offer for the text typed so far. */
@@ -6117,7 +6200,7 @@ export class Controller {
   }
 
   /** Show a file of the page's folder in the system file manager. */
-  async revealFile(f: FileItem): Promise<void> {
+  async revealFile(f: Pick<FileItem, 'path'>): Promise<void> {
     try {
       const err = await this.main.revealPath(await this.ws.filePath(f.path));
       if (err) this.toast(`Could not show it in the file manager: ${err}`);
@@ -6888,6 +6971,19 @@ function slidePreview(line: number, text: string): { line: number; title: string
   return { line, title, body: rest.filter(Boolean).slice(0, 3).join(' · ') };
 }
 
+/** One file as a change in a view left it, with its text before. `data`: a data file, not a page. */
+interface TextEdit {
+  path: string;
+  before: string;
+  after: string;
+  data?: true;
+}
+
+/** Is this the name of a record of a data file (see `ViewRow.record`) rather than a page? */
+export const isRecordPath = (path: string): boolean => path.startsWith('data:');
+/** The data file a record is in. */
+export const fileOfRecord = (path: string): string => path.replace(/^data:([\s\S]*)#[^#]*$/, '$1');
+
 /** A database view as the side panes see it (see `Controller.activeView`). */
 export interface ActiveView {
   /** stays the same while the view is on screen */
@@ -6906,6 +7002,8 @@ export interface ActiveView {
   config: import('@cave-notes/ui-views').ViewConfig;
   columns: string[];
   update: (patch: Record<string, unknown>) => void;
+  /** a view of a data file: the file, the order of the records, and its columns (in place of the workspace's properties) */
+  data?: { source: DataSource; sort: string | undefined; keys: AttributeKey[]; file: string };
 }
 
 /** The record chosen in a view (see `Controller.record`). */

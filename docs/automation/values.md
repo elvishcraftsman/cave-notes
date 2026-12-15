@@ -41,6 +41,7 @@ Dates and durations, with `today` = 2026-10-26 and `this.due` = 2026-10-29:
 | `device` | `device.id`, `device.name` of this computer. |
 | `let` | The names defined in the rule's `let:`. |
 | `ask` | In a plugin or a button: the answers to its `ask:` questions, `${ask.level}`. In the labels of the questions themselves, the answers as they stand while the dialog is open (see [Buttons](triggers/buttons.md#messages-that-follow-the-typing)). |
+| `settings` | In a rule of an installed plugin that has a page in Preferences: what is chosen there, `${settings.words_per_page}` (see [Making a plugin](plugins/making.md#a-page-in-preferences)). Empty in any other rule. |
 | `selection` | In a plugin: `true` if the plugin works on selected text, `false` if on the whole page. |
 | `words`, `characters` | In a plugin: how many words and characters the text it works on has (see *Showing a message* under [Plugins](plugins/menu.md)). |
 | `created` | After `create_page`: `created.path`, `created.title`, `created.existed`. |

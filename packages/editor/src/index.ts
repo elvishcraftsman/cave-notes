@@ -4,7 +4,7 @@ export { extractOutline, findHeading, slugify, type OutlineItem } from './outlin
 export { linkAt, parseWikiInner, type FollowableLink } from './links';
 export { markdownSupport } from './markdown';
 export { noteTheme } from './theme';
-export { toggleWrap, insertLink, insertViewBlock, insertMermaidBlock } from './commands';
+export { toggleWrap, insertLink, insertViewBlock, insertDataViewBlock, insertChartBlock, insertMermaidBlock } from './commands';
 export { viewBlockHost, fenceInner, type ViewBlockApi, type ViewBlockHandle, type ViewBlockHost } from './blocks';
 export { blockWidgets, frontmatterPairs, htmlDrawHost, parseTable, splitRow } from './blocks';
 export { ALLOWED_TAGS, INLINE_TAGS, safeHref, safeHtml, safeStyle, type SafeHtml, type SafeHtmlOptions } from './htmlSafe';
@@ -28,6 +28,8 @@ export { yamlCompletionSource, yamlContextAt, type YamlCompleteHost } from './ya
 export { refreshHints, schemaTip, type SchemaHint } from './yamlHints';
 export { yamlHints, yamlDocument, yamlProblem, frontmatterBody, reservedFrontmatter, RESERVED_FRONTMATTER, RESERVED_VALUES, RESERVED_VIEW } from './yamlHints';
 export { embeds, embedHost, type EmbedHost, type EmbedHandle, type EmbedSpec } from './embeds';
+export { abbreviationsIn, markAbbreviations, type PageAbbreviations } from './abbreviations';
+export { toc, tocItems, tocLines, type TocItem } from './toc';
 export { footnotes, insertFootnote, scanFootnotes, footnoteFixes, footnoteOrder, type FootnoteOrphan } from './footnotes';
 export { formatQueryLink, fillQueryLinks, queryLinkStyle, type QueryLinkItem } from './queryLinks';
 export { applyMark, drawExpression, findExpressions, MARK_PALETTE, type ExpressionHost, type ExpressionResult, type ExpressionValue } from './expressions';

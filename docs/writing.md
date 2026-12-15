@@ -14,6 +14,7 @@ Everything about the page you are editing.
 - [Code blocks](writing/code-blocks.md): fenced code, copying and running it
 - [HTML in a page](writing/html.md): inline HTML, and ```` ```html ```` blocks with their own CSS and scripts
 - [Diagrams](writing/diagrams.md): Mermaid diagrams written as text
+- [Charts](writing/charts.md): Vega-Lite charts of data files, pages or your own numbers
 - [Canvases](writing/canvas.md): free-form pages of cards and arrows
 
 All the keys are in [Keyboard shortcuts](reference/shortcuts.md).

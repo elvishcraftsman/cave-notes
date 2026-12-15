@@ -1,13 +1,15 @@
 import type { ViewBlockApi, ViewBlockHost, ViewFileEditorHost } from '@cave-notes/editor';
-import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, duplicateViewInSource, fieldsFor, ownQueryOf, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, viewFileWithFrontmatter, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
+import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, duplicateViewInSource, fieldsFor, helpForData, ownQueryOf, type FieldInfo, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, viewFileWithFrontmatter, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
 import { type JSX, render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { AttributeKey } from '../../shared/api';
+import type { AttributeKey, DataColumnInfo, DataSource } from '../../shared/api';
 import type { ActiveView, Controller } from '../controller';
 import { Icon, type IconName } from '../components/icons';
 import { FloatingMenu, MenuItem } from '../components/Overlays';
 import { CalendarBody, GalleryBody, KanbanBody, ListBody, TableBody, rowKey, type BodyProps } from './bodies';
 import { EmptyView } from './EmptyView';
+import { ChartBlock } from '../diagrams/ChartBlock';
+import { CHART_LANGS } from '../diagrams/chartSpec';
 import { MermaidBlock } from '../diagrams/MermaidBlock';
 import { ViewError } from './ViewError';
 import { FilterBuilder } from './FilterBuilder';
@@ -77,6 +79,36 @@ interface Data {
   errors: string[];
   loading: boolean;
   failure: string | null;
+  /** a view of a data file: the file, what is in it, and why it could not be shown when it could not */
+  file?: { path: string; columns: DataColumnInfo[]; titleColumn: string | null; readOnly: string | null };
+  fileError?: string;
+}
+
+/** The columns of a file as filters name them: each by the key a filter writes, shown under its own name. */
+const dataFields = (columns: DataColumnInfo[]): FieldInfo[] => columns.map((c) => ({ key: c.key, label: c.name, type: c.type, ...(c.list ? { list: true } : {}), ...(c.values ? { values: c.values } : {}) }));
+
+/**
+ * A view's settings with the names in them made the file's own (`release_date` is “Release Date”). Without `columns` all of the
+ * file's show. Other kinds of view than a table draw a record's name themselves, so its column is not among the rest there.
+ */
+function withFileColumns(config: ViewConfig, file: NonNullable<Data['file']>): ViewConfig {
+  const computed = new Set((config.computed ?? []).map((c) => c.name.toLowerCase()));
+  const real = (name: string): string => {
+    const l = name.trim().toLowerCase();
+    const hit = file.columns.find((c) => c.name.toLowerCase() === l) ?? (computed.has(l) ? undefined : file.columns.find((c) => c.key === l.replace(/[^\p{L}\p{N}_-]+/gu, '_')));
+    return hit?.name ?? (l === 'title' && file.titleColumn ? file.titleColumn : name);
+  };
+  const all = [...file.columns.map((c) => c.name), ...(config.computed ?? []).map((c) => c.name)];
+  const shown = [...new Set((config.columns ?? all).map(real))].filter((c) => c !== file.titleColumn || (config.type === 'table' && !config.hideTitle));
+  return {
+    ...config,
+    columns: shown.length > 0 ? shown : all,
+    ...(config.newFields ? { newFields: config.newFields.map(real) } : {}),
+    ...(config.group ? { group: real(config.group) } : {}),
+    ...(config.date ? { date: real(config.date) } : {}),
+    ...(config.cover ? { cover: real(config.cover) } : {}),
+    ...(config.sort ? { sort: config.sort.split(',').map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('-') ? `-${real(x.slice(1))}` : real(x))).join(',') } : {}),
+  };
 }
 
 let viewIds = 0;
@@ -95,13 +127,12 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
   const tabKey = set ? rememberedKey(ctl.current.value?.path ?? null, set.views) : '';
   const [activeIdx, setActiveIdx] = useState(set ? (tagged ? set.openIndex : readRemembered(tabKey, set.views.length)) : 0);
   const idx = set ? Math.min(activeIdx, set.views.length - 1) : 0;
-  const config = set ? set.views[idx]! : null;
+  const written = set ? set.views[idx]! : null;
   const [expanded, setExpanded] = useState(false);
   const [dropOver, setDropOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = ctl.current.value?.path ?? null;
   const tick = ctl.viewTick.value;
-  const keys = ctl.facetKeys.value;
   const [panel, setPanel] = useState<'filter' | 'props' | 'sort' | 'colors' | null>(null);
   const [pageNo, setPageNo] = useState(1);
   const [adding, setAdding] = useState(false);
@@ -133,19 +164,32 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     return () => timers.forEach((t) => clearTimeout(t));
   }, []);
   const saved = ctl.saved.value;
+  const [data, setData] = useState<Data>({ rows: [], total: null, errors: [], loading: true, failure: null });
+  const file = written?.source ? data.file : undefined;
+  // the names of a file's columns may be written as a filter writes them (`release_date`): the view works with the file's own names
+  const config = useMemo(() => (written && file ? withFileColumns(written, file) : written), [written, file]);
+  const pageKeys = ctl.facetKeys.value;
+  const keys = useMemo<AttributeKey[]>(() => (written?.source ? (file?.columns ?? []).map((c) => ({ key: c.name, type: c.type, pages: 0, ...(c.list ? { list: true } : {}), ...(c.values ? { values: c.values } : {}), ...(c.fixed || file?.readOnly ? { fixed: c.fixed ?? file!.readOnly! } : {}) })) : pageKeys), [written?.source, file, pageKeys]);
   const savedMap = useMemo(() => new Map(saved.queries.map((x) => [x.name.toLowerCase(), x.query])), [saved]);
   // tables, lists and galleries come in pages; boards and calendars need everything at once
   const paged = !!config && (config.type === 'table' || config.type === 'list' || config.type === 'gallery');
   const pageSize = !config ? 0 : paged ? config.pageSize ?? 25 : 0;
   // grouped rows must arrive grouped, so the group is the first sort key
+  // a view of a data file (`source:`): its records come from the file, not from the index
+  const isData = !!written?.source;
+  const dataSource = useMemo<DataSource | null>(
+    () => (written?.source ? { page: self ?? page, source: written.source, ...(written.records ? { records: written.records } : {}), ...(written.titleColumn ? { title: written.titleColumn } : {}) } : null),
+    [written?.source, written?.records, written?.titleColumn, page, self],
+  );
   const groupSort = config && config.group && (config.type === 'table' || config.type === 'list') ? [`${config.groupDir === 'desc' ? '-' : ''}${config.group}`, config.sort].filter(Boolean).join(',') : config?.sort;
-  const query = config ? resolveQuery({ query: config.query, ...(groupSort ? { sort: groupSort } : {}) }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) }) : '';
+  const query = config ? resolveQuery({ query: config.query, ...(groupSort && !isData ? { sort: groupSort } : {}) }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) }) : '';
   const colorRules = useMemo(() => (config?.colors ?? []).map((r) => ({ color: r.color, when: resolveQuery({ query: r.when }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) }) })), [config?.colors, page, savedMap]);
   const colorKey = JSON.stringify(colorRules);
   const limit = pageSize > 0 ? pageSize : config?.limit ?? 200;
   const offset = pageSize > 0 ? (pageNo - 1) * pageSize : 0;
-  const cacheKey = `${query}\u0000${limit}\u0000${offset}\u0000${colorKey}`;
-  const [data, setData] = useState<Data>(() => lastData.get(cacheKey) ?? { rows: [], total: null, errors: [], loading: true, failure: null });
+  const cacheKey = `${query}\u0000${limit}\u0000${offset}\u0000${colorKey}${isData ? `\u0000${JSON.stringify(dataSource)}\u0000${groupSort ?? ''}` : ''}`;
+  // drawn again (the page came back): what it showed last, at once
+  useMemo(() => { const was = lastData.get(cacheKey); if (was) setData(was); }, []);
   // a new filter starts at the first page again
   useEffect(() => setPageNo(1), [query, pageSize]);
 
@@ -157,6 +201,24 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
   }, [tick]);
 
   useEffect(() => {
+    if (dataSource) {
+      let live = true;
+      setData((d) => ({ ...(lastData.get(cacheKey) ?? d), loading: true }));
+      ctl.ws.queryData(dataSource, query, { ...(groupSort ? { sort: groupSort } : {}), limit, offset, colors: colorRules }).then(
+        (r) => {
+          const next: Data = r.ok
+            ? { rows: r.rows as Row[], total: r.total, errors: r.errors, loading: false, failure: null, file: { path: r.file, columns: r.columns, titleColumn: r.titleColumn, readOnly: r.readOnly } }
+            : { rows: [], total: 0, errors: [], loading: false, failure: null, fileError: r.error };
+          lastData.set(cacheKey, next);
+          if (lastData.size > 40) lastData.delete(lastData.keys().next().value as string);
+          if (live) setData(next);
+        },
+        (e: unknown) => live && setData((d) => ({ ...d, loading: false, failure: e instanceof Error ? e.message : String(e) })),
+      );
+      return () => {
+        live = false;
+      };
+    }
     if (!config || query.trim() === '') {
       setData({ rows: [], total: null, errors: [], loading: false, failure: null });
       return;
@@ -175,7 +237,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     return () => {
       live = false;
     };
-  }, [query, limit, offset, colorKey, tick, page]);
+  }, [query, limit, offset, colorKey, tick, page, dataSource, isData ? groupSort : '']);
 
   // computed columns (rollups, lookups, formulas): each is worked out per row by the workspace and joins the rows as an attribute
   const computedKey = JSON.stringify(config?.computed ?? []);
@@ -186,7 +248,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     if (defs.length === 0 || paths.length === 0) { setComputedRes(new Map()); return; }
     let live = true;
     void Promise.all(defs.map(async (c) => {
-      const res = await ctl.ws.evaluateColumn(paths, c.expr).catch((e: unknown) => paths.map(() => ({ ok: false as const, error: String(e) })));
+      const res = await (isData ? ctl.ws.evaluateData(paths, c.expr, page) : ctl.ws.evaluateColumn(paths, c.expr)).catch((e: unknown) => paths.map(() => ({ ok: false as const, error: String(e) })));
       return [c.name, new Map(paths.map((p, i) => { const r = res[i]!; return [p, r.ok ? r : { text: `⚠ ${r.error}`, list: [`⚠ ${r.error}`], kind: 'text' }] as const; }))] as const;
     })).then((entries) => { if (live) setComputedRes(new Map(entries)); });
     return () => { live = false; };
@@ -203,7 +265,8 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
   // ---- the active view and its chosen record (the Preview and Find panes in the right sidebar)
   const page0 = ctl.current.value?.path ?? null;
   const findQuery = config ? resolveQuery({ query: config.query }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) }) : '';
-  const columnsNow = config ? viewColumns(config, data.rows, 4, relationAliases(saved.relations)) : [];
+  const aliases = isData ? undefined : relationAliases(saved.relations);
+  const columnsNow = config ? viewColumns(config, data.rows, 4, aliases) : [];
   const describe = (): ActiveView | null => (config ? {
     id: viewId,
     page: page0,
@@ -214,6 +277,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     config,
     columns: columnsNow,
     update: (patch) => api.updateSource(updateViewSource(source, idx, patch as never)),
+    ...(dataSource ? { data: { source: dataSource, sort: groupSort, keys, file: file?.path ?? '' } } : {}),
   } : null);
   // the first view drawn on a page is the active one until another is clicked; a view file's always is
   useEffect(() => {
@@ -221,7 +285,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     if (!me) return;
     const a = ctl.activeView.value;
     if (!a || a.id === viewId || a.page !== page0 || fill) ctl.activeView.value = me;
-  }, [viewId, query, findQuery, config, columnsNow.join('\u0000'), page0]);
+  }, [viewId, query, findQuery, config, columnsNow.join('\u0000'), page0, dataSource, keys]);
   useEffect(() => () => {
     // a view that goes away while chosen: its record stays in the Preview pane only if the page is still the one open
     if (ctl.activeView.value?.id === viewId && ctl.current.value?.path !== page0) {
@@ -295,7 +359,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
       return next.size === cur.size ? cur : next;
     });
   }, [data.rows]);
-  const selection = config.type === 'table' || config.type === 'list'
+  const selection = !isData && (config.type === 'table' || config.type === 'list')
     ? {
         selected,
         toggle: (p: string) => setSelected((c) => { const n = new Set(c); if (n.has(p)) n.delete(p); else n.add(p); return n; }),
@@ -346,24 +410,24 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     return true;
   };
   const picked = [...selected];
-  const cols = viewColumns(config, data.rows, 4, relationAliases(saved.relations));
+  const cols = viewColumns(config, data.rows, 4, aliases);
   const sortCount = (config.sort ?? '').split(',').filter((x) => x.trim()).length;
-  const sortable = [...BUILTIN.filter((b) => b !== 'path'), 'filename', 'filetype', ...keys.map((k) => k.key).filter((k) => k !== 'filename' && k !== 'filetype')];
+  const sortable = isData ? keys.map((k) => k.key) : [...BUILTIN.filter((b) => b !== 'path'), 'filename', 'filetype', ...keys.map((k) => k.key).filter((k) => k !== 'filename' && k !== 'filetype')];
   const total = data.total ?? data.rows.length;
   const canGroup = config.type === 'table' || config.type === 'list';
   // every property can be grouped by: the built-in ones, every attribute (dates too) and the relations
-  const groupable = [...new Set([...BUILTIN_COLUMNS, ...keys.map((k) => k.key), ...saved.relations.flatMap((r) => { const back = r.backname ?? r.reverse; return back ? [r.name, back] : [r.name]; })])];
+  const groupable = isData ? keys.map((k) => k.key) : [...new Set([...BUILTIN_COLUMNS, ...keys.map((k) => k.key), ...saved.relations.flatMap((r) => { const back = r.backname ?? r.reverse; return back ? [r.name, back] : [r.name]; })])];
 
   /** Every row of the view (not just this page) as a CSV file. */
   const exportCsv = async (): Promise<void> => {
     const all: Row[] = [];
-    const base = resolveQuery({ query: config.query, ...(groupSort ? { sort: groupSort } : {}) }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) });
+    const base = resolveQuery({ query: config.query, ...(groupSort && !isData ? { sort: groupSort } : {}) }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) });
     for (let off = 0; off < 50000; off += 1000) {
-      const r = await ctl.queryView(base, null, 1000, off);
+      const r = await ctl.queryRecords(dataSource ?? undefined, base, groupSort, 1000, off);
       all.push(...(r.rows as Row[]));
       if (r.rows.length < 1000 || (r.total !== null && all.length >= r.total)) break;
     }
-    const columns = pickColumns(config.columns, all, 4, relationAliases(saved.relations));
+    const columns = pickColumns(config.columns, all, 4, aliases);
     await ctl.saveDataFile({ data: toCsv(all, columns), base: (config.title ?? 'view').replace(/[\\/:*?"<>|]+/g, '-'), extension: 'csv' });
   };
 
@@ -386,7 +450,9 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
   };
   const addView = (): void => {
     const named = views[idx]!.title;
-    api.updateSource(addViewToSource(source, { type: 'table', query: named ? `!${/^[\w-]+$/.test(named) ? named : `"${named}"`}` : builderQuery || ownQuery }));
+    if (written!.source) {
+      api.updateSource(addViewToSource(source, { type: 'table', query: ownQuery, source: written!.source, ...(written!.records ? { records: written!.records } : {}), ...(written!.titleColumn ? { titleColumn: written!.titleColumn } : {}) }));
+    } else api.updateSource(addViewToSource(source, { type: 'table', query: named ? `!${/^[\w-]+$/.test(named) ? named : `"${named}"`}` : builderQuery || ownQuery }));
     setActiveIdx(views.length);
   };
 
@@ -444,12 +510,12 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         if (!dropped) return;
         e.preventDefault();
         e.stopPropagation();
-        void ctl.dropPagesOnView([dropped], query);
+        void ctl.dropPagesOnView([dropped], isData ? null : query);
       }}
     >
       <div class="vb-toolbar">
-        {config.type !== 'calendar' && (
-          <button ref={newButton} class="pill-button suggested vb-new" data-new-page data-view-query={query} aria-label="New page" onClick={() => setAdding(true)}>+ New</button>
+        {config.type !== 'calendar' && !(isData && (!file || file.readOnly || file.columns.length === 0)) && (
+          <button ref={newButton} class="pill-button suggested vb-new" data-new-page data-view-query={query} aria-label={isData ? 'New record' : 'New page'} onClick={() => setAdding(true)}>+ New</button>
         )}
         {views.length > 1 ? (
           <div class="vb-tabs" role="tablist" aria-label="Views">
@@ -473,7 +539,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
           <input class="vb-input vb-quick" type="search" aria-label="Filter the rows shown" placeholder="Filter rows" value={quick} onKeyDown={(e) => e.stopPropagation()} onInput={(e) => setQuick((e.currentTarget as HTMLInputElement).value)} />
         )}
         <input ref={fileInput} type="file" accept=".csv,text/csv" hidden data-import-csv onChange={(e) => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; (e.currentTarget as HTMLInputElement).value = ''; if (f) void importCsv(f); }} />
-        {!api.readOnly && <button class="icon-button small vb-csv" title="Import records from a CSV file" aria-label="Import from CSV" onClick={() => fileInput.current?.click()}><Icon name="upload" size={13} /></button>}
+        {!api.readOnly && !isData && <button class="icon-button small vb-csv" title="Import records from a CSV file" aria-label="Import from CSV" onClick={() => fileInput.current?.click()}><Icon name="upload" size={13} /></button>}
         <button class="icon-button small vb-csv" title="Export all rows as CSV" aria-label="Export as CSV" data-export-csv onClick={() => void exportCsv()}><Icon name="download" size={13} /></button>
         {fill && !api.readOnly && (
           <button class="icon-button small vb-add-props" title="Add properties to this view file (they go in its front matter, beside the view's settings)" aria-label="Add properties" data-add-properties onClick={() => ctl.addViewFileProperty()}>
@@ -547,16 +613,16 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
 
       {panel === 'filter' && (
         <PanelBox onClose={() => setPanel(null)} id="filter" label="filters">
-          <FilterBuilder query={builderQuery} fields={fieldsFor(keys)} onChange={setBuilderQuery} loadValues={async (k) => (await ctl.facetValues(k, '')).map((v) => v.value)} count={async (q) => {
+          <FilterBuilder noun={isData ? 'record' : 'page'} query={builderQuery} fields={isData ? dataFields(file?.columns ?? []) : fieldsFor(keys)} onChange={setBuilderQuery} loadValues={async (k) => isData ? file?.columns.find((c) => c.key === k)?.seen ?? [] : (await ctl.facetValues(k, '')).map((v) => v.value)} count={async (q) => {
             const resolved = resolveQuery({ query: q }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) });
             if (resolved.trim() === '') return null;
             try {
-              return (await ctl.queryView(resolved, null, 1, 0, [])).total;
+              return dataSource ? (await ctl.queryRecords(dataSource, resolved, undefined, 1, 0)).total : (await ctl.queryView(resolved, null, 1, 0, [])).total;
             } catch {
               return null;
             }
           }} />
-          <div class="vb-saved">
+          {isData ? <></> : <div class="vb-saved">
             {saved.queries.length > 0 && (
               <label>Saved query <select aria-label="Add a saved query" value="" onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) setBuilderQuery(`${builderQuery} saved:${/^[\w-]+$/.test(v) ? v : `"${v}"`}`.trim()); }}>
                 <option value="">Add…</option>
@@ -564,8 +630,8 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
               </select></label>
             )}
             <button class="pill-button small" disabled={builderQuery.trim() === ''} onClick={() => void ctl.saveQueryAs(builderQuery).then((n) => n && setBuilderQuery(`saved:${/^[\w-]+$/.test(n) ? n : `"${n}"`}`))}>Save as query…</button>
-          </div>
-          <p class="vb-hint">Use <code>$this</code> for this page, as in <code>under:$this</code>. A saved query is used as <code>saved:name</code>.{shortcode ? <> This view also takes the query of the view called “{shortcode.name}”.</> : null}</p>
+          </div>}
+          <p class="vb-hint">{isData ? <>A column is written in small letters, with <code>_</code> for spaces: <code>release_date:&gt;2020-01-01</code>. <code>author:$this</code> finds the records that name this page.</> : <>Use <code>$this</code> for this page, as in <code>under:$this</code>. A saved query is used as <code>saved:name</code>.</>}{shortcode ? <> This view also takes the query of the view called “{shortcode.name}”.</> : null}</p>
         </PanelBox>
       )}
       {panel === 'sort' && (
@@ -583,7 +649,8 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         <NewRow
           ctl={ctl}
           query={query}
-          columns={config.newFields && config.newFields.length ? config.newFields : cols}
+          columns={config.newFields && config.newFields.length ? config.newFields : isData ? keys.filter((k) => !k.fixed || k.key === 'key').map((k) => k.key) : cols}
+          {...(dataSource ? { onRecord: (values) => ctl.addRecord(dataSource, values) } : {})}
           onlyListed={!!(config.newFields && config.newFields.length)}
           hideTitle={config.hideTitle === true}
           keys={keys}
@@ -605,13 +672,13 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         <PanelBox onClose={() => setPanel(null)} id="props" label="properties">
           <PropsPanel
             shown={cols}
-            available={[...new Set([...BUILTIN_COLUMNS, ...keys.map((k) => k.key), ...saved.relations.flatMap((r) => { const back = r.backname ?? r.reverse; return back ? [r.name, back] : [r.name]; })])]}
+            available={isData ? keys.map((k) => k.key) : [...new Set([...BUILTIN_COLUMNS, ...keys.map((k) => k.key), ...saved.relations.flatMap((r) => { const back = r.backname ?? r.reverse; return back ? [r.name, back] : [r.name]; })])]}
             onChange={(columns) => update({ columns })}
           />
-          <p class="vb-props-title">Fields when making a new page</p>
+          <p class="vb-props-title">Fields when making a new {isData ? 'record' : 'page'}</p>
           <PropsPanel
             shown={config.newFields && config.newFields.length ? config.newFields : cols}
-            available={[...new Set(['title', ...keys.map((k) => k.key), ...saved.relations.map((r) => r.name)])]}
+            available={isData ? keys.map((k) => k.key) : [...new Set(['title', ...keys.map((k) => k.key), ...saved.relations.map((r) => r.name)])]}
             onChange={(newFields) => update({ newFields: JSON.stringify(newFields) === JSON.stringify(cols) ? null : newFields })}
           />
         </PanelBox>
@@ -627,12 +694,26 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
           })()}
         </p>
       )}
-      {!ctl.indexFresh.value && query.trim() !== '' && (
+      {file?.readOnly && <p class="vb-note">{file.readOnly}</p>}
+      {!isData && !ctl.indexFresh.value && query.trim() !== '' && (
         <p class="vb-note vb-stale" role="status" data-stale>
           The index is still being brought up to date, so these rows may be out of date. Moving and changing many pages at once wait until it is done.
         </p>
       )}
-      {query.trim() === '' ? (
+      {isData && data.fileError ? (
+        <div class="vb-empty" data-file-error role="alert">
+          <p class="vb-empty-msg">{data.fileError}</p>
+          <div class="vb-empty-actions">
+            <button type="button" class="pill-button small suggested" onClick={() => api.edit()}>Edit settings</button>
+            <button type="button" class="pill-button small" data-learn onClick={() => void ctl.openDocumentation(helpForData.page, helpForData.heading)}>Learn more</button>
+          </div>
+        </div>
+      ) : isData && data.rows.length === 0 && !data.loading && !data.failure ? (
+        <EmptyView
+          explanation={{ message: filters > 0 ? 'No records match.' : 'The file has no records yet.', code: builderQuery, fixes: filters > 0 ? [{ kind: 'edit-filters', label: 'Edit filters' }] : [] }}
+          onFix={() => setPanel('filter')}
+        />
+      ) : query.trim() === '' && !isData ? (
         <p class="vb-note">Add a filter to choose which pages appear here.</p>
       ) : data.rows.length === 0 && !data.loading && !data.failure ? (
         <EmptyView
@@ -662,7 +743,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
       )}
       {paged && <Pager page={pageNo} size={pageSize} total={total} onPage={setPageNo} onSize={(n) => update({ pageSize: n })} />}
       <div class="vb-foot">
-        <span>{quick.trim() ? `${rowsShown.length} of ${data.rows.length} shown · ` : ''}{total.toLocaleString()} {total === 1 ? 'page' : 'pages'}{total > data.rows.length ? ` (showing ${offset + 1}–${offset + data.rows.length})` : ''}</span>
+        <span>{quick.trim() ? `${rowsShown.length} of ${data.rows.length} shown · ` : ''}{total.toLocaleString()} {isData ? (total === 1 ? 'record' : 'records') : total === 1 ? 'page' : 'pages'}{total > data.rows.length ? ` (showing ${offset + 1}–${offset + data.rows.length})` : ''}{file ? <> in <span class="vb-file" title={file.path}>{file.path.split('/').pop()}</span></> : null}</span>
       </div>
       {menu && (
         <FloatingMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
@@ -670,7 +751,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
           <MenuItem icon="trash" label="Delete View" destructive onClick={() => {
             setMenu(null);
             api.remove();
-            ctl.toast('View deleted. The pages it showed are not touched.', { label: 'Undo', run: () => ctl.undoEdit() });
+            ctl.toast(isData ? 'View deleted. The file it showed is not touched.' : 'View deleted. The pages it showed are not touched.', { label: 'Undo', run: () => ctl.undoEdit() });
           }} />
         </FloatingMenu>
       )}
@@ -678,13 +759,13 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
   );
 }
 
-/** Lets the editor draw ```view blocks (and ```mermaid diagrams) with Preact. */
+/** Lets the editor draw ```view blocks (and ```mermaid diagrams, ```vega-lite charts) with Preact. */
 export function createViewHost(ctl: Controller): ViewBlockHost {
   return {
-    languages: ['view', 'mermaid', 'html'],
+    languages: ['view', 'mermaid', 'html', ...CHART_LANGS],
     mount(el, source, api) {
       if (api.lang === 'html') return mountHtmlFrame(el, source, api, ctl.frameHost);
-      const draw = (src: string) => (api.lang === 'mermaid' ? <MermaidBlock ctl={ctl} source={src} api={api} /> : <ViewBlock ctl={ctl} source={src} api={api} />);
+      const draw = (src: string) => (api.lang === 'mermaid' ? <MermaidBlock ctl={ctl} source={src} api={api} /> : CHART_LANGS.includes(api.lang ?? '') ? <ChartBlock ctl={ctl} source={src} api={api} /> : <ViewBlock ctl={ctl} source={src} api={api} />);
       render(draw(source), el);
       return {
         // new settings arrive as new text; re-render the same component so its panels and position are kept

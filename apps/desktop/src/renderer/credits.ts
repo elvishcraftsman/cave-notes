@@ -21,6 +21,7 @@ export const THESAURUS_CREDITS: Credit[] = [
 export const OTHER_CREDITS: Credit[] = [
   { name: 'CodeMirror 6', by: 'Marijn Haverbeke and contributors', what: 'The text editor.', licence: 'MIT', url: 'https://codemirror.net' },
   { name: 'Preact', by: 'Jason Miller and contributors', what: 'The interface.', licence: 'MIT', url: 'https://preactjs.com' },
+  { name: 'Vega and Vega-Lite', by: 'University of Washington Interactive Data Lab and contributors', what: 'Charts.', licence: 'BSD 3-Clause', url: 'https://vega.github.io/vega-lite/' },
   { name: 'Lucide', by: 'Lucide Contributors', what: 'Icons.', licence: 'ISC', url: 'https://lucide.dev' },
   { name: 'Libertinus Serif', by: 'The Libertinus Project (a continuation of Linux Libertine)', what: 'The reading font.', licence: 'SIL Open Font License 1.1', url: 'https://github.com/alerque/libertinus' },
 ];

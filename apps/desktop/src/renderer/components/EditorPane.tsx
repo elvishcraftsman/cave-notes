@@ -192,6 +192,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       onLineChange: () => ctl.onEditorLineChange(),
       onSelection: (t) => ctl.onEditorSelection(t),
       schemaAttributes: () => ctl.facetKeys.value,
+      dataFiles: () => ctl.dataFileNames(),
       savedQueryNames: () => ctl.saved.value.queries.map((q) => q.name),
       knownNames: {
         presentationThemes: () => ctl.presentationThemes().map((t) => t.name),

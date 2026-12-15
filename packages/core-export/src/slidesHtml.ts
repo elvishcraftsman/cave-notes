@@ -160,6 +160,7 @@ function heightEm(blocks: Block[], cpl: number, s: number, sp: Required<TextSpac
         for (const it of b.items) em += heightEm(it.blocks, Math.max(6, cpl - 3), s, sp, hf, true);
         break;
       case 'code': em += b.text.split('\n').length * 0.8 * sp.lineHeight; break;
+      case 'toc': em += b.entries.length * sp.lineHeight; break;
       case 'table': em += (b.rows.length + 1) * 0.85 * sp.lineHeight; break;
       case 'quote': em += heightEm(b.blocks, cpl - 2, s, sp, hf, true); break;
       case 'div': em += heightEm(b.blocks, cpl, s, sp, hf, inItem); gap = 0; break;

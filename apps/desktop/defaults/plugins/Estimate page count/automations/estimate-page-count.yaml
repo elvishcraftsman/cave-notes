@@ -6,6 +6,6 @@ rules:
     ask:
       result:
         type: info
-        label: "${words} words is about ${round(words / 250, 1)} pages at 250 words per page${selection ? ' (selected text)' : ''}."
+        label: "${words} words is about ${round(words / settings.words_per_page, 1)} pages at ${settings.words_per_page} words per page${selection ? ' (selected text)' : ''}."
     do:
       - log: "page count shown"

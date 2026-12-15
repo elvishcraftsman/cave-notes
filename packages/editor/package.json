@@ -14,6 +14,7 @@
     "harden": "vitest run --config vitest.harden.config.ts"
   },
   "dependencies": {
+    "@cave-notes/core-md": "0.1.0",
     "@codemirror/autocomplete": "*",
     "@codemirror/commands": "*",
     "@codemirror/lang-markdown": "*",

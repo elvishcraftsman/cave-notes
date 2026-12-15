@@ -47,6 +47,8 @@ try {
   // the library is compiled inside the context, so every function and object the script can touch was made there
   const lib = vm.runInContext(`(${createApi.toString()})`, ctx);
   ctx.__api = lib(call, JSON.stringify(FUNCTION_NAMES()), inputJson);
+  // a global and not a name of the function, so a script that has a `const settings` of its own still works
+  ctx.settings = ctx.__api.settings;
   const script = new vm.Script(`(function (${ctx.__api.names.join(', ')}) {\n"use strict";\n${code}\n})`, { filename: 'rule.js', lineOffset: -2 });
   ctx.__user = script.runInContext(ctx);
   const json = vm.runInContext('__api.finish(__user.apply(undefined, __api.values))', ctx, { timeout: timeoutMs });

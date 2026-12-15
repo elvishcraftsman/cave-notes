@@ -84,6 +84,7 @@ To run a command by hand from a note instead, use a *Run* button on a shell [cod
 | `CAVE_TITLE` | The page's title. |
 | `CAVE_NOW`, `CAVE_TODAY` | The moment and the date. |
 | `CAVE_ATTR_<NAME>` | Each single-valued property of the page, name in capitals (`CAVE_ATTR_STATUS`). |
+| `CAVE_SETTING_<NAME>` | In a rule of an installed plugin: each value of its [page in Preferences](plugins/making.md#a-page-in-preferences), name in capitals (`CAVE_SETTING_FOLDER`). |
 | your own | `env: { KEY: value }` in the action (values may use `${...}`). |
 
 Inside a Flatpak, commands run inside its sandbox and see only what the sandbox allows.

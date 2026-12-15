@@ -28,6 +28,8 @@ export function pagedCss(s: StyleSet): string {
   return `html{background:#d9d9d9}
 body{padding:12px 0 1px}
 .cn-flow{box-sizing:content-box;width:${px(w)};height:${px(h)};column-width:${px(w)};column-gap:${px(gap)};column-fill:auto;overflow:visible}
+.cn-flow .toc-page:empty{display:inline-block}
+.cn-flow .toc-dots{border-bottom:1px dotted #999;margin:0 .35em}
 .cn-flow .notes{page-break-before:auto;break-before:column}
 .cn-pagenotes{position:absolute;left:0;bottom:0;width:100%;margin:0!important;background:#fff;break-before:auto!important;page-break-before:auto!important}
 .cn-flow .cn-pagebreak{break-after:auto;page-break-after:auto}
@@ -344,6 +346,14 @@ export function paginate(doc: Document, style: StyleSet, title: string, opts: { 
   const foot = placeFootnotes(doc, flow, style);
   const { w, gap } = pageMetrics(style);
   const pages = Math.max(1, Math.round((flow.scrollWidth + gap) / (w + gap)));
+  // a table of contents: the page each heading came out on (its room was kept, so nothing moves)
+  const headingPage = new Map<string, number>();
+  const toc = Array.from(flow.querySelectorAll<HTMLElement>('.toc-page'));
+  if (toc.length > 0) {
+    const left = flow.getBoundingClientRect().left;
+    for (const h of Array.from(flow.querySelectorAll<HTMLElement>('[id^="h-"]'))) headingPage.set(h.id, Math.max(0, Math.floor((h.getBoundingClientRect().left - left) / (w + gap))) + 1);
+    for (const el of toc) el.textContent = String(headingPage.get(el.dataset.for ?? '') ?? '');
+  }
   if (opts.sheets === false) return pages;
   const shown = Math.min(pages, opts.maxSheets ?? 60);
   const frag = doc.createDocumentFragment();
@@ -354,6 +364,8 @@ export function paginate(doc: Document, style: StyleSet, title: string, opts: { 
     const win = doc.createElement('div');
     win.className = 'cn-win';
     const copy = flow.cloneNode(true) as HTMLElement;
+    // each sheet is a copy of the whole text: a heading keeps its name only on the sheet that shows it, so links lead there
+    for (const [id, page] of headingPage) if (page !== k + 1) copy.querySelector(`#${id}`)?.removeAttribute('id');
     copy.style.marginLeft = `${-k * (w + gap)}px`;
     win.append(copy);
     const here = foot?.byPage.get(k);

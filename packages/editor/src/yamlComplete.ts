@@ -7,6 +7,8 @@ import { RESERVED_FRONTMATTER, RESERVED_VIEW, type SchemaHint, schemaTip } from 
 export interface YamlCompleteHost {
   attributes: () => SchemaHint[];
   savedQueries: () => string[];
+  /** the data files of the workspace, as a view's `source:` names them from this page */
+  dataFiles?: () => Promise<string[]>;
 }
 
 type Kind = 'frontmatter' | 'view';
@@ -68,7 +70,7 @@ function attrOption(a: SchemaHint, suffix = ''): Completion {
 
 /** Completion for the YAML of frontmatter and ```view blocks: names, then values, then the pieces of a query. */
 export function yamlCompletionSource(host: YamlCompleteHost) {
-  return (ctx: CompletionContext): CompletionResult | null => {
+  return (ctx: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> => {
     const at = yamlContextAt(ctx.state, ctx.pos);
     if (!at) return null;
     const line = ctx.state.doc.lineAt(ctx.pos);
@@ -113,6 +115,9 @@ export function yamlCompletionSource(host: YamlCompleteHost) {
     // a ```view block
     const fixed = viewValues[key];
     if (fixed) return { from: ctx.pos - value.length, options: fixed.map((c) => ({ label: c, type: 'enum' })), validFor: /^\w*$/ };
+    if (key === 'source' && host.dataFiles) {
+      return host.dataFiles().then((files) => (files.length ? { from: ctx.pos - value.length, options: files.map((f) => ({ label: f, type: 'text' })), validFor: /^[^\n]*$/ } : null));
+    }
     if (viewAttrs.has(key)) {
       const typed = /[^\s,\[\-]*$/.exec(value)![0];
       return { from: ctx.pos - typed.length, options: attrs.map((a) => attrOption(a)), validFor: /^[\w.-]*$/ };

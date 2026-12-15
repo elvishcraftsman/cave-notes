@@ -42,6 +42,7 @@ rules:
 | `page` | `{ path, title, name, folder, parent }` of the page the rule is working on. |
 | `props` | The page's properties as plain values: `props.status`, `props.due` (dates are text such as `"2026-10-28"`). |
 | `ask` | In a plugin: the answers to its questions, `ask.level`. |
+| `settings` | In a rule of an installed plugin: what is chosen on its [page in Preferences](plugins/making.md#a-page-in-preferences), `settings.mark`. |
 | `today`, `now` | The date and the date with time, as text. |
 | `vars` | Every variable the rule's `${ }` can use (`this`, `old`, `new`, `trigger`, `let` ...), as plain values. |
 | `fn` | Every [function](../reference/functions.md): `fn.add(today, "7d")`, `fn.slug(page.title)`. |

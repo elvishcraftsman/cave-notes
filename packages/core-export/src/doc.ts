@@ -1,3 +1,5 @@
+import { type AbbreviationMatcher, abbreviationMatcher, abbreviationsOf, splitAbbreviations } from '@cave-notes/core-md/abbr';
+import { isTocLine, tocEntries } from '@cave-notes/core-md/toc';
 import { criticize } from './critic';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
@@ -24,6 +26,8 @@ export interface Inline {
   note?: number;
   /** the label of that footnote (`[^note]` has `note`) */
   noteId?: string;
+  /** an abbreviation the page gives a meaning for (`*[HTML]: …`): the meaning, '' when it was left empty */
+  abbr?: string;
   /** inside a CriticMarkup highlight `{==…==}`: the number of that annotation (see critic.ts) */
   hl?: number;
   /** an empty piece where a CriticMarkup comment `{>>…<<}` is anchored: its id (the `hl` of the highlight it belongs to) and text */
@@ -39,7 +43,10 @@ export interface ListItem {
 }
 
 export type Block =
-  | { t: 'heading'; level: number; inlines: Inline[] }
+  /** `id`: what the entries of a table of contents link to; only in a page that has one */
+  | { t: 'heading'; level: number; inlines: Inline[]; id?: string }
+  /** a line of `[[toc]]`: the page's headings (see `tocEntries` for which) */
+  | { t: 'toc'; entries: TocEntry[] }
   /** `cont`: the text goes on after a block quote that cut the paragraph in two (no blank line between them), so it is not a new paragraph */
   | { t: 'para'; inlines: Inline[]; cont?: boolean }
   | { t: 'quote'; blocks: Block[] }
@@ -77,6 +84,17 @@ export type Block =
   /** the footnotes of the document, in the order they are referred to; always the last block */
   | { t: 'notes'; items: Block[][]; /** the label of each footnote */ ids?: string[]; /** which footnotes were written inside a `::: count` block, and so are counted in the word count */ counted?: boolean[] };
 
+/** One line of a table of contents. */
+export interface TocEntry {
+  /** how far in it stands, from 0 */
+  depth: number;
+  /** the level of its heading (1 to 6) */
+  level: number;
+  text: string;
+  /** the `id` of its heading */
+  id: string;
+}
+
 /**
  * A diagram as a picture. Only the app can draw one (Mermaid needs a browser page), so it draws every diagram of a page
  * before exporting it, and hands the pictures to `parseDoc`, by the diagram's text.
@@ -92,25 +110,30 @@ export interface DiagramImage {
 }
 
 /** The fence languages drawn as diagrams. */
-export const DIAGRAM_LANGS: readonly string[] = ['mermaid'];
+export const DIAGRAM_LANGS: readonly string[] = ['mermaid', 'vega-lite', 'vegalite'];
 
 /** How a diagram's text is looked up in the pictures: without the blank space at its end. */
 export const diagramKey = (source: string): string => source.replace(/\s+$/, '');
 
-/** The text of every diagram in a page (```mermaid blocks, at any depth), each once: what the app draws before an export. */
-export function diagramSources(markdown: string): string[] {
-  const out = new Set<string>();
+/** Every diagram and chart in a page (```mermaid, ```vega-lite …, at any depth), each text once: what the app draws before an export. */
+export function diagramBlocks(markdown: string): Array<{ lang: string; source: string }> {
+  const out = new Map<string, string>();
   const walk = (bs: readonly Block[]): void => {
     for (const b of bs) {
-      if (b.t === 'code' && DIAGRAM_LANGS.includes(b.lang.toLowerCase())) out.add(diagramKey(b.text));
-      else if (b.t === 'quote' || b.t === 'div') walk(b.blocks);
+      if (b.t === 'code' && DIAGRAM_LANGS.includes(b.lang.toLowerCase())) {
+        const key = diagramKey(b.text);
+        if (!out.has(key)) out.set(key, b.lang.toLowerCase());
+      } else if (b.t === 'quote' || b.t === 'div') walk(b.blocks);
       else if (b.t === 'list') for (const it of b.items) walk(it.blocks);
       else if (b.t === 'notes') for (const it of b.items) walk(it);
     }
   };
   walk(parseDoc(markdown));
-  return [...out];
+  return [...out].map(([source, lang]) => ({ lang, source }));
 }
+
+/** The text of each of them. */
+export const diagramSources = (markdown: string): string[] => diagramBlocks(markdown).map((d) => d.source);
 
 // ---------------------------------------------------------------- lettered and Roman markers
 // remark only knows "1."; such a marker is shown to it as a number of the same width, and its real text is kept by line.
@@ -184,6 +207,7 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
     }
     // `+++` on a line of its own is a page break (shown to the parser as a comment, read back in `blocks`), in a list item too
     if (fenceOk && /^[ \t]*\+\+\+[ \t]*$/.test(line)) return `${lead}<!--cn-pagebreak-->`;
+    if (isTocLine(line)) return `${lead}<!--cn-toc-->`;
     const d = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
     if (d) {
       if (d[2] === '') return `${lead}<!--cn-end-->`;
@@ -314,8 +338,17 @@ let noteOrder = new Map<string, number>();
 /** Annotation numbers while one document is read (see critic.ts). */
 let criticSeq = 0;
 
+/** What finds the page's abbreviations while it is read. */
+let abbreviations: AbbreviationMatcher | null = null;
+
+/** The runs with the page's abbreviations as runs of their own. */
+function abbreviate(runs: Inline[]): Inline[] {
+  if (!abbreviations) return runs;
+  return runs.flatMap((r) => (r.code || !r.text ? [r] : splitAbbreviations(r.text, abbreviations).map((p): Inline => (p.meaning === undefined ? { ...r, text: p.text } : { ...r, text: p.text, abbr: p.meaning }))));
+}
+
 function inlines(nodes: Node[] | undefined, style: Omit<Inline, 'text'> = {}): Inline[] {
-  return criticize(inlinesRaw(nodes, style), () => ++criticSeq);
+  return abbreviate(criticize(inlinesRaw(nodes, style), () => ++criticSeq));
 }
 
 function inlinesRaw(nodes: Node[] | undefined, base: Omit<Inline, 'text'> = {}): Inline[] {
@@ -631,6 +664,10 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
           out.push({ t: 'pagebreak' });
           break;
         }
+        if ((n.value ?? '').trim() === '<!--cn-toc-->') {
+          out.push({ t: 'toc', entries: [] }); // filled in once every heading is known (see fillToc)
+          break;
+        }
         const v = (n.value ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(HTML_TAG, '').trim();
         if (v) out.push({ t: 'para', inlines: [{ text: v }] });
         break;
@@ -676,12 +713,76 @@ export function separateNumberedLists(markdown: string): string {
   return out.join('\n');
 }
 
+type HeadingBlock = Extract<Block, { t: 'heading' }>;
+
+/** Every heading of a document, in order, and each table of contents with the heading right above it. */
+function headingsOf(bs: Block[]): { headings: HeadingBlock[]; tables: Array<{ toc: Extract<Block, { t: 'toc' }>; own: HeadingBlock | null }> } {
+  const headings: HeadingBlock[] = [];
+  const tables: Array<{ toc: Extract<Block, { t: 'toc' }>; own: HeadingBlock | null }> = [];
+  const walk = (list: Block[]): void => {
+    list.forEach((b, i) => {
+      const before = list[i - 1];
+      if (b.t === 'heading') headings.push(b);
+      else if (b.t === 'toc') tables.push({ toc: b, own: before?.t === 'heading' ? before : null });
+      else if (b.t === 'quote' || b.t === 'div') walk(b.blocks);
+      else if (b.t === 'list') for (const it of b.items) walk(it.blocks);
+    });
+  };
+  walk(bs);
+  return { headings, tables };
+}
+
+/** The tables of contents of a document filled in, and the headings they list given an `id` to link to. */
+function fillToc(bs: Block[], given?: ReadonlyArray<{ level: number; text: string }>): void {
+  const { headings, tables } = headingsOf(bs);
+  if (tables.length === 0) return;
+  headings.forEach((h, i) => (h.id = `h-${i + 1}`));
+  const text = (h: HeadingBlock): string => plainText(h.inlines.map((i) => (i.br ? { text: ' ' } : i))).replace(/\s+/g, ' ').trim();
+  for (const { toc, own } of tables) {
+    toc.entries = given
+      ? tocEntries(given, own ? given.find((g) => g.level === own.level && g.text === text(own)) ?? null : null).map(({ heading, depth }) => ({ depth, level: heading.level, text: heading.text, id: '' }))
+      : tocEntries(headings, own).filter(({ heading }) => text(heading) !== '').map(({ heading, depth }) => ({ depth, level: heading.level, text: text(heading), id: heading.id! }));
+  }
+}
+
+/** A table of contents as a bulleted list (on a slide), other blocks as they are. */
+export function tocAsList(b: Block): Block {
+  if (b.t === 'div') return { ...b, blocks: b.blocks.map(tocAsList) };
+  if (b.t !== 'toc') return b;
+  const at = (i: number, depth: number): { items: ListItem[]; next: number } => {
+    const items: ListItem[] = [];
+    while (i < b.entries.length && b.entries[i]!.depth >= depth) {
+      const item: ListItem = { blocks: [{ t: 'para', inlines: [{ text: b.entries[i]!.text }] }], checked: null };
+      const sub = at(i + 1, depth + 1);
+      if (sub.items.length > 0) item.blocks.push({ t: 'list', ordered: false, kind: 'decimal', start: 1, items: sub.items });
+      items.push(item);
+      i = sub.next;
+    }
+    return { items, next: i };
+  };
+  return { t: 'list', ordered: false, kind: 'decimal', start: 1, items: at(0, 0).items };
+}
+
+/** Whether a page has a table of contents. */
+export const hasToc = (markdown: string): boolean => /^ {0,3}\[\[\s*toc\s*\]\][ \t]*$/im.test(markdown);
+
+/** The headings of a page as a table of contents on one of its slides needs them. */
+export const pageHeadings = (markdown: string): Array<{ level: number; text: string }> => headingsOf(parseDoc(markdown)).headings.map((h) => ({ level: h.level, text: plainText(h.inlines).trim() })).filter((h) => h.text !== '');
+
 /** Read Markdown (frontmatter, lists of every kind, tables, task items) into blocks. */
-export function parseDoc(markdown: string, opts: { splitImages?: boolean; /** pictures of the page's diagrams, by `diagramKey` of their text: a diagram without one stays code */ diagrams?: Readonly<Record<string, DiagramImage>> } = {}): Block[] {
+export function parseDoc(markdown: string, opts: { splitImages?: boolean; /** pictures of the page's diagrams, by `diagramKey` of their text: a diagram without one stays code */ diagrams?: Readonly<Record<string, DiagramImage>>; /** the abbreviations and headings of the whole page, when `markdown` is only a part of it (a slide) */ whole?: { abbreviations: ReadonlyMap<string, string>; headings: ReadonlyArray<{ level: number; text: string }> } } = {}): Block[] {
   splitImages = opts.splitImages === true;
   diagrams = opts.diagrams ?? null;
   // characters that cannot be written in XML (and would make Word report a damaged file) are dropped
-  const clean = separateNumberedLists(markdown.replace(/\r\n?/g, '\n')).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  let source = markdown.replace(/\r\n?/g, '\n');
+  // the lines that give abbreviations their meaning are not part of the text
+  const own = abbreviationsOf(source);
+  if (own.lines.length > 0) {
+    const gone = new Set(own.lines);
+    source = source.split('\n').filter((_l, i) => !gone.has(i)).join('\n');
+  }
+  abbreviations = abbreviationMatcher(opts.whole?.abbreviations ?? own.terms);
+  const clean = separateNumberedLists(source).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
   // a page that begins with a horizontal rule is not front matter: the rule needs a closing fence and a non-blank line after it
   const lead = /^---[ \t]*\n([^\n]*)/.exec(clean);
   const hasFence = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/.test(clean);
@@ -702,6 +803,7 @@ export function parseDoc(markdown: string, opts: { splitImages?: boolean; /** pi
     else if (n.type === 'footnoteDefinition' && n.identifier !== undefined && open.includes(true)) counted.add(n.identifier);
   }
   const out = blocks(tree.children, markers);
+  fillToc(out, opts.whole?.headings);
   if (noteOrder.size > 0) {
     const items = [...noteOrder.keys()].map((id) => {
       const def = defs.get(id);

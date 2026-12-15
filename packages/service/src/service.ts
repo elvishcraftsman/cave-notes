@@ -8,9 +8,9 @@ import { namedStylesFromYaml, parseStyleSetsYaml } from '@cave-notes/core-export
 import { configureNotes, defaultNoteExt, isNoteFile, noteExtOf, noteExtensions, normalizeName, fileStem, safeStem, normalizePagePath, pageFolder, pageName, parentPage, type Tree } from '@cave-notes/core-tree';
 import type { PageSource,
   FileItem, AttributeSource, NoteTypes, ApplyResult, DeleteInfo, IndexStats, LinkInfo, LinkPlan, PageData, PageInfo, PageSuggestion, ResolvedLink,
-  SearchResponse, TreeItem, WireError, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, WorkspaceState, WriteResult, BacklinkInfo, AttributeKey, AttrValue, ViewData, SavedQueries,
+  SearchResponse, TreeItem, WireError, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, WorkspaceState, WriteResult, BacklinkInfo, AttributeKey, AttrValue, ViewData, SavedQueries, DataSource, DataQueryOptions, DataView, DataEdit,
   RelationEditRequest, RelationEditResult, RelationPage, ReplaceChoice, ReplaceDone, ReplaceFound, ReplacePage, ReplaceRequest,
-  ConflictMerge, FontSizes, HistoryEntry, AutomationStatus, AutomationRuleHit, AutomationLogEntry, YamlSection, PluginInfo, PluginAsk, PluginResult, UninstallResult, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo } from './api';
+  ConflictMerge, FontSizes, HistoryEntry, AutomationStatus, AutomationRuleHit, AutomationLogEntry, YamlSection, PluginInfo, PluginAsk, PluginResult, UninstallResult, PluginRequest, PluginPreview, PluginInstallResult, PluginSettingsPage, InstalledPluginInfo } from './api';
 import YAML from 'yaml';
 import { log, timed } from './log';
 import { REPLACE_KINDS, applyMatches, compileFind, findMatches, matchName, type ReplaceKind, type ReplaceOptions } from './replace';
@@ -20,6 +20,8 @@ import { defaultTemplateName, findTemplate, instantiate, listTemplates, mergeWit
 import { embeddedText, replaceEmbedded } from '@cave-notes/core-md';
 import { parseAutomations } from '@cave-notes/core-automation';
 import { describe as describeOffer, inheritedFor, pendingFor, publishOffer, readConsent, readOffers, writeConsent } from './globals';
+import { DataFiles } from './data-files';
+import { DataError } from '@cave-notes/core-data';
 import { FormulaRun, recomputeFormulas, valueText } from './formulas';
 import { AutomationRunner, defaultDeviceName, type AutomationDeps } from './automation';
 import { cleanWindow } from './settings';
@@ -28,7 +30,7 @@ import { INFO_DIR, STATE_FILE, editSection, editYaml, infoPath, readSections, re
 import { effectiveSections, homeFor, readConfig } from '@cave-notes/core-index/config';
 import { appRuleFiles, removeAppRule, removeRuleFromFile } from './app-config';
 import { markBuiltinRemoved, restoreBuiltins, shippedIds, syncBuiltins } from './builtins';
-import { abilitiesGained, listInstalled, parsePackage, planInstall, planUpdate, removeInstalled, updateRecord, writeInstall, writeUpdate, type ExistingNames, type InstallPlan, type InstalledPlugin, type PluginScope, type UpdatePlan } from './plugins';
+import { abilitiesGained, listInstalled, parsePackage, planInstall, planUpdate, readPluginSettings, writePluginSettings, removeInstalled, updateRecord, writeInstall, writeUpdate, type ExistingNames, type InstallPlan, type InstalledPlugin, type PluginScope, type UpdatePlan } from './plugins';
 
 const sha1 = (data: Uint8Array | string): string => sha1Of(data);
 
@@ -365,9 +367,9 @@ export class WorkspaceService implements WorkerApi {
   }
 
   /** The value of an expression written in the text of a page (or anywhere else a `${…}` is allowed), as text and as a list. */
-  async evaluateExpression(path: string | null, expr: string): Promise<{ ok: true; text: string; list: string[]; kind: 'number' | 'text' | 'date' | 'bool' | 'list' | 'empty'; mark?: string } | { ok: false; error: string }> {
+  async evaluateExpression(path: string | null, expr: string, self?: Record<string, unknown>): Promise<{ ok: true; text: string; list: string[]; kind: 'number' | 'text' | 'date' | 'bool' | 'list' | 'empty'; mark?: string } | { ok: false; error: string }> {
     const o = this.open;
-    const res = await new FormulaRun(this.formulaHost(o)).evaluate(path, expr);
+    const res = await new FormulaRun(this.formulaHost(o)).evaluate(path, expr, self);
     if (!res.ok) return res;
     const v = res.value;
     const items = Array.isArray(v) ? v : [v];
@@ -382,6 +384,68 @@ export class WorkspaceService implements WorkerApi {
     // one at a time: each may run queries of its own, and the index is not made for a crowd
     for (const p of paths.slice(0, 500)) out.push(await this.evaluateExpression(p, expr));
     return out;
+  }
+
+  // ---- data files shown in views (see data-files.ts)
+
+  private dataFilesOf: { o: Open; files: DataFiles } | null = null;
+  private get dataFiles(): DataFiles {
+    const o = this.open;
+    if (this.dataFilesOf?.o !== o) {
+      this.dataFilesOf = {
+        o,
+        files: new DataFiles({
+          root: o.root,
+          confine: (rel) => this.confine(rel),
+          attributeKeys: () => o.index.attributeKeys() as AttributeKey[],
+          changed: () => { if (this.ws === o) this.emit('index:updated', { path: null }); },
+        }),
+      };
+    }
+    return this.dataFilesOf.files;
+  }
+
+  async queryData(source: DataSource, query: string, opts?: DataQueryOptions): Promise<DataView | { ok: false; error: string }> {
+    return this.dataFiles.query(source, query, opts ?? {});
+  }
+
+  async setDataCell(row: string, column: string | null, value: AttrValue | null): Promise<DataEdit> {
+    return this.dataFiles.setCell(row, column, value);
+  }
+
+  async addDataRecord(source: DataSource, values: Record<string, AttrValue | null>): Promise<DataEdit> {
+    return this.dataFiles.add(source, values);
+  }
+
+  async deleteDataRecord(row: string): Promise<DataEdit> {
+    return this.dataFiles.remove(row);
+  }
+
+  async restoreData(file: string, expected: string, text: string): Promise<DataEdit> {
+    return this.dataFiles.restore(file, expected, text);
+  }
+
+  async evaluateData(rows: string[], expr: string, page: string | null): Promise<Array<Awaited<ReturnType<WorkspaceService['evaluateExpression']>>>> {
+    const out: Array<Awaited<ReturnType<WorkspaceService['evaluateExpression']>>> = [];
+    for (const row of rows.slice(0, 1000)) {
+      try {
+        out.push(await this.evaluateExpression(page, expr, this.dataFiles.record(row)));
+      } catch (e) {
+        if (!(e instanceof DataError)) throw e;
+        out.push({ ok: false, error: e.message });
+      }
+    }
+    return out;
+  }
+
+  async readDataText(page: string | null, source: string): Promise<{ ok: true; file: string; text: string } | { ok: false; error: string }> {
+    try {
+      const file = await this.dataFiles.find(source, page);
+      return { ok: true, file, text: (await this.dataFiles.read(file)).text };
+    } catch (e) {
+      if (e instanceof DataError) return { ok: false, error: e.message };
+      throw e;
+    }
   }
 
   /** the `.caveignore` for the whole computer (in the app's config folder), and what it says now */
@@ -937,10 +1001,37 @@ export class WorkspaceService implements WorkerApi {
         continue;
       }
       for (const i of await listInstalled(dir)) {
-        out.push({ folder: i.folder, scope: i.record.scope, where, id: i.record.plugin, name: i.record.name, version: i.record.version, installed: i.record.installed });
+        out.push({ folder: i.folder, scope: i.record.scope, where, id: i.record.plugin, name: i.record.name, version: i.record.version, installed: i.record.installed, ...((await readPluginSettings(dir, i.folder)) ? { hasSettings: true } : {}) });
       }
     }
     return out;
+  }
+
+  async pluginSettings(folder: string, where: 'workspace' | 'app'): Promise<PluginSettingsPage | null> {
+    const dir = this.pluginDir(where);
+    if (!(await listInstalled(dir)).some((i) => i.folder === folder)) return null;
+    return (await readPluginSettings(dir, folder)) as PluginSettingsPage | null;
+  }
+
+  /** One change after the other: leaving a field and ticking the next box are two at almost the same moment. */
+  private settingPlugins: Promise<unknown> = Promise.resolve();
+
+  setPluginSettings(folder: string, where: 'workspace' | 'app', values: Record<string, string | number | boolean> | null): Promise<{ ok: true; page: PluginSettingsPage } | { ok: false; error: string }> {
+    const run = this.settingPlugins.then(() => this.changePluginSettings(folder, where, values));
+    this.settingPlugins = run;
+    return run;
+  }
+
+  private async changePluginSettings(folder: string, where: 'workspace' | 'app', values: Record<string, string | number | boolean> | null): Promise<{ ok: true; page: PluginSettingsPage } | { ok: false; error: string }> {
+    try {
+      const dir = this.pluginDir(where);
+      if (!(await listInstalled(dir)).some((i) => i.folder === folder)) return { ok: false, error: 'That plugin is not installed.' };
+      const page = (await writePluginSettings(dir, folder, values)) as PluginSettingsPage;
+      await this.open.automation?.reload(); // its rules read the new values from now on
+      return { ok: true, page };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
   }
 
   async pluginRemove(folder: string, scope: 'workspace' | 'app'): Promise<UninstallResult> {

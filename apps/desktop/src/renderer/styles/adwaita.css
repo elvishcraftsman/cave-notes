@@ -470,6 +470,10 @@ button:focus-visible, .tree:focus-visible, [tabindex]:focus-visible, input:focus
 .mm-diagram { display: flex; justify-content: center; overflow-x: auto; }
 .mm-diagram svg { height: auto; }
 .mm-loading { min-height: 60px; }
+.chart { display: block; overflow: hidden; }
+.chart-box { width: 100%; overflow-x: auto; overflow-y: hidden; }
+.chart-box svg { display: block; max-width: none; }
+.vb-file { color: inherit; }
 .mm-mini { margin: 6px 0; }
 .mm-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; z-index: 1; }
 .mm-block:hover .mm-tools, .mm-block:focus-within .mm-tools, .mm-has-error .mm-tools { opacity: 1; }
@@ -1025,11 +1029,13 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 
 /* ---- preferences: categories on the left, the chosen one on the right ---- */
 .prefs-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 14px; }
-.prefs-nav { display: flex; flex-direction: column; gap: 2px; align-self: start; padding: 3px; background: var(--card-bg); border-radius: 9px; }
-.prefs-nav button { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 500; text-align: left; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.prefs-nav { display: flex; flex-direction: column; gap: 2px; align-self: start; max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 3px; background: var(--card-bg); border-radius: 9px; }
+.prefs-nav button { flex: none; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 500; text-align: left; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
 .prefs-nav button:hover { background: var(--hover-bg); }
 .prefs-nav button.on { background: var(--active-bg); font-weight: 700; }
 .prefs-nav button:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
+.prefs-group { padding: 10px 10px 2px; font-size: 12px; font-weight: 700; color: var(--dim-fg); }
+.plugin-settings .pref-field input[type='number'] { width: 7rem; }
 .prefs-layout .prefs { min-height: 0; }
 @media (max-width: 720px) {
   .prefs-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; }

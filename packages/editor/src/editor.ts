@@ -24,6 +24,7 @@ import { embedHost, embeds, type EmbedHost } from './embeds';
 import { queryLinks } from './queryLinks';
 import { expressions } from './expressions';
 import { dashes, spacedEllipsis } from './dashes';
+import { toc } from './toc';
 import { footnotes, openingFixes } from './footnotes';
 import { formatMenu, type SpellHost, type ThesaurusHost } from './formatMenu';
 import { toggleInline } from './formatting';
@@ -111,6 +112,8 @@ export interface EditorOptions {
   schemaAttributes?: () => SchemaHint[];
   /** Saved query names, for `query: !Name` in a view block; with `schemaAttributes` this turns on completion in frontmatter and view blocks. */
   savedQueryNames?: () => string[];
+  /** the data files a view's `source:` can name, for its completion */
+  dataFiles?: () => Promise<string[]>;
   /** A check of a whole ```view block by the views' own reader: the problem it finds in the block's text, or null. */
   viewProblem?: (source: string) => string | null;
   /** The slide themes, export styles and icons the app has, so that frontmatter naming one that does not exist gets a warning. */
@@ -454,6 +457,7 @@ export class NoteEditor {
         ...(o.linkStatus ? { linkStatus: o.linkStatus } : {}),
         ...(o.resolveAsset ? { resolveAsset: o.resolveAsset } : {}),
       }),
+      toc(),
       noteTheme,
       codeScroll,
       codeActions(),
@@ -474,7 +478,7 @@ export class NoteEditor {
             override: [
               ...(o.wikilinkCompletions ? [wikilinkSource(o.wikilinkCompletions, o.createLinkedPage)] : []),
               ...(o.slashMenu ? [slashCompletionSource()] : []),
-              ...(o.schemaAttributes ? [yamlCompletionSource({ attributes: o.schemaAttributes, savedQueries: o.savedQueryNames ?? (() => []) })] : []),
+              ...(o.schemaAttributes ? [yamlCompletionSource({ attributes: o.schemaAttributes, savedQueries: o.savedQueryNames ?? (() => []), ...(o.dataFiles ? { dataFiles: o.dataFiles } : {}) })] : []),
             ],
             icons: false,
             defaultKeymap: false,

@@ -23,6 +23,12 @@ export interface ViewConfig {
   /** `open: true` in one view of a block of several: the tab that shows when the page opens (the app moves it as tabs are chosen) */
   open?: boolean;
   title?: string;
+  /** a data file (CSV, TSV, JSON, JSON Lines, YAML) whose records the view shows in place of pages: its path, seen from the page */
+  source?: string;
+  /** with `source`: where the list of records is in a JSON or YAML file that holds more (`library.books`) */
+  records?: string;
+  /** with `source`: the column that names a record (without it: Title, Name, or the first column of text) */
+  titleColumn?: string;
   /** the same query language as the search bar; `$this` and `$parent` stand for the page holding the block */
   query: string;
   sort?: string;
@@ -115,7 +121,8 @@ function readViewObject(raw: unknown): ParseResult {
   const title = asString(o.name) ?? asString(o.title);
   if (title) config.title = title;
   if (Array.isArray(o.sort)) o.sort = o.sort.map(String).join(',');
-  for (const k of ['sort', 'group', 'date', 'cover'] as const) {
+  if (Array.isArray(o.source) && Array.isArray(o.source[0])) o.source = `[[${String(o.source[0][0])}]]`; // source: [[books.csv]], which YAML reads as a list in a list
+  for (const k of ['sort', 'group', 'date', 'cover', 'source', 'records', 'titleColumn'] as const) {
     const v = asString(o[k]);
     if (v) config[k] = v;
   }
@@ -212,6 +219,9 @@ export function updateConfigSource(source: string, patch: Patch): string {
   applyPatch(doc, doc.contents as YAML.YAMLMap, patch);
   return dump(doc);
 }
+
+/** The settings of a new view of a data file. */
+export const dataViewTemplate = (file: string): string => `type: table\nsource: ${/^[\w][\w ./-]*$/.test(file) ? file : JSON.stringify(file)}\n`;
 
 export const NEW_VIEW_TEMPLATE = 'type: table\nquery: under:$this\n';
 
@@ -373,7 +383,7 @@ function renameKey(map: YAML.YAMLMap, from: string, to: string): void {
 }
 
 /** Add a view at the end of the block (the block becomes a block of several views when it was one flat view). */
-export function addViewToSource(source: string, view: { name?: string; type: ViewType; query: string }): string {
+export function addViewToSource(source: string, view: { name?: string; type: ViewType; query: string; source?: string; records?: string; titleColumn?: string }): string {
   const doc = YAML.parseDocument(protectShortcodes(source));
   if (doc.errors.length > 0) return source;
   let seq = viewsSeq(doc);
@@ -386,7 +396,11 @@ export function addViewToSource(source: string, view: { name?: string; type: Vie
     root.set('views', seq);
     doc.contents = root as never;
   }
-  const item = doc.createNode({ ...(view.name ? { name: view.name } : {}), type: view.type, query: view.query }) as YAML.YAMLMap;
+  const item = doc.createNode({
+    ...(view.name ? { name: view.name } : {}), type: view.type,
+    ...(view.source ? { source: view.source } : {}), ...(view.records ? { records: view.records } : {}), ...(view.titleColumn ? { titleColumn: view.titleColumn } : {}),
+    ...(view.query || !view.source ? { query: view.query } : {}),
+  }) as YAML.YAMLMap;
   seq.items.push(item);
   return dump(doc);
 }

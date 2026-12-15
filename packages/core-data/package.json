@@ -1,0 +1,24 @@
+{
+  "name": "@cave-notes/core-data",
+  "version": "0.1.0",
+  "description": "Reads a CSV, TSV, JSON, JSON Lines or YAML file as a table of typed records, and changes one record at a time without rewriting the rest of the file.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.3.1",
+    "yaml": "2.9.1"
+  },
+  "license": "MIT"
+}

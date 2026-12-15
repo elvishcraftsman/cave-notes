@@ -4,7 +4,7 @@ import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ActiveView, Controller } from '../controller';
 import { RecordProps, openRow, rowKey } from '../views/bodies';
-import { renderMini } from '../views/embedHost';
+import { chartIn, renderMini } from '../views/embedHost';
 import { Icon } from './icons';
 
 /**
@@ -34,19 +34,21 @@ function PageText({ ctl, row }: { ctl: Controller; row: Row }): JSX.Element {
       return;
     }
     let live = true;
+    const stops: Array<() => void> = [];
     ctl.ws.readPage(row.path).then(
       (data) => {
         if (!live) return;
         const body = stripFrontmatter(data.exists ? data.text : '').replace(/^\s+/, '');
         // the first heading is usually the title, which the pane shows already
         const text = body.replace(/^#\s+(.*)\r?\n?/, (all, h: string) => (h.trim() === row.title.trim() ? '' : all));
-        el.replaceChildren(renderMini(text, undefined, undefined, undefined, undefined, (href) => ctl.assetUrlFor(row.path, href)));
+        el.replaceChildren(renderMini(text, undefined, undefined, undefined, undefined, (href) => ctl.assetUrlFor(row.path, href), { chart: chartIn(ctl, row.path, (stop) => stops.push(stop)) }));
         setState(text.trim() === '' ? 'empty' : 'shown');
       },
       () => live && setState('failed'),
     );
     return () => {
       live = false;
+      stops.forEach((stop) => stop());
     };
   }, [row.path, row.mtimeMs, row.workspace]);
   const follow = (e: MouseEvent): void => {
@@ -82,26 +84,27 @@ export function PreviewPane({ ctl }: { ctl: Controller }): JSX.Element {
   const rec = ctl.record.value;
   const view = ctl.activeView.value;
   if (!rec || !view || rec.view.page !== (ctl.current.value?.path ?? null)) {
-    return <p class="empty-note">Click a record in {view ? `the view “${view.label}”` : 'a view'} to see it here: its properties, which you can change, and its page.</p>;
+    return <p class="empty-note">Click a record in {view ? `the view “${view.label}”` : 'a view'} to see it here: its properties, which you can change{view?.data ? '' : ', and its page'}.</p>;
   }
   const { row } = rec;
-  const crumbs = row.workspace ? [row.workspace, ...breadcrumb(row.path)] : breadcrumb(row.path);
+  const data = rec.view.data;
+  const crumbs = data ? [data.file] : row.workspace ? [row.workspace, ...breadcrumb(row.path)] : breadcrumb(row.path);
   return (
     <div class="record-preview" aria-label={`Preview of ${row.title}`}>
       <div class="record-head">
         <h2 class="record-title">{row.title}</h2>
         {crumbs.length > 0 && <div class="result-path">{crumbs.join(' › ')}</div>}
-        <div class="record-actions">
+        {!data && <div class="record-actions">
           <button class="pill-button small suggested" data-preview-open onClick={() => openRow(ctl, row)}>Open</button>
           {!row.workspace && (
             <button class="icon-button small" title="Open in a new tab" aria-label="Open in a new tab" onClick={() => void ctl.openInNewTab(row.path)}>
               <Icon name={"external-link" as never} size={13} />
             </button>
           )}
-        </div>
+        </div>}
       </div>
-      <RecordProps ctl={ctl} config={rec.view.config} row={row} order={rec.view.columns} keys={ctl.facetKeys.value} update={rec.view.update as never} />
-      <PageText ctl={ctl} row={row} />
+      <RecordProps ctl={ctl} config={rec.view.config} row={row} order={rec.view.columns} keys={data?.keys ?? ctl.facetKeys.value} update={rec.view.update as never} />
+      {!data && <PageText ctl={ctl} row={row} />}
     </div>
   );
 }
@@ -135,10 +138,10 @@ function marked(text: string, words: string[]): Array<{ text: string; match: boo
 }
 
 /** Every record of a view, in its order (looked through for titles and properties). */
-async function allRecords(ctl: Controller, query: string): Promise<Row[]> {
+async function allRecords(ctl: Controller, view: ActiveView): Promise<Row[]> {
   const all: Row[] = [];
   for (let off = 0; off < MOST; off += 1000) {
-    const r = await ctl.queryView(query, null, 1000, off);
+    const r = await ctl.queryRecords(view.data?.source, view.query, view.data?.sort, 1000, off);
     all.push(...(r.rows as Row[]));
     if (r.rows.length < 1000 || (r.total !== null && all.length >= r.total)) break;
   }
@@ -159,15 +162,20 @@ export function FindPane({ ctl }: { ctl: Controller }): JSX.Element {
   const input = useRef<HTMLInputElement>(null);
   const tick = ctl.viewTick.value;
   // the records of the view, loaded once per view and change
-  const records = useRef<{ query: string; tick: number; rows: Promise<Row[]> } | null>(null);
+  const records = useRef<{ view: string; query: string; tick: number; rows: Promise<Row[]> } | null>(null);
   const rowsOf = (v: ActiveView): Promise<Row[]> => {
-    if (!records.current || records.current.query !== v.query || records.current.tick !== tick) records.current = { query: v.query, tick, rows: allRecords(ctl, v.query) };
+    if (!records.current || records.current.query !== v.query || records.current.tick !== tick || records.current.view !== v.id) records.current = { view: v.id, query: v.query, tick, rows: allRecords(ctl, v) };
     return records.current.rows;
   };
 
+  /** The records of a data file that match, with what matched, as a search gives pages. */
+  const findInData = async (v: ActiveView, q: string): Promise<{ results: Array<{ path: string; title: string; snippet: string | null }>; errors: string[] }> => {
+    const r = await ctl.queryRecords(v.data!.source, `${v.findQuery.trim() ? `(${v.findQuery}) ` : ''}${q}`, v.data!.sort, 200, 0);
+    return { results: r.rows.map((x) => ({ path: x.path, title: x.title, snippet: Object.entries(x.attrs).filter(([, a]) => a.length > 0 && a[0]!.text !== x.title).map(([k, a]) => `${k}: ${a.map((y) => y.text).join(', ')}`).join(' · ') })), errors: r.errors };
+  };
   useEffect(() => {
     const q = text.trim();
-    if (!view || q === '' || view.findQuery.trim() === '') {
+    if (!view || q === '' || (view.findQuery.trim() === '' && !view.data)) {
       setHits(null);
       setNotes([]);
       return;
@@ -180,17 +188,17 @@ export function FindPane({ ctl }: { ctl: Controller }): JSX.Element {
           const all = await rowsOf(view);
           const order = new Map(all.map((r, i) => [rowKey(r), i]));
           const byPath = new Map(all.filter((r) => !r.workspace).map((r) => [r.path, r]));
-          const found = await ctl.ws.search(`(${view.findQuery}) ${q}`, { limit: 200 });
+          const found = view.data ? await findInData(view, q) : await ctl.ws.search(`(${view.findQuery}) ${q}`, { limit: 200 });
           const out: Hit[] = found.results.map((r) => ({
             key: r.path,
             row: byPath.get(r.path) ?? null,
             title: r.title,
             path: r.path,
-            parts: segments(r.snippet),
+            parts: view.data ? marked(r.snippet ?? '', q.toLowerCase().split(/\s+/).filter((w) => w && !/[:()]/.test(w))) : segments(r.snippet),
             index: order.get(r.path) ?? null,
           }));
           // plain words are looked for in titles and properties too (the index's text search covers the page text)
-          if (!/[:()]/.test(q)) {
+          if (!view.data && !/[:()]/.test(q)) {
             const words = q.toLowerCase().split(/\s+/).filter((w) => w && !/^(and|or|not)$/i.test(w) && !w.startsWith('-')).map((w) => w.replace(/^"|"$/g, ''));
             const seen = new Set(out.map((h) => h.key));
             for (const r of all) {
@@ -225,6 +233,7 @@ export function FindPane({ ctl }: { ctl: Controller }): JSX.Element {
 
   const pick = (h: Hit): void => {
     if (!view) return;
+    if (!h.row && view.data) return;
     if (!h.row) return void ctl.openPage(h.path, { reveal: true });
     ctl.chooseRecord(view, h.row, h.key);
     ctl.revealRecord.value = { viewId: view.id, key: h.key, index: h.index };

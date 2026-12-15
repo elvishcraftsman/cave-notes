@@ -97,6 +97,28 @@ module.exports = async ({ win, app }) => {
     const sizes = pdf.getPages().map((p) => { const { width, height } = p.getSize(); return `${Math.round(width)}x${Math.round(height)}`; });
     console.log('[e2e] pdf pages:', sizes.join(' '));
     check(sizes.length >= 3 && sizes.slice(-2).every((s) => s === '960x540') && sizes[0] !== '960x540', 'the PDF is the page, then its two slides at the slide size');
+
+    // 6. Export Page… leaves the slides out unless they are asked for
+    await js(`${ctl}.openExport()`);
+    await waitFor(`document.querySelector('[aria-label="What to export"]')`, 'the choice of what to export');
+    const exportWith = async (what, name) => {
+      const file = path.join(shots, name);
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+      await js(`(() => { const set = (l, v) => { const s = document.querySelector('[aria-label="' + l + '"]'); if (s.value !== v) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } }; ${what ? `set('What to export', '${what}');` : ''} set('Format', 'pdf'); })()`);
+      await sleep(1200);
+      await shot(name.replace('.pdf', '-dialog'));
+      await js(`[...document.querySelectorAll('.dialog-actions button')].find((b) => b.innerText === 'Export…').click()`);
+      for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(100);
+      await sleep(400);
+      dialog.showSaveDialog = real;
+      return require('node:child_process').execFileSync('pdftotext', ['-layout', file, '-']).toString();
+    };
+    const plain = await exportWith(null, 'lesson-page.pdf');
+    check(/Lesson/.test(plain) && !/Three points|It is a gift/.test(plain), 'the PDF of the page has nothing of its slides');
+    await js(`${ctl}.closeDialog()`);
+    await js(`${ctl}.openExport()`);
+    await waitFor(`document.querySelector('[aria-label="What to export"]')`, 'the export window again');
+    check(/Three points/.test(await exportWith('text', 'lesson-text.pdf')), 'and has their text when that is chosen');
     console.log('[e2e] ALL CHECKS PASSED');
   } catch (e) {
     console.error('[e2e] FAILED', e);

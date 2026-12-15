@@ -453,7 +453,7 @@ export function EditableTitle({ ctl, row }: { ctl: Controller; row: Row }): JSX.
         class="vb-input"
         type="text"
         defaultValue={row.title}
-        aria-label="Page title"
+        aria-label={row.record ? 'Name of the record' : 'Page title'}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit((e.currentTarget as HTMLInputElement).value);
           else if (e.key === 'Escape') setEditing(false);
@@ -466,9 +466,9 @@ export function EditableTitle({ ctl, row }: { ctl: Controller; row: Row }): JSX.
   return (
     <button
       class={`vb-open ${row.isVirtual ? 'virtual' : ''}`}
-      title={row.workspace ? `${row.workspace}: ${row.path.replace(/\.md$/, '')}` : `${row.path.replace(/\.md$/, '')}${row.isVirtual ? '' : ' (double-click to rename)'}`}
+      title={row.record ? `${row.title} (double-click to change)` : row.workspace ? `${row.workspace}: ${row.path.replace(/\.md$/, '')}` : `${row.path.replace(/\.md$/, '')}${row.isVirtual ? '' : ' (double-click to rename)'}`}
       onClick={() => {
-        const open = (): void => void (row.workspace ? ctl.openWorkspaceLink(row.workspace, row.path, null) : ctl.openPage(row.path, { reveal: true }));
+        const open = (): void => void (row.record ? ctl.showRecord() : row.workspace ? ctl.openWorkspaceLink(row.workspace, row.path, null) : ctl.openPage(row.path, { reveal: true }));
         // a single click opens the page, but only after the double-click time: a second click renames instead
         if (row.isVirtual || row.workspace) return open();
         if (clickTimer.current !== undefined) return;

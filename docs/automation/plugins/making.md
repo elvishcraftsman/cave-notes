@@ -41,6 +41,9 @@ setup:                       # optional: questions asked when it is added
   folder:  { type: text,   label: "Put the pages under", default: "Cash" }
   company: { type: text,   label: "Company name", default: "Acme" }
 
+settings:                    # optional: a page in Preferences
+  currency: { type: select, label: "Currency", options: [USD, EUR, GBP] }
+
 automations:
   - automations/cash.yaml
 definitions:
@@ -72,6 +75,36 @@ Letterhead:
 ```
 
 An answer goes in as a proper value: an answer with a colon, a `#` or a quote in it cannot break the file, and a number answer filling a whole value stays a number. Other `{{…}}` marks (`{{title}}`, `{{date}}`) and `${…}` formulas are left alone. A `{{setup.typo}}` that names no question is refused when the package is read.
+
+## A page in Preferences
+
+`setup:` asks once, when the plugin is added. `settings:` is for what a person may want to change later: the plugin gets a page of its own in **Preferences**, under *Plugins*, and a **Settings…** button in **Plugins → All plugins…**.
+
+```yaml
+settings:
+  about:          { type: info, label: "Used by “Estimate page count” in the Plugins menu." }
+  words_per_page: { type: number, label: "Words on a page", hint: "About 250 in a manuscript.", default: 250, min: 1 }
+  unit:           { type: select, label: "Count", options: [words, characters] }
+  with_notes:     { type: boolean, label: "Count footnotes", default: true }
+```
+
+The fields are written like setup questions, with one thing more: `hint`, a line of explanation under the label. Every field has a value from the start: its `default`, or the first option, an empty text, or off. A number needs a `default`.
+
+The plugin's rules read the values where they are used, so a change counts from the next run:
+
+| In | Write |
+|---|---|
+| any text or expression of a rule | `${settings.words_per_page}`, `if: settings.with_notes` |
+| [JavaScript](../javascript.md) | `settings.words_per_page` |
+| a [shell command](../shell.md) | `"$CAVE_SETTING_WORDS_PER_PAGE"` |
+
+They can be read in a question's `label` and `default` too. *Estimate page count*, which comes with the app, works this way.
+
+What is chosen is kept in `settings.yaml` in the plugin's folder, and only what differs from the defaults. For a plugin in a workspace it syncs with the notes; for one of the whole app it stays on this computer. An update keeps it, except a choice the new version no longer has, which goes back to the default. **Reset to Defaults** removes it all, and so does removing the plugin.
+
+- It is a plain text file, so do not ask for passwords or keys there.
+- A plugin with settings cannot be added as *Shared*, as the other workspaces would not have the file.
+- This is not the `settings:` of an automations file, which is about how rules run ([Several computers](../computers.md)).
 
 ## What happens when it is added
 

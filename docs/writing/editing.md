@@ -37,6 +37,32 @@ Cave Notes saves as you type. `Ctrl+S` saves at once, if you want to be sure.
 
 A page's title is its first `#` heading (or its file name when it has none). When you change the first heading, Cave Notes offers to rename the file to match, once you click away from it. The right sidebar's **Outline** lists every heading; click one to go there.
 
+## A table of contents
+
+Write `[[toc]]` on a line of its own, or type `/` and choose **Table of contents**. The page's headings are listed there, each a link to its place, and the list follows as you change them. It leaves out the page's title and the heading right above the list itself (*Contents*, say).
+
+In a PDF the list has page numbers. Word and OpenDocument files get a contents list of their own, which those programs can update; Word asks to do so when the file is opened, because only Word knows its page numbers. Choose **Yes**.
+
+Inside a sentence, `[[toc]]` is an ordinary link to a page called *toc*. On a line of its own, write `[[toc.md]]` for that.
+
+## Abbreviations
+
+Say once what an abbreviation stands for, and every place it is used in the page shows the meaning when you point at it:
+
+```
+The LXX is older than the MT.
+
+*[LXX]: Septuagint
+*[MT]: Masoretic Text
+```
+
+- The definitions can be anywhere in the page, each on its own line. They are not printed in exports; HTML exports keep the tooltips.
+- Only whole words are matched, and capitals count: `*[OT]:` does not touch *other* or *ot*. It may be several words (`*[Dead Sea Scrolls]: …`).
+- When two definitions are for the same letters, the later one counts.
+- Code, links' addresses and the front matter are left alone.
+
+The way of writing them is that of PHP Markdown Extra, which many other Markdown programs read too. To add one, type `/` at the start of a line and choose **Abbreviation**.
+
 ## Breaks, footnotes and comments
 
 - `Ctrl+Alt+F` adds a footnote at the cursor, with the note itself at the end of the page.

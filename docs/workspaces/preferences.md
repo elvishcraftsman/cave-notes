@@ -22,6 +22,8 @@ Open **Preferences** from the main menu (the button at the right of the title ba
 | Developer | developer mode (an *Inspect* item in right-click menus and the developer tools) and the custom CSS files; see [Themes and developer mode](../the-app/developer-mode.md) |
 | Import and export | export styles, and saving your preferences to a file or loading them from one |
 
+Plugins that have settings are listed below these, each with [a page of its own](../automation/plugins/making.md#a-page-in-preferences). The *Estimate page count* plugin, for one, asks how many words you count to a page.
+
 ## Help
 
 The main menu's **Help** (also `F1`) opens a window laid out like Preferences, with the documentation, the keyboard shortcuts, the logs, and **About** (the version of the app, and the credits).
@@ -33,6 +35,8 @@ The main menu's **Help** (also `F1`) opens a window laid out like Preferences, w
 | Appearance | the workspace's accent colour, how a window starts for it, page text and icon |
 | File types | note types for this workspace only |
 | YAML | the workspace's properties, schema, queries and other settings as text |
+
+Plugins added to this workspace that have settings are listed below these.
 
 ## Accidental double capitals
 

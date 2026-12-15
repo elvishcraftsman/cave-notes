@@ -6,7 +6,7 @@ import {
 } from '@cave-notes/ui-views';
 import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Controller } from '../controller';
+import { fileOfRecord, type Controller } from '../controller';
 import { Icon, WorkspaceIcon, isIconName } from '../components/icons';
 import { stripExt } from '../paths';
 import { EditableCell, EditableTitle, FormattedCell, RelationCell, keyInfo } from './cells';
@@ -32,8 +32,12 @@ export interface BodyProps {
 /** The class of a record that is the chosen one. */
 const curCls = (current: string | null | undefined, r: Row): string => (current && current === rowKey(r) ? 'vb-current' : '');
 
+/** The relations whose columns a view can show: none in a view of a data file, where a column of that name is the file's own. */
+const aliasesOf = (ctl: Controller, config?: ViewConfig): Map<string, string> | undefined => (config?.source ? undefined : relationAliases(ctl.saved.value.relations));
+
 /** The relation a column belongs to, and which of its two columns it is. */
-function relationOf(ctl: Controller, k: string): { def: RelationDef; side: 'forward' | 'back' } | null {
+function relationOf(ctl: Controller, k: string, config?: ViewConfig): { def: RelationDef; side: 'forward' | 'back' } | null {
+  if (config?.source) return null;
   for (const r of ctl.saved.value.relations) {
     if (r.name === k) return { def: r, side: 'forward' };
     if ((r.backname ?? r.reverse) === k) return { def: r, side: 'back' };
@@ -55,13 +59,18 @@ const hasOutsidePage = (e: DragEvent): boolean => !!e.dataTransfer?.types.includ
 const own = (rows: Row[]): Row[] => rows.filter((r) => !r.workspace);
 /** Key of a row (React's, and `data-record`): the same path can come from two workspaces. */
 export const rowKey = (r: Row): string => (r.workspace ? `${r.workspace}\u0000${r.path}` : r.path);
-export const openRow = (ctl: Controller, row: Row): void => void (row.workspace ? ctl.openWorkspaceLink(row.workspace, row.path, null) : ctl.openPage(row.path, { reveal: true }));
+/** Open a row: its page, or (a record of a data file) the Preview pane with everything in it. */
+export const openRow = (ctl: Controller, row: Row): void => void (row.record ? ctl.showRecord() : row.workspace ? ctl.openWorkspaceLink(row.workspace, row.path, null) : ctl.openPage(row.path, { reveal: true }));
 
 function Cell({ ctl, row, k, keys, config, update }: { ctl: Controller; row: Row; k: string; keys: AttributeKey[]; config: ViewConfig; update: BodyProps['update'] }): JSX.Element {
-  if (k === 'title') return <EditableTitle ctl={ctl} row={row} />;
-  if (k === 'path' || k === 'modified' || k === 'filename' || k === 'filetype') return <span class="vb-dim">{valuesOf(row, k)[0]}</span>;
+  if (row.record) {
+    // a column of a data file: nothing about it is built in
+    const why = keyInfo(keys, k)?.fixed;
+    if (why) return <span class="vb-val" title={why}>{valuesOf(row, k).join(', ') || '—'}</span>;
+  } else if (k === 'title') return <EditableTitle ctl={ctl} row={row} />;
+  else if (k === 'path' || k === 'modified' || k === 'filename' || k === 'filetype') return <span class="vb-dim">{valuesOf(row, k)[0]}</span>;
   // a relation: the pages it names, each one a link; click to change them
-  const rel = relationOf(ctl, k);
+  const rel = relationOf(ctl, k, config);
   if (rel) {
     if (!(row.related && k in row.related)) return <span class="vb-dim">—</span>; // this page is not one the relation applies to
     const editable = rel.side === 'forward' || !!rel.def.backattribute;
@@ -103,7 +112,7 @@ function RecordPeek({ ctl, config, row, order, keys, update, onStep, onClose }: 
         <button class="icon-button small" aria-label="Previous record" title="Previous record (Alt+Up)" onClick={() => onStep(-1)}>↑</button>
         <button class="icon-button small" aria-label="Next record" title="Next record (Alt+Down)" onClick={() => onStep(1)}>↓</button>
         <span class="vb-spacer" />
-        <button class="pill-button small" onClick={() => openRow(ctl, row)}>Open page</button>
+        {!row.record && <button class="pill-button small" onClick={() => openRow(ctl, row)}>Open page</button>}
         <button class="icon-button small" aria-label="Close" title="Close (Esc)" onClick={onClose}><Icon name="close" size={12} /></button>
       </header>
       <div class="vb-peek-title">{config.hideTitle ? <span class="vb-dim">{row.title}</span> : <EditableTitle ctl={ctl} row={row} />}</div>
@@ -114,8 +123,7 @@ function RecordPeek({ ctl, config, row, order, keys, update, onStep, onClose }: 
 
 /** Every property of a record, editable as in the view (the view's columns first): for the peek and the Preview pane. */
 export function RecordProps({ ctl, config, row, order, keys, update }: { ctl: Controller; config: ViewConfig; row: Row; order: string[]; keys: AttributeKey[]; update: BodyProps['update'] }): JSX.Element {
-  const hidden = new Set(['title']);
-  const names = [...new Set([...order, ...Object.keys(row.attrs), ...Object.keys(row.related ?? {})])].filter((n) => !hidden.has(n) && !(n.toLowerCase() === 'modified'));
+  const names = [...new Set([...order, ...Object.keys(row.attrs), ...Object.keys(row.related ?? {})])].filter((n) => row.record || (n !== 'title' && n.toLowerCase() !== 'modified'));
   return (
     <dl class="vb-peek-props">
       {names.map((n) => (
@@ -124,7 +132,7 @@ export function RecordProps({ ctl, config, row, order, keys, update }: { ctl: Co
           <dd><Cell ctl={ctl} row={row} k={n} keys={keys} config={config} update={update} /></dd>
         </div>
       ))}
-      <div class="vb-peek-prop"><dt>Modified</dt><dd><span class="vb-dim">{valuesOf(row, 'modified')[0]}</span></dd></div>
+      {!row.record && <div class="vb-peek-prop"><dt>Modified</dt><dd><span class="vb-dim">{valuesOf(row, 'modified')[0]}</span></dd></div>}
     </dl>
   );
 }
@@ -142,7 +150,7 @@ const label = (k: string): string => (k === 'modified' ? 'Modified' : k.charAt(0
 /** Columns whose content is short (a date, a tick, one of a few choices, the pages of a relation) take only the room they need; text takes the rest. */
 const isFit = (ctl: Controller, k: string, keys: AttributeKey[], config?: ViewConfig): boolean => {
   if (k === 'modified' || k === 'filetype') return true;
-  if (relationOf(ctl, k)) return true; // a relation is sized like a dropdown
+  if (relationOf(ctl, k, config)) return true; // a relation is sized like a dropdown
   // a column drawn as money, a percentage, a number or a rating is as short as a number
   const fmt = config?.formats?.[k.toLowerCase()];
   if (typeof fmt === 'string' && /^(currency|percent|number|rating)\b/.test(fmt)) return true;
@@ -245,7 +253,7 @@ function useGroupDrop({ ctl, config, keys, selection, query }: Pick<BodyProps, '
           e.preventDefault();
           e.stopPropagation();
           setOver(null);
-          void ctl.dropPagesOnView([outside], query, { key: key!, value });
+          void ctl.dropPagesOnView([outside], config.source ? null : query, { key: key!, value });
           return;
         }
         const raw = e.dataTransfer?.getData('application/x-cave-rows');
@@ -275,11 +283,12 @@ function GroupCheck({ paths, selection, name, class: cls }: { paths: string[]; s
 }
 
 export function TableBody({ ctl, config, rows, keys, update, edit, selection, query, current }: BodyProps): JSX.Element {
-  const cols = viewColumns(config, rows, 4, relationAliases(ctl.saved.value.relations));
+  const cols = viewColumns(config, rows, 4, aliasesOf(ctl, config));
   const hideTitle = config.hideTitle === true;
   const [dragCol, setDragCol] = useState<string | null>(null);
   // the menu of a column header, and the “+” that adds a property
   const [colMenu, setColMenu] = useState<{ column: string; x: number; y: number } | null>(null);
+  const addFormula = (): void => ctl.askFormulaColumn((name, expr) => edit((src, i) => setComputedColumn(src, i, name, expr)));
   const addProperty = (): void =>
     ctl.askNewProperty(cols, ({ name, formula }) => {
       if (formula !== null) edit((src, i) => (config.columns ? updateViewSource(setComputedColumn(src, i, name, formula), i, { columns: [...cols, name] }) : setComputedColumn(src, i, name, formula)));
@@ -320,7 +329,7 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
   );
   // the first columns can stay in place while the rest scroll sideways: their offsets are measured
   const table = useRef<HTMLTableElement>(null);
-  const grid = { ctl, keys, computed: new Set((config.computed ?? []).map((c) => c.name.toLowerCase())), isRelation: (k: string) => !!relationOf(ctl, k) };
+  const grid = { ctl, keys, computed: new Set((config.computed ?? []).map((c) => c.name.toLowerCase())), isRelation: (k: string) => !!relationOf(ctl, k, config) };
   const frozen = Math.min(3, config.freeze ?? 0);
   useLayoutEffect(() => {
     const t = table.current;
@@ -363,7 +372,9 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
               </th>
             ))}
             <th class="vb-add-col">
-              <button class="vb-add-prop" aria-label="Add a property" title="Add a property (choose its kind) or a formula column" onClick={addProperty}>+</button>
+              {config.source
+                ? <button class="vb-add-prop" aria-label="Add a formula column" title="Add a formula column" onClick={addFormula}>+</button>
+                : <button class="vb-add-prop" aria-label="Add a property" title="Add a property (choose its kind) or a formula column" onClick={addProperty}>+</button>}
             </th>
           </tr>
         </thead>
@@ -383,10 +394,10 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
               </tr>
             )}
             {!folded.has(g.value ?? '') && g.rows.map((r) => (
-              <tr key={rowKey(r)} data-record={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''} ${curCls(current, r)}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
+              <tr key={rowKey(r)} data-record={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''} ${curCls(current, r)}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace || r.record ? {} : into.props(r.path)) as object)}>
                 {selection && <td class="vb-select">{!r.workspace && <input type="checkbox" aria-label={`Select ${r.title}`} checked={selection.selected.has(r.path)} onChange={() => selection.toggle(r.path)} />}</td>}
                 {hideTitle && <td class="vb-open"><button class="icon-button small" aria-label={`Open ${r.title}`} title={`Peek at this record (Ctrl+Click opens the page)`} onClick={(e) => { if (r.workspace || e.ctrlKey || e.metaKey) openRow(ctl, r); else setPeekPath(r.path); }}>↗</button></td>}
-                {cols.map((c) => <td key={c} tabIndex={-1} data-col={c} data-path={r.path} data-readonly={r.workspace || r.isVirtual ? 'true' : undefined} class={isFit(ctl, c, keys, config) ? 'fit' : ''}><div class="vb-cellbox"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />{c === 'title' && !r.workspace && <button class="vb-peek-btn" aria-label={`Peek at ${r.title}`} title="Peek at this record" onClick={(e) => { e.stopPropagation(); setPeekPath(r.path); }}>↗</button>}</div></td>)}
+                {cols.map((c) => <td key={c} tabIndex={-1} data-col={c} data-path={r.path} data-record-cell={r.record ? 'true' : undefined} data-readonly={r.workspace || r.isVirtual || (r.record && keyInfo(keys, c)?.fixed) ? 'true' : undefined} class={isFit(ctl, c, keys, config) ? 'fit' : ''}><div class="vb-cellbox"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />{(r.record ? c === cols[0] : c === 'title') && !r.workspace && <button class="vb-peek-btn" aria-label={`Peek at ${r.title}`} title="Peek at this record" onClick={(e) => { e.stopPropagation(); setPeekPath(r.path); }}>↗</button>}</div></td>)}
               </tr>
             ))}
             {footer && config.group && !folded.has(g.value ?? '') && footerRow(g.rows, 'vb-group-footer')}
@@ -402,7 +413,7 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
 // ---------------------------------------------------------------- list
 
 export function ListBody({ ctl, config, rows, keys, update, selection, query, current }: BodyProps): JSX.Element {
-  const cols = pickColumns(config.columns, rows, 3, relationAliases(ctl.saved.value.relations)).filter((c) => c !== 'title');
+  const cols = pickColumns(config.columns, rows, 3, aliasesOf(ctl, config)).filter((c) => c !== 'title');
   const info = keyInfo(keys, config.group);
   const groups = config.group ? groupRows(rows, config.group, info?.values ?? [], config.groupDir ?? 'asc').filter((g) => g.rows.length > 0) : [{ value: '', rows }];
   const dnd = useGroupDrop({ ctl, config, keys, selection, query });
@@ -419,12 +430,12 @@ export function ListBody({ ctl, config, rows, keys, update, selection, query, cu
           )}
           <ul class="vb-list">
             {g.rows.map((r) => (
-              <li key={rowKey(r)} data-record={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''} ${curCls(current, r)}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace ? {} : into.props(r.path)) as object)}>
+              <li key={rowKey(r)} data-record={rowKey(r)} class={`${r.color ? 'has-color' : ''} ${selection?.selected.has(r.path) ? 'selected' : ''} ${into.armed === r.path ? 'drop-into' : ''} ${curCls(current, r)}`} style={tint(r)} data-color={r.color} onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} {...((r.workspace ? {} : dnd.rowProps(r)) as object)} {...((r.workspace || r.record ? {} : into.props(r.path)) as object)}>
                 {selection && !r.workspace && <input type="checkbox" class="vb-select" aria-label={`Select ${r.title}`} checked={selection.selected.has(r.path)} onChange={() => selection.toggle(r.path)} />}
-                <Icon name={r.isVirtual ? 'folder' : 'page'} size={14} class="vb-icon" />
+                <Icon name={r.record ? 'table' : r.isVirtual ? 'folder' : 'page'} size={14} class="vb-icon" />
                 <EditableTitle ctl={ctl} row={r} />
                 <span class="vb-inline">
-                  {cols.filter((c) => (c === 'path' || c === 'modified' || c === 'filename' || c === 'filetype' ? true : attrsOf(r, c).length > 0)).map((c) => <Cell key={c} ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />)}
+                  {cols.filter((c) => (!r.record && (c === 'path' || c === 'modified' || c === 'filename' || c === 'filetype') ? true : attrsOf(r, c).length > 0)).map((c) => <Cell key={c} ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} />)}
                 </span>
               </li>
             ))}
@@ -440,12 +451,12 @@ export function ListBody({ ctl, config, rows, keys, update, selection, query, cu
 const hue = (s: string): number => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
 
 export function GalleryBody({ ctl, config, rows, keys, update, current }: BodyProps): JSX.Element {
-  const cols = pickColumns(config.columns, rows, 3, relationAliases(ctl.saved.value.relations)).filter((c) => c !== 'title' && c !== config.cover);
+  const cols = pickColumns(config.columns, rows, 3, aliasesOf(ctl, config)).filter((c) => c !== 'title' && c !== config.cover);
   return (
     <div class="vb-gallery">
       {rows.map((r) => {
         const href = config.cover ? attrsOf(r, config.cover)[0]?.text : undefined;
-        const src = href ? ctl.assetUrlFor(r.path, href) : null;
+        const src = href ? ctl.assetUrlFor(r.record ? fileOfRecord(r.path) : r.path, href) : null;
         return (
           // a click chooses the card (for the Preview pane); a double-click or Enter opens its page
           <div key={rowKey(r)} data-record={rowKey(r)} class={`vb-card ${r.color ? 'has-color' : ''} ${curCls(current, r)}`} style={tint(r)} role="button" tabIndex={0} title="Double-click to open" onContextMenu={r.workspace ? undefined : rowMenu(ctl, r.path)} onDblClick={() => openRow(ctl, r)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openRow(ctl, r))}>
@@ -458,7 +469,7 @@ export function GalleryBody({ ctl, config, rows, keys, update, current }: BodyPr
             </div>
             <div class="vb-card-body">
               <div class="vb-card-title">{r.title}</div>
-              {cols.filter((c) => (c === 'path' || c === 'modified' ? true : attrsOf(r, c).length > 0)).map((c) => (
+              {cols.filter((c) => (!r.record && (c === 'path' || c === 'modified') ? true : attrsOf(r, c).length > 0)).map((c) => (
                 <div key={c} class="vb-card-prop"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} /></div>
               ))}
             </div>
@@ -507,7 +518,7 @@ export function KanbanBody({ ctl, config, rows, keys, update, query, current }: 
   const draggable = !info?.list;
   const shown = rows.map((r) => (!r.workspace && r.path in moved ? { ...r, attrs: { ...r.attrs, [key]: moved[r.path] === null ? [] : [{ type: info?.type ?? 'string', text: moved[r.path]!, num: null }] } } : r));
   const groups = groupRows(shown, key, info?.values ?? []);
-  const cols = pickColumns(config.columns, rows, 3, relationAliases(ctl.saved.value.relations)).filter((c) => c !== 'title' && c !== key);
+  const cols = pickColumns(config.columns, rows, 3, aliasesOf(ctl, config)).filter((c) => c !== 'title' && c !== key);
 
   const drop = async (path: string, value: string | null): Promise<void> => {
     setHover(null);
@@ -541,7 +552,7 @@ export function KanbanBody({ ctl, config, rows, keys, update, query, current }: 
               const outside = outsidePage(e as unknown as DragEvent);
               if (outside) {
                 setHover(null);
-                void ctl.dropPagesOnView([outside], query, { key, value: g.value });
+                void ctl.dropPagesOnView([outside], config.source ? null : query, { key, value: g.value });
                 return;
               }
               void drop(e.dataTransfer?.getData('text/plain') ?? '', g.value);
@@ -566,7 +577,7 @@ export function KanbanBody({ ctl, config, rows, keys, update, query, current }: 
                   }}
                 >
                   <EditableTitle ctl={ctl} row={r} />
-                  {cols.filter((c) => (c === 'path' || c === 'modified' ? true : attrsOf(r, c).length > 0)).map((c) => (
+                  {cols.filter((c) => (!r.record && (c === 'path' || c === 'modified') ? true : attrsOf(r, c).length > 0)).map((c) => (
                     <div key={c} class="vb-card-prop"><Cell ctl={ctl} row={r} k={c} keys={keys} config={config} update={update} /></div>
                   ))}
                 </div>
@@ -654,7 +665,7 @@ export function CalendarBody({ ctl, config, rows, keys, update, query, current }
               const outside = outsidePage(e as unknown as DragEvent);
               if (outside) {
                 setHover(null);
-                void ctl.dropPagesOnView([outside], query, { key: dateKey, value: day.date });
+                void ctl.dropPagesOnView([outside], config.source ? null : query, { key: dateKey, value: day.date });
                 return;
               }
               void drop(e.dataTransfer?.getData('text/plain') ?? '', day.date);

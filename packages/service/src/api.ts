@@ -296,7 +296,54 @@ export interface ViewRow {
   related?: Record<string, Array<{ path: string; title: string; workspace?: string }>>;
   /** the name of the workspace this page is in, when the view shows a saved query of another workspace */
   workspace?: string;
+  /** the row is a record of a data file, not a page: `path` is only its name for the calls that change it */
+  record?: true;
 }
+
+/** A data file whose records a view shows: `source:` as written, seen from `page`. */
+export interface DataSource {
+  page: string | null;
+  source: string;
+  /** where the list of records is in a JSON or YAML file (`library.books`), when it is not plain */
+  records?: string;
+  /** the column whose value names a record */
+  title?: string;
+}
+
+export interface DataColumnInfo {
+  /** as the file writes it */
+  name: string;
+  /** as a filter writes it (`release_date`) */
+  key: string;
+  type: 'string' | 'number' | 'date' | 'bool';
+  list: boolean;
+  /** why it cannot be changed, when it cannot */
+  fixed?: string;
+  /** the choices the workspace's schema gives a property of this name, when the column holds nothing else */
+  values?: string[];
+  /** some of its values, to suggest */
+  seen: string[];
+}
+
+export interface DataQueryOptions {
+  sort?: string;
+  limit?: number;
+  offset?: number;
+  colors?: Array<{ when: string; color: string }>;
+}
+
+export interface DataView extends ViewData {
+  ok: true;
+  /** the file found, relative to the workspace */
+  file: string;
+  columns: DataColumnInfo[];
+  titleColumn: string | null;
+  /** why nothing in it can be changed, or null */
+  readOnly: string | null;
+}
+
+/** A change to a data file: its text before and after, so it can be taken back. */
+export type DataEdit = { ok: true; file: string; before: string; after: string } | { ok: false; error: string };
 
 /** A named query saved in the workspace file (`queries` of .cave-notes/workspace.yaml). */
 export interface PageSource {
@@ -395,6 +442,8 @@ export interface AttributeKey {
   values?: string[];
   /** what the schema declares: string, number, date, bool, enum (a select) or list; only for a declared attribute */
   schemaType?: string;
+  /** a column of a data file that cannot be changed: why */
+  fixed?: string;
   /** a select's value -> the attributes choosing it sets (`implies` in the schema) */
   implies?: Record<string, Record<string, unknown>>;
 }
@@ -504,6 +553,10 @@ export interface WorkerApi {
   /** The plugins installed in this workspace and in the app. */
   pluginsInstalled(): Promise<InstalledPluginInfo[]>;
   /** Take an installed plugin out. Its starter pages stay, as ordinary pages. */
+  /** The settings page of an installed plugin, or null when it has none. */
+  pluginSettings(folder: string, where: 'workspace' | 'app'): Promise<PluginSettingsPage | null>;
+  /** Change some of its settings; null puts every one back to its default. */
+  setPluginSettings(folder: string, where: 'workspace' | 'app', values: Record<string, string | number | boolean> | null): Promise<{ ok: true; page: PluginSettingsPage } | { ok: false; error: string }>;
   pluginRemove(folder: string, scope: 'workspace' | 'app'): Promise<UninstallResult>;
   /**
    * Run a plugin on `text` (the selection, or the whole page when `selection` is false) with the answers to its questions.
@@ -614,6 +667,18 @@ export interface WorkerApi {
   /** Pages matching a query with their attributes (null = all attributes), for database views. */
   /** `offset` and `limit` pick a page of the results; `colors` are rules whose queries colour the rows they match */
   queryView(query: string, attrs: string[] | null, limit?: number, offset?: number, colors?: Array<{ when: string; color: string }>): Promise<ViewData>;
+  /** The records of a data file that match a query (the same language as for pages). */
+  queryData(source: DataSource, query: string, opts?: DataQueryOptions): Promise<DataView | { ok: false; error: string }>;
+  /** Change one value of a record (`row`: the `path` of its row; `column` null: the one that names it); null empties it. Only that value changes in the file. */
+  setDataCell(row: string, column: string | null, value: AttrValue | null): Promise<DataEdit>;
+  addDataRecord(source: DataSource, values: Record<string, AttrValue | null>): Promise<DataEdit>;
+  deleteDataRecord(row: string): Promise<DataEdit>;
+  /** Undo and redo: put `text` back when the file still says `expected`. */
+  restoreData(file: string, expected: string, text: string): Promise<DataEdit>;
+  /** Work out one expression for each of many records (`this` is each in turn), for page `page`. */
+  evaluateData(rows: string[], expr: string, page: string | null): ReturnType<WorkerApi['evaluateColumn']>;
+  /** The text of a data file of the workspace, found as a view's `source:` is (for charts). */
+  readDataText(page: string | null, source: string): Promise<{ ok: true; file: string; text: string } | { ok: false; error: string }>;
   /** The saved queries and relations of the workspace. */
   savedQueries(): Promise<SavedQueries>;
   /** Save a query under a name in the workspace file (replacing one of that name). */
@@ -1179,9 +1244,9 @@ export const MAIN_METHODS = [
 export const WORKER_METHODS = [
   'openWorkspace', 'closeWorkspace', 'evaluateColumn', 'prioritizePages', 'listChildren', 'listFiles', 'filePath', 'getNoteTypes', 'setNoteTypes', 'applyAppNoteTypes', 'setFirstDay', 'syncFolder', 'duplicatePage', 'pageSource', 'copyPageIn', 'pageNameTaken', 'attributeSources', 'templatesFor', 'ensureConfigFolder', 'templateText', 'resolveEmbed', 'evaluateExpression', 'saveEmbed', 'globalsPending', 'globalsOffer', 'globalsDecide', 'globalsEnable', 'createPageNumbered', 'getWorkspaceYaml', 'setWorkspaceYaml', 'getExportStyles', 'setExportStyles', 'rescan', 'reloadIgnore', 'refreshIndex', 'treeAnchor', 'reorderPage', 'getAppearance', 'setAppearance', 'readPage', 'writePage', 'createPage', 'promoteVirtual',
   'planMove', 'applyPlan', 'undoLast', 'lastMove', 'deleteInfo', 'afterDelete', 'pageInfo', 'links', 'backlinks',
-  'resolveLink', 'suggestPages', 'findPagePaths', 'getInheritedExportStyles', 'search', 'replaceFind', 'replaceApply', 'attributeKeys', 'attributeValues', 'queryView', 'savedQueries', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'templateAttributes', 'editRelation', 'relationCandidates', 'setPageTitle', 'stats', 'getState', 'setState',
+  'resolveLink', 'suggestPages', 'findPagePaths', 'getInheritedExportStyles', 'search', 'replaceFind', 'replaceApply', 'attributeKeys', 'attributeValues', 'queryView', 'queryData', 'setDataCell', 'addDataRecord', 'deleteDataRecord', 'restoreData', 'evaluateData', 'readDataText', 'savedQueries', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'templateAttributes', 'editRelation', 'relationCandidates', 'setPageTitle', 'stats', 'getState', 'setState',
   'absolutePath', 'importFile', 'fileInPage', 'importExternal', 'setSyncOptions', 'mergeConflictCopies', 'historyList', 'historyRead', 'snapshot', 'historyTexts',
-  'automationStatus', 'automationSetOff', 'automationRulesFor', 'automationLog', 'automationRun', 'automationButton', 'automationButtonAsk', 'automationRulesResult', 'automationPlugins', 'uninstallPlugin', 'restoreDefaultPlugins', 'pluginPreview', 'pluginInstall', 'pluginsInstalled', 'pluginRemove', 'automationPluginAsk', 'automationPlugin', 'automationReload',
+  'automationStatus', 'automationSetOff', 'automationRulesFor', 'automationLog', 'automationRun', 'automationButton', 'automationButtonAsk', 'automationRulesResult', 'automationPlugins', 'uninstallPlugin', 'restoreDefaultPlugins', 'pluginPreview', 'pluginInstall', 'pluginsInstalled', 'pluginSettings', 'setPluginSettings', 'pluginRemove', 'automationPluginAsk', 'automationPlugin', 'automationReload',
 ] as const satisfies ReadonlyArray<keyof WorkerApi>;
 
 /** One question of a plugin (`ask:` of a rule). */
@@ -1285,6 +1350,15 @@ export interface InstalledPluginInfo {
   name: string;
   version: string;
   installed: string;
+  /** it has a page in Preferences */
+  hasSettings?: boolean;
+}
+
+/** A plugin's page in Preferences. */
+export interface PluginSettingsPage {
+  fields: Array<PluginAsk & { hint: string | null }>;
+  values: Record<string, string | number | boolean>;
+  description: string;
 }
 
 export interface UninstallResult {

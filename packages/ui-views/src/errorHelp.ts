@@ -51,6 +51,9 @@ export function helpForViewError(error: string): ErrorHelp {
   return { page: VIEWS, heading: 'View settings' };
 }
 
+/** Help for a data file that could not be shown. */
+export const helpForData: ErrorHelp = { page: 'organizing/data-files.md', heading: 'Data files in views' };
+
 /** Help for a note a query gave (a saved query that is missing or loops, a saved query of another workspace). */
 export function helpForQueryNote(note: string): ErrorHelp | null {
   if (/saved query|saved:/i.test(note)) return { page: SAVED, heading: 'Saved queries' };

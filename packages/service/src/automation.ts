@@ -14,6 +14,7 @@ import { AutomationEngine, parseAutomations, pluginOfSource, runSandbox, type Au
 import { defaultNoteExt, isNoteFile, normalizeName, normalizePagePath, pageFolder, pageName, parentPage } from '@cave-notes/core-tree';
 import YAML from 'yaml';
 import { log } from './log';
+import { allPluginSettings, type PluginValues } from './plugins';
 import { rulesText } from './workspace-file';
 import type { ApplyResult, AttrValue, LinkPlan, PageData, PageInfo, ResolvedLink, SearchResponse, WorkerEvents, WriteResult } from './api';
 
@@ -81,6 +82,8 @@ export class AutomationRunner {
   private jsWaiting = new Map<string, (r: { allowed: boolean; reason?: string }) => void>();
   private rulesWaiting = new Map<string, (r: { allowed: boolean; reason?: string }) => void>();
   private nextShell = 1;
+  /** the values of the settings pages of the installed plugins, by where their rules say they are from (`app:plugins/Name`) */
+  private settings = new Map<string, PluginValues>();
   private closed = false;
   readonly deviceId: string;
   deviceName: string;
@@ -119,7 +122,9 @@ export class AutomationRunner {
   /** Read the rules and begin. Call once the index is ready. */
   async start(): Promise<void> {
     const text = await rulesText(path.join(this.o.root, '.cave-notes'), this.o.inheritedRules?.(), this.o.baseDir);
+    const settings = await allPluginSettings(path.join(this.o.root, '.cave-notes'), this.o.baseDir ?? null);
     await this.run(async () => {
+      this.settings = settings;
       await this.engine.load(text);
       this.announce();
       await this.notePowerful();
@@ -148,7 +153,9 @@ export class AutomationRunner {
   /** The settings files of `.cave-notes` changed. */
   async reload(): Promise<void> {
     const text = await rulesText(path.join(this.o.root, '.cave-notes'), this.o.inheritedRules?.(), this.o.baseDir);
+    const settings = await allPluginSettings(path.join(this.o.root, '.cave-notes'), this.o.baseDir ?? null);
     await this.run(async () => {
+      this.settings = settings;
       await this.engine.reload(text);
       this.announce();
       await this.notePowerful();
@@ -320,6 +327,7 @@ export class AutomationRunner {
     return {
       root: o.root,
       now: () => new Date(),
+      settingsFor: (source: string) => self.settings.get(/^(?:workspace|app):plugins\/[^/]+/.exec(source)?.[0] ?? '') ?? {},
       absolutePath: (p: string) => (p === '' ? o.root : this.abs(p)),
 
       async search(query: string) {

@@ -10,7 +10,8 @@ const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/renderer', { recursive: true });
 
-const common = { bundle: true, sourcemap: true, logLevel: 'warning', minify: watch, target: 'node22' };
+// (jsonc-parser's main file cannot be bundled: its other one can)
+const common = { bundle: true, alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' }, sourcemap: true, logLevel: 'warning', minify: watch, target: 'node22' };
 
 await Promise.all([
   build({ ...common, ...cjsMeta, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.cjs', platform: 'node', format: 'cjs', external: ['electron'] }),
@@ -45,6 +46,8 @@ await Promise.all([
   cp('src/renderer/index.html', 'dist/renderer/index.html'),
   // Mermaid is loaded only when a page has a diagram (see src/renderer/diagrams/mermaid.ts), so it is a file of its own
   cp(require.resolve('mermaid/dist/mermaid.min.js'), 'dist/renderer/mermaid.min.js'),
+  // Vega-Lite charts likewise (see src/renderer/diagrams/vegaEntry.ts)
+  build({ bundle: true, minify: true, logLevel: 'warning', legalComments: 'none', entryPoints: ['src/renderer/diagrams/vegaEntry.ts'], outfile: 'dist/renderer/vega.min.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   cp('assets/fonts', 'dist/fonts', { recursive: true }),
   cp('packaging/icons', 'dist/icons', { recursive: true }),
   // licence texts that go with the app (WordNet's terms require its notice on every copy)

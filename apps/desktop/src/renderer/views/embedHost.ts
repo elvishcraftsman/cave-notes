@@ -1,4 +1,6 @@
-import { AUTOMATION_LINK, drawExpression, fillQueryLinks, findExpressions, type EmbedHost, type EmbedSpec } from '@cave-notes/editor';
+import { abbreviationMatcher, abbreviationsOf } from '@cave-notes/core-md/abbr';
+import { isTocLine } from '@cave-notes/core-md/toc';
+import { AUTOMATION_LINK, drawExpression, fillQueryLinks, findExpressions, markAbbreviations, type EmbedHost, type EmbedSpec } from '@cave-notes/editor';
 import { effect } from '@preact/signals';
 import { resolveQuery, viewFileConfig } from '@cave-notes/ui-views';
 import { CanvasView, boundsOf, parseCanvas } from '@cave-notes/ui-canvas';
@@ -6,6 +8,8 @@ import { createCanvasHost } from '../canvas/host';
 import { h, render } from 'preact';
 import type { Controller } from '../controller';
 import { ViewBlock } from './ViewBlock';
+import { drawChart } from '../diagrams/chart';
+import { CHART_LANGS } from '../diagrams/chartSpec';
 import { drawMermaid } from '../diagrams/mermaid';
 
 /** Inline formatting, as text nodes and a few safe elements (nothing from the source is ever parsed as HTML). */
@@ -98,9 +102,12 @@ function inline(parent: HTMLElement, text: string, fill?: QueryFill, exprFill?: 
  * `breaks` (the cards of a canvas): every line break of the text is a line break, and a blank line is an empty line, instead
  * of the lines of a paragraph running together and blank lines only parting paragraphs.
  */
-export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, exprFill?: ExprFill, run?: RunRule, images?: ImageSrc, opts: { breaks?: boolean } = {}): DocumentFragment {
+export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, exprFill?: ExprFill, run?: RunRule, images?: ImageSrc, opts: { breaks?: boolean; /** draws a chart (```vega-lite) */ chart?: ViewFill } = {}): DocumentFragment {
   const out = document.createDocumentFragment();
-  const lines = text.split('\n');
+  // the abbreviations the text itself defines are marked in it; the lines that define them, and a `[[toc]]` (which is about a whole page), are not shown
+  const abbr = abbreviationsOf(text);
+  const gone = new Set(abbr.lines);
+  const lines = text.split('\n').filter((l, i) => !gone.has(i) && !isTocLine(l));
   let para: string[] = [];
   let list: HTMLElement | null = null;
   const flush = (): void => {
@@ -140,6 +147,13 @@ export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, 
         out.append(box);
         continue;
       }
+      if (opts.chart && CHART_LANGS.includes(/^\s*(?:```+|~~~+)\s*(\S*)\s*$/.exec(line)?.[1]!.toLowerCase() ?? '')) {
+        const box = document.createElement('div');
+        box.className = 'mm-diagram mm-mini chart';
+        opts.chart(box, code.join('\n'));
+        out.append(box);
+        continue;
+      }
       const pre = document.createElement('pre'); pre.textContent = code.join('\n'); out.append(pre);
       continue;
     }
@@ -163,8 +177,19 @@ export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, 
     else para.push(line.trim());
   }
   flush();
+  markAbbreviations(out, abbreviationMatcher(abbr.terms));
   return out;
 }
+
+/** Draws the charts of a text that comes from `page`; `keep` gets what stops each. */
+export const chartIn = (ctl: Controller, page: string | null, keep: (stop: () => void) => void): ViewFill => (box, source) => {
+  const msg = document.createElement('div');
+  msg.className = 'mm-error';
+  keep(drawChart(ctl, box, source, page, (e) => {
+    msg.textContent = e?.message ?? '';
+    if (e) box.append(msg);
+  }));
+};
 
 /** The first line of the text with its markup taken off, for an embed inside a sentence. */
 const plainFirstLine = (text: string): string =>
@@ -385,7 +410,7 @@ export function createEmbedHost(ctl: Controller): EmbedHost {
         el.title = `${spec.raw} — from ${ok.source}`;
         const body = document.createElement(spec.block ? 'div' : 'span');
         body.className = 'embed-body';
-        if (spec.block) body.append(renderMini(ok.text, fill, viewFill, exprFill, run));
+        if (spec.block) body.append(renderMini(ok.text, fill, viewFill, exprFill, run, undefined, { chart: chartIn(ctl, ok.source, (stop) => views.push(stop)) }));
         else inline(body, plainFirstLine(ok.text), fill, exprFill, run);
         el.append(body);
         const btn = document.createElement('button');

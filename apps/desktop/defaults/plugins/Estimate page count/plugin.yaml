@@ -1,9 +1,17 @@
 plugin:
   id: estimate-page-count
   name: Estimate page count
-  version: 1.0.0
+  version: 1.1.0
   description: "The “Estimate page count” automation of the Automations menu."
   author: Cave Notes
   scopes: [app]
 automations:
   - automations/estimate-page-count.yaml
+settings:
+  words_per_page:
+    type: number
+    label: Words on a page
+    hint: "About 250 in a double-spaced manuscript, 500 in a single-spaced letter, 300 in a paperback."
+    default: 250
+    min: 1
+    max: 5000

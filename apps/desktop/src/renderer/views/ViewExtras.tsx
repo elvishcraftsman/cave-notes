@@ -1,4 +1,4 @@
-import { COLOR_NAMES, colorValue, newPageContent, newPageDefaults, type ColorRule } from '@cave-notes/ui-views';
+import { COLOR_NAMES, coerceValue, colorValue, newPageContent, newPageDefaults, type ColorRule } from '@cave-notes/ui-views';
 import { keyInfo } from './cells';
 import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -137,6 +137,8 @@ export interface NewRowProps {
   onCreate: (title: string, content: string, under: string | null) => Promise<boolean>;
   /** the view hides titles: no title field; the page is named with a number */
   hideTitle?: boolean;
+  /** a view of a data file: save a new record with these values (the fields are the file's columns) */
+  onRecord?: (values: Record<string, AttrValue | null>) => Promise<boolean>;
   /** called after the row closes, so the "New" button can take focus */
   onClose: () => void;
 }
@@ -145,34 +147,49 @@ export interface NewRowProps {
  * One row of fields for a new page. Nothing is made until Enter or Save; Escape or Cancel drops the row. Fields start
  * with the values the view's own filters imply (status:todo gives status = todo), so the page shows up in the view.
  */
-export function NewRow({ ctl, query, columns, onlyListed, keys, onCreate, onClose, hideTitle }: NewRowProps): JSX.Element {
+export function NewRow({ ctl, query, columns, onlyListed, keys, onCreate, onRecord, onClose, hideTitle }: NewRowProps): JSX.Element {
   const defaults = newPageDefaults(query);
+  if (onRecord) {
+    // a filter writes `release_date` for the column “Release Date”
+    const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '');
+    defaults.attrs = Object.fromEntries(Object.entries(defaults.attrs).flatMap(([k, v]) => { const c = keys.find((x) => plain(x.key) === plain(k)); return c ? [[c.key, v]] : []; }));
+  }
   // the fields come in the order of the view's columns; the title sits where the title column is; whatever the filters imply
   // but the view does not show follows at the end
   const shownFields = columns.filter((c) => c !== 'path' && c !== 'modified' && !c.startsWith('filename') && c !== 'filetype');
-  const order = hideTitle ? shownFields.filter((c) => c !== 'title') : shownFields.includes('title') ? shownFields : ['title', ...shownFields];
+  const order = onRecord ? columns : hideTitle ? shownFields.filter((c) => c !== 'title') : shownFields.includes('title') ? shownFields : ['title', ...shownFields];
   // a column of a relation: the forward side is chosen here, like in the view; the other side belongs to pages that do not exist yet
   const relOf = (k: string): { def: RelationDef; back: boolean } | null => {
+    if (onRecord) return null;
     for (const r of ctl.saved.value.relations) {
       if (r.name === k) return { def: r, back: false };
       if ((r.backname ?? r.reverse) === k) return { def: r, back: true };
     }
     return null;
   };
-  const names = [...new Set(onlyListed ? order : [...order, ...Object.keys(defaults.attrs)])].filter((n) => !relOf(n)?.back && !(hideTitle && n === 'title'));
+  const names = [...new Set(onlyListed ? order : [...order, ...Object.keys(defaults.attrs)])].filter((n) => !relOf(n)?.back && !(hideTitle && n === 'title' && !onRecord));
   const [linked, setLinked] = useState<Record<string, RelationPage[]>>({});
   const [title, setTitle] = useState('');
   // a date field starts on today (unless the view's own filters say otherwise); clear it to leave it empty
   const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
   const [values, setValues] = useState<Record<string, string>>(() => ({
-    ...Object.fromEntries(names.filter((n) => keyInfo(keys, n)?.type === 'date').map((n) => [n, today])),
+    ...Object.fromEntries(names.filter((n) => !onRecord && keyInfo(keys, n)?.type === 'date').map((n) => [n, today])),
     ...defaults.attrs,
   }));
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLElement>(null);
   useEffect(() => first.current?.focus(), []);
 
+  const empty = onRecord ? Object.values(values).every((v) => v.trim() === '') : !hideTitle && title.trim() === '';
   const save = async (): Promise<void> => {
+    if (onRecord) {
+      if (empty || busy) return;
+      setBusy(true);
+      const ok = await onRecord(Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, coerceValue(v, keyInfo(keys, k))])));
+      setBusy(false);
+      if (ok) onClose();
+      return;
+    }
     const t = title.trim();
     if ((!t && !hideTitle) || busy) return;
     setBusy(true);
@@ -194,9 +211,9 @@ export function NewRow({ ctl, query, columns, onlyListed, keys, onCreate, onClos
   const set = (n: string, v: string): void => setValues((cur) => ({ ...cur, [n]: v }));
   const label = (n: string): string => (n === 'title' ? 'Title' : n);
   return (
-    <div class="vb-newrow" data-new-row role="group" aria-label="New page" onKeyDown={onKey as never}>
-      {names.map((n) => {
-        if (n === 'title') {
+    <div class="vb-newrow" data-new-row role="group" aria-label={onRecord ? 'New record' : 'New page'} onKeyDown={onKey as never}>
+      {names.map((n, at) => {
+        if (n === 'title' && !onRecord) {
           return <GrowText key={n} fieldRef={first} class="vb-new-title" label="Title" placeholder="Title" value={title} onValue={setTitle} />;
         }
         const rel = relOf(n);
@@ -237,9 +254,9 @@ export function NewRow({ ctl, query, columns, onlyListed, keys, onCreate, onClos
         if (type === 'date' || type === 'number') {
           return <input key={n} class="vb-new-field" type={type === 'date' ? 'date' : 'number'} aria-label={n} placeholder={n} value={values[n] ?? ''} onInput={(e) => set(n, (e.currentTarget as HTMLInputElement).value)} />;
         }
-        return <GrowText key={n} class="vb-new-field" label={label(n)} placeholder={n} value={values[n] ?? ''} onValue={(v) => set(n, v)} />;
+        return <GrowText key={n} {...(onRecord && at === 0 ? { fieldRef: first } : {})} class="vb-new-field" label={onRecord ? n : label(n)} placeholder={n} value={values[n] ?? ''} onValue={(v) => set(n, v)} />;
       })}
-      <button class="pill-button small suggested" data-save-new disabled={busy || (!hideTitle && title.trim() === '')} onClick={() => void save()}>Save</button>
+      <button class="pill-button small suggested" data-save-new disabled={busy || empty} onClick={() => void save()}>Save</button>
       <button class="pill-button small" aria-label="Cancel new page" onClick={onClose}>Cancel</button>
     </div>
   );

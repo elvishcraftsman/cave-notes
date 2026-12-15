@@ -8,6 +8,8 @@ export interface FieldInfo {
   list?: boolean;
   /** known values (an enum from the schema, or the flags of `is:`) */
   values?: string[];
+  /** what to call it, when that is not its key (a column of a data file) */
+  label?: string;
   /** a built-in key rather than a frontmatter attribute */
   builtin?: boolean;
 }

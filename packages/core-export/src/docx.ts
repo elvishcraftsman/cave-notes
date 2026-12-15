@@ -1,9 +1,9 @@
 import {
-  AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, ImageRun, LevelFormat, PageBreak, PageNumber, Packer, Paragraph, ShadingType, Tab, TabStopType, Table, TableCell, TableRow, TextDirection, TextRun, WidthType,
+  AlignmentType, BorderStyle, CommentRangeEnd, CommentRangeStart, CommentReference, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, ImageRun, LevelFormat, PageBreak, PageNumber, Packer, Paragraph, ShadingType, Tab, TabStopType, Table, TableCell, TableOfContents, TableRow, TextDirection, TextRun, WidthType,
   type ILevelsOptions, type ParagraphChild,
 } from 'docx';
 import type { Block, Inline, ListKind } from './doc';
-import { fitDiagram, fromBase64 } from './diagrams';
+import { diagramName, fitDiagram, fromBase64 } from './diagrams';
 import { PAGE_CM, hasHeaderFooter, headerFooterDiffers, hfTokens, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
 
 const twip = (cm: number): number => Math.round((cm / 2.54) * 1440);
@@ -27,6 +27,12 @@ function numberingFor(kind: ListKind, indent: number): ILevelsOptions[] {
     alignment: AlignmentType.LEFT,
     style: { paragraph: { indent: { left: twip(indent * (level + 1)), hanging: twip(indent * 0.9) } } },
   }));
+}
+
+/** The highest level of heading listed by a document's tables of contents, 0 when it has none. */
+function tocTopLevel(bs: Block[]): number {
+  const levels = bs.flatMap((b): number[] => (b.t === 'toc' ? b.entries.map((e) => e.level) : b.t === 'div' || b.t === 'quote' ? [tocTopLevel(b.blocks)].filter(Boolean) : []));
+  return levels.length > 0 ? Math.min(...levels) : 0;
 }
 
 export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title?: string } = {}): Promise<Uint8Array> {
@@ -103,8 +109,8 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
     body.firstLineIndentCm > 0 && b.t === 'para' && !b.cont && ctx.quote === 0 && !ctx.list && !ctx.hang && !ctx.cell && (body.indentAfterHeading || before?.t !== 'heading');
 
   /** `cell`: the blocks are the content of a table cell (a list table's), where a paragraph has no first-line indent */
-  function convert(bs: Block[], ctx: { quote: number; list: { ref: string; level: number } | null; hang?: number; named?: NamedStyle; cell?: boolean }): Array<Paragraph | Table> {
-    const out: Array<Paragraph | Table> = [];
+  function convert(bs: Block[], ctx: { quote: number; list: { ref: string; level: number } | null; hang?: number; named?: NamedStyle; cell?: boolean }): Array<Paragraph | Table | TableOfContents> {
+    const out: Array<Paragraph | Table | TableOfContents> = [];
     for (const [bi, given] of bs.entries()) {
       // a diagram that could not be made into a PNG is printed as its text
       const b: Block = given.t === 'diagram' && !given.image.png ? { t: 'code', text: given.source, lang: given.lang } : given;
@@ -112,7 +118,10 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
         case 'heading': {
           const h = style.headings[b.level - 1]!;
           out.push(new Paragraph({
+            // the heading right above a table of contents is not one of its entries: it has Word's own style for that
+            ...(bs[bi + 1]?.t === 'toc' ? { style: 'TOCHeading' } : {
             heading: (['Heading1', 'Heading2', 'Heading3', 'Heading4', 'Heading5', 'Heading6'] as const)[b.level - 1] as never,
+            }),
             keepNext: true,
             spacing: { before: Math.round(h.before * 20), after: Math.round(h.after * 20), line: Math.round(h.lineHeight * 240) },
             children: runs(b.inlines, { size: Math.round(h.sizePt * 2), font: h.font, color: hex(h.color), bold: h.bold, italics: h.italic }),
@@ -153,10 +162,17 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
         case 'hr': out.push(new Paragraph({ spacing: { after: 120 }, border: { bottom: { style: BorderStyle.SINGLE, size: 6, space: 1, color: '999999' } }, children: [] })); break;
         case 'pagebreak': out.push(new Paragraph({ spacing: { before: 0, after: 0 }, children: [new PageBreak()] })); break;
         case 'notes': break;
+        case 'toc': {
+          // a field Word keeps up to date: it asks to update it when the file is opened, which fills in the page numbers
+          if (b.entries.length === 0) break;
+          const top = Math.min(...b.entries.map((e) => e.level));
+          out.push(new TableOfContents(undefined, { hyperlink: true, headingStyleRange: `${top}-6` }), spacer());
+          break;
+        }
         case 'image': out.push(new Paragraph({ spacing: spacing(), children: [new TextRun({ text: `[${b.alt || 'image'}]`, italics: true, color: '777777' })] })); break;
         case 'diagram': {
           const size = fitDiagram(b.image, style);
-          const name = `${b.lang} diagram`;
+          const name = diagramName(b.lang);
           out.push(new Paragraph({
             alignment: AlignmentType.CENTER,
             keepLines: true,
@@ -199,7 +215,7 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
             if (sp === null) return null;
             // a list table's cell holds blocks (paragraphs, headings, lists); a pipe table's a line of text
             const own = b.cells?.[row]?.[i];
-            const content = own ? convert(own, { quote: 0, list: null, cell: true }) : [];
+            const content = own ? convert(own, { quote: 0, list: null, cell: true }).filter((x): x is Paragraph | Table => !(x instanceof TableOfContents)) : [];
             return new TableCell({
               ...(sp && sp[0] > 1 ? { rowSpan: sp[0] } : {}),
               ...(sp && sp[1] > 1 ? { columnSpan: sp[1] } : {}),
@@ -222,6 +238,7 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
     return out;
   }
 
+  const tocTop = tocTopLevel(blocks);
   const noteBlock = blocks.find((x): x is Extract<Block, { t: 'notes' }> => x.t === 'notes');
   const main = blocks.filter((x) => x.t !== 'notes');
   const fn = style.footnotes;
@@ -282,7 +299,12 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
     styles: {
       default: { document: { run: { font: font(body.font), size: Math.round(body.sizePt * 2), color: hex(body.color) } } },
       // named styles, so that other programs (and pandoc) can tell code from text
-      paragraphStyles: [{ id: 'SourceCode', name: 'Source Code', basedOn: 'Normal', run: { font: font(style.code.font), size: Math.round(style.code.sizePt * 2), color: hex(style.code.color) } }],
+      paragraphStyles: [
+        ...(tocTop > 0 ? [
+          { id: 'TOCHeading', name: 'TOC Heading', basedOn: 'Normal' },
+          ...Array.from({ length: 6 }, (_, i) => ({ id: `TOC${i + 1}`, name: `toc ${i + 1}`, basedOn: 'Normal', paragraph: { spacing: { after: 40 }, indent: { left: twip(0.6 * Math.max(0, i + 1 - tocTop)) } } })),
+        ] : []),
+        { id: 'SourceCode', name: 'Source Code', basedOn: 'Normal', run: { font: font(style.code.font), size: Math.round(style.code.sizePt * 2), color: hex(style.code.color) } }],
       characterStyles: [{ id: 'VerbatimChar', name: 'Verbatim Char', run: { font: font(style.code.font), shading: { type: ShadingType.CLEAR, fill: hex(style.code.background), color: 'auto' } } }],
     },
     sections: [{ properties: { titlePage: skipFirst, page: { size: { width: twip(w), height: twip(h) }, margin: { top: twip(style.page.marginCm), bottom: twip(style.page.marginCm), left: twip(style.page.marginCm), right: twip(style.page.marginCm), header: twip(style.page.marginCm / 2), footer: twip(style.page.marginCm / 2) } } }, ...(headers ? { headers } : {}), ...(footers ? { footers } : {}), children }],

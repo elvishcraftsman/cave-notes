@@ -257,7 +257,7 @@ The export window's preview shows each page's header and footer. They work in Wo
 
 ## Page and slide counts
 
-Give a page the property `exportStyle: My Report` and the sidebar under the outline counts its **pages** (laid out as an export in that style would, with the engine that prints PDFs) as well as its words. The export window then starts with that style. Choosing another style there and exporting writes it into the page's `exportStyle` property, so the page remembers it; **Cancel, but save theme** (beside Cancel) saves the choice without exporting. The property can be handed down by `children:` to a whole folder (see [Handing properties down](../organizing/inheritance.md)). A page without it shows only words; a presentation (a page with `presentationTheme:`) shows **slides** instead. Word and LibreOffice may break a page or two differently from the PDF, so the count is exact for PDF and close for the others.
+Give a page the property `exportStyle: My Report` and the sidebar under the outline counts its **pages** (laid out as an export in that style would, with the engine that prints PDFs, and without its `::: slide` blocks) as well as its words. The export window then starts with that style. Choosing another style there and exporting writes it into the page's `exportStyle` property, so the page remembers it; **Cancel, but save theme** (beside Cancel) saves the choice without exporting. The property can be handed down by `children:` to a whole folder (see [Handing properties down](../organizing/inheritance.md)). A page without it shows only words; a presentation (a page with `presentationTheme:`) shows **slides** instead. Word and LibreOffice may break a page or two differently from the PDF, so the count is exact for PDF and close for the others.
 
 ## Fonts
 
@@ -267,6 +267,7 @@ Linux Libertine, Crimson Pro, Libre Baskerville, Open Sans, Roboto and Inconsola
 
 Word and OpenDocument files are checked against pandoc and LibreOffice (and python-docx and odfpy) with the tests in `packages/core-export`; the same page reads back with the same headings, links, lists, tables, code and notes.
 
+- `[[toc]]` becomes the program's own contents list (see [A table of contents](../writing/editing.md#a-table-of-contents)). OpenDocument files and PDFs have its page numbers at once; Word fills them in when you answer **Yes** to its question on opening.
 - A note referred to twice (`[^a]` used in two places) is written twice, each with its own number, as Word and LibreOffice number notes by reference.
 - Tables are as GitHub reads them: every row has as many cells as the header, short rows are padded and extra cells ignored. A table inside a list item is written after the text that comes before it, and the list carries on with its numbering afterwards (OpenDocument cannot hold a table inside a list item).
 - HTML tags in a page are not printed, only the text between them; text in angle brackets that is not HTML (`<like this>`) is kept. HTML comments are dropped.

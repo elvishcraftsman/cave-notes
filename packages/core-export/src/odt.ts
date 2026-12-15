@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { Block, Inline, ListKind } from './doc';
-import { fitDiagram, fromBase64 } from './diagrams';
+import { diagramName, fitDiagram, fromBase64 } from './diagrams';
 import { hasHeaderFooter, headerFooterDiffers, hfTokens, PAGE_CM, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
 
 const esc = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -177,6 +177,7 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
     return e.name;
   };
 
+  let tocSeq = 0;
   // the diagrams' pictures, put in the file's Pictures folder
   const pictures: Array<{ path: string; data: Uint8Array }> = [];
   function body(bs: Block[], quote: number, para = 'Body', top = false, inDiv: NamedStyle | null = null): string {
@@ -185,7 +186,7 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
         // a diagram that could not be made into a PNG is printed as its text
         const x: Block = given.t === 'diagram' && !given.image.png ? { t: 'code', text: given.source, lang: given.lang } : given;
         switch (x.t) {
-          case 'heading': return `<text:h text:style-name="H${x.level}" text:outline-level="${x.level}">${inl(x.inlines)}</text:h>`;
+          case 'heading': return `<text:h text:style-name="H${x.level}" text:outline-level="${x.level}">${x.id ? `<text:bookmark-start text:name="${x.id}"/>${inl(x.inlines)}<text:bookmark-end text:name="${x.id}"/>` : inl(x.inlines)}</text:h>`;
           case 'para': {
             const indented = top && para === 'Body' && quote === 0 && style.body.firstLineIndentCm > 0 && !x.cont && (style.body.indentAfterHeading || bs[bi - 1]?.t !== 'heading');
             return `<text:p text:style-name="${quote > 0 ? `Quote${Math.min(quote, QUOTE_LEVELS)}` : indented ? 'BodyIndent' : para}">${inl(x.inlines)}</text:p>`;
@@ -196,6 +197,14 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
             return body(x.blocks, quote, quote > 0 ? para : namedStyleFor(st), false, st);
           }
           case 'notes': return '';
+          case 'toc': {
+            // an index LibreOffice can update; until then it shows these entries, whose page numbers are references it works out itself
+            if (x.entries.length === 0) return '';
+            const templates = Array.from({ length: 6 }, (_, i) => `<text:table-of-content-entry-template text:outline-level="${i + 1}" text:style-name="Toc${i + 1}"><text:index-entry-link-start/><text:index-entry-text/><text:index-entry-tab-stop style:type="right" style:leader-char="."/><text:index-entry-page-number/><text:index-entry-link-end/></text:table-of-content-entry-template>`).join('');
+            const rows = x.entries.map((e) => `<text:p text:style-name="Toc${e.depth + 1}"><text:a xlink:type="simple" xlink:href="#${e.id}">${esc(e.text)}<text:tab/><text:bookmark-ref text:reference-format="page" text:ref-name="${e.id}">\u00a0</text:bookmark-ref></text:a></text:p>`).join('');
+            const n = ++tocSeq;
+            return `<text:table-of-content text:name="Contents ${n}" text:protected="false"><text:table-of-content-source text:outline-level="6" text:use-index-marks="false">${templates}</text:table-of-content-source><text:index-body>${rows}</text:index-body></text:table-of-content>`;
+          }
           case 'code': return x.text.split('\n').map((l) => `<text:p text:style-name="Code">${esc(l).replace(/^ +| {2,}/g, (m) => `<text:s text:c="${m.length}"/>`).replace(/\t/g, '<text:tab/>')}</text:p>`).join('') + '<text:p text:style-name="Spacer"/>';
           case 'hr': return '<text:p text:style-name="Rule"/>';
           case 'pagebreak': return '<text:p text:style-name="PageBreak"/>';
@@ -205,7 +214,7 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
             pictures.push({ path, data: fromBase64(x.image.png!) });
             const size = fitDiagram(x.image, style);
             const cmOf = (px: number): string => `${((px / 96) * 2.54).toFixed(3)}cm`;
-            const name = `${x.lang} diagram`;
+            const name = diagramName(x.lang);
             return `<text:p text:style-name="Figure"><draw:frame draw:name="${esc(`${name} ${pictures.length}`)}" text:anchor-type="as-char" svg:width="${cmOf(size.width)}" svg:height="${cmOf(size.height)}" draw:z-index="0"><draw:image xlink:href="${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:title>${esc(name)}</svg:title><svg:desc>${esc(x.source)}</svg:desc></draw:frame></text:p>`;
           }
           case 'list': return serialize(listToks(x, quote, 0));
@@ -274,6 +283,7 @@ ${par('Footnote', 'Body', 'fo:margin-bottom="2pt" fo:line-height="115%"', `fo:fo
 ${par('ListItem', 'Body', `fo:margin-bottom="${pt(Math.min(b.paragraphAfter, 3))}"`)}
 ${(['L', 'R', 'C'] as const).flatMap((a) => { const ta = a === 'R' ? 'end' : a === 'C' ? 'center' : 'start'; return [par(`TD${a}`, 'Body', `fo:margin-top="0cm" fo:margin-bottom="0cm" fo:text-align="${ta}"`), par(`TH${a}`, 'Body', `fo:margin-top="0cm" fo:margin-bottom="0cm" fo:text-align="${ta}"`, 'fo:font-weight="bold"')]; }).join('\n')}
 ${par('Hair', 'Body', 'fo:margin-top="0cm" fo:margin-bottom="0cm" fo:line-height="100%"', 'fo:font-size="1pt"')}
+${content.includes('<text:table-of-content ') ? Array.from({ length: 6 }, (_, i) => par(`Toc${i + 1}`, 'Body', `fo:margin-left="${cm(0.6 * i)}" fo:margin-bottom="2pt" fo:text-align="start"`).replace('/></style:style>', `><style:tab-stops><style:tab-stop style:position="${cm(textW - 0.6 * i)}" style:type="right" style:leader-style="dotted" style:leader-text="."/></style:tab-stops></style:paragraph-properties></style:style>`)).join('\n') : ''}
 ${par('Spacer', 'Body', 'fo:margin-top="0cm" fo:margin-bottom="6pt" fo:line-height="100%"', 'fo:font-size="2pt"')}
 ${par('ListLast', 'Body', `fo:margin-bottom="${pt(b.paragraphAfter)}"`)}
 ${anyHeader ? runPar('RunHeader', style.header) : ''}

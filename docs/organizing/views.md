@@ -14,6 +14,8 @@ sort: due
 ```
 ````
 
+The rows can also be the records of a CSV, JSON or YAML file: see [Data files in views](data-files.md).
+
 The views of a page are also where you edit many pages at once: change a cell, drag a card to another column, or add a page with **+ New**.
 
 ## Writing a view block
@@ -34,6 +36,7 @@ columns: [title, status, due]
 | `type` | `table` (the default), `list`, `gallery`, `kanban` or `calendar`. |
 | `title` | A heading shown above the view. |
 | `query` | Which pages to show. Everything above works. |
+| `source` | A data file (`books.csv`, `log.json`, `trips.yaml`) whose records are the rows, instead of pages. See [Data files in views](data-files.md), also for `records` (where the list is inside the file) and `titleColumn` (the column that names each record). |
 | `sort` | The order, like `due` or `-due`. A `sort:` written in the query itself wins. |
 | `columns` | What to show for each page, in this order: `title`, `path`, `modified`, `filename`, `filetype`, any property, or a relation (see below). Without it, the title and the most common properties. |
 | `newFields` | The fields the **+ New** row asks for, in this order, when they should differ from the shown `columns`: `newFields: [title, type, priority]`. Without it the row asks for the shown columns. The Properties button has a second list for it. Whatever the view's filters imply (`type:task` sets `type`) is still filled in. |

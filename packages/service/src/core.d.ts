@@ -296,6 +296,8 @@ declare module '@cave-notes/core-automation' {
     search(query: string, thisPath?: string): Promise<{ paths: string[]; errors: string[] }>;
     pageInfo(path: string): Promise<AutomationPageInfo | null>;
     absolutePath(path: string): string;
+    /** the settings of the plugin a rule belongs to, by the rule's source */
+    settingsFor?(source: string): Record<string, string | number | boolean>;
     resolvePage(ref: string, fromPath: string): Promise<string | null>;
     readText(path: string): Promise<{ text: string; hash: string } | null>;
     templateText?(name: string, from: string, title: string): Promise<string | null>;
@@ -397,6 +399,12 @@ declare module '@cave-notes/core-index/config' {
   export const PLUGIN_RECORD: string;
   export function folderKind(name: string): string | null;
   export function homeFor(config: Pick<WorkspaceConfig, 'files' | 'owners'>, key: string): string;
+}
+
+declare module '@cave-notes/core-index/records' {
+  export interface DataRecord { title: string; attrs: Record<string, Array<{ type: string; text: string; num: number | null }>> }
+  export function compileRecords(query: string, ctx: { nameOf: (key: string) => string | null; now?: Date }): { test: (r: DataRecord) => boolean; sort: string[]; errors: string[] };
+  export function sortRecords<T extends DataRecord>(records: T[], sort: string[], nameOf: (key: string) => string | null, errors?: string[]): T[];
 }
 
 declare module '@cave-notes/core-index/driver-sqlite-wasm' {

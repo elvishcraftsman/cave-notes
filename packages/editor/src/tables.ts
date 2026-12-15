@@ -1,3 +1,4 @@
+import { abbreviationsIn, markAbbreviations } from './abbreviations';
 import { syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension, type Text as DocText } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
@@ -1270,6 +1271,7 @@ class TableEditor {
     // a list table's cell is Markdown of its own (paragraphs, headings, lists); a pipe table's a line of text
     if (this.model.form === 'list') renderCellBlocks(td, raw, inline);
     else inline(td, raw);
+    markAbbreviations(td, abbreviationsIn(this.view.state.doc).matcher);
     if (stops.length > 0) this.cleanups.set(td, stops);
   }
 
@@ -2230,6 +2232,12 @@ export class TableWidget extends WidgetType {
 /** After a change to the page, the input cells of every grid show their attribute's value as it now is. */
 export const tableAttrRefresh = EditorView.updateListener.of((u) => {
   if (!u.docChanged) return;
+  // the page's abbreviations changed: the cells show the meanings as they are now
+  const said = (d: typeof u.state.doc): string => JSON.stringify([...(abbreviationsIn(d).matcher?.terms ?? [])]);
+  if ((abbreviationsIn(u.state.doc).lines.size > 0 || abbreviationsIn(u.startState.doc).lines.size > 0) && said(u.state.doc) !== said(u.startState.doc)) {
+    const { matcher } = abbreviationsIn(u.state.doc);
+    for (const td of u.view.dom.querySelectorAll<HTMLElement>('.cm-table-cell[data-editing="0"]:not(.cm-attr-cell)')) markAbbreviations(td, matcher);
+  }
   for (const wrap of u.view.dom.querySelectorAll<HTMLElement>('.cm-table-wrap')) {
     const ed = editors.get(wrap);
     if (ed) {

@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@cave-notes/core-automation": "0.1.0",
+    "@cave-notes/core-data": "0.1.0",
     "@cave-notes/core-export": "0.1.0",
     "@cave-notes/core-index": "0.1.0",
     "@cave-notes/core-links": "0.1.0",

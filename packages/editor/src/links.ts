@@ -1,3 +1,4 @@
+import { isTocLine } from '@cave-notes/core-md/toc';
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 
@@ -37,6 +38,7 @@ export function linkAt(state: EditorState, pos: number): FollowableLink | null {
   const line = doc.lineAt(pos);
 
   // Wikilinks (outside code)
+  if (isTocLine(line.text)) return null; // a table of contents, not a link to a page called “toc”
   WIKILINK.lastIndex = 0;
   let m: RegExpExecArray | null;
   const text = line.text;

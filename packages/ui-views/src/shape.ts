@@ -16,6 +16,8 @@ export interface Row {
   related?: Record<string, Array<{ path: string; title: string; workspace?: string }>>;
   /** the workspace this page is in, when it is not the one shown (the row is then read only and opens that workspace) */
   workspace?: string;
+  /** a record of a data file, not a page: it has the file's columns and nothing else, so `path`, `modified` … are columns if anything */
+  record?: true;
 }
 
 export const BUILTIN = ['title', 'path', 'modified'] as const;
@@ -32,6 +34,7 @@ export function attrsOf(row: Row, key: string): Attr[] {
 
 /** Text values of a column for a row (built-in columns included). */
 export function valuesOf(row: Row, key: string): string[] {
+  if (row.record) return key === 'title' && !(key in row.attrs) ? [row.title] : attrsOf(row, key).map((a) => a.text).filter((t) => t !== '');
   if (key === 'title') return [row.title];
   if (key === 'path') return [row.path.replace(/\.md$/, '')];
   if (key === 'filename') return [row.path.split('/').pop() ?? ''];
@@ -43,7 +46,11 @@ export function valuesOf(row: Row, key: string): string[] {
 }
 
 const sortKeyOf = (row: Row, key: string): number | string | null => {
-  if (key === 'title') return row.title.toLowerCase();
+  if (key === 'title' && !(row.record && key in row.attrs)) return row.title.toLowerCase();
+  if (row.record) {
+    const own = attrsOf(row, key)[0];
+    return !own || own.text === '' ? null : own.num ?? own.text.toLowerCase();
+  }
   if (key === 'path') return row.path.toLowerCase();
   if (key === 'modified' || key === 'mtime') return row.mtimeMs;
   const a = attrsOf(row, key)[0];

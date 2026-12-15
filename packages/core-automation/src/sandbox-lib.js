@@ -179,5 +179,5 @@ export function createApi(call, namesJson, inputJson) {
     if (json.length > 5_000_000) throw new Error('the script returned too much');
     return json;
   };
-  return { names: Object.keys(globals), values: Object.values(globals), finish };
+  return { names: Object.keys(globals), values: Object.values(globals), settings: input.settings ?? {}, finish };
 }

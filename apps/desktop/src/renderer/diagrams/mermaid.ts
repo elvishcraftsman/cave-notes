@@ -1,5 +1,5 @@
 import { type DiagramError, explainMermaidError } from './mermaidErrors';
-import { diagramSources, type DiagramImage } from '@cave-notes/core-export';
+import type { DiagramImage } from '@cave-notes/core-export';
 import type { Flowchart, FlowchartEdge, FlowchartGroup, FlowchartNode } from '@cave-notes/ui-canvas';
 
 /**
@@ -101,7 +101,7 @@ function naturalSize(svg: SVGSVGElement): { width: number; height: number } {
 }
 
 /** An SVG drawn onto a white canvas, as PNG base64; null when the browser will not let it be read back. */
-async function toPng(svg: string, width: number, height: number): Promise<string | null> {
+export async function toPng(svg: string, width: number, height: number): Promise<string | null> {
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await img.decode();
@@ -148,25 +148,16 @@ async function exportImage(source: string): Promise<DiagramImage> {
 /** Diagrams drawn for exports, by their text: a page exported twice (or previewed, then exported) draws each once. */
 const exported = new Map<string, Promise<DiagramImage | null>>();
 
-/**
- * Every diagram of a page drawn for an export, by its text (see `parseDoc`'s `diagrams`). One Mermaid cannot read is left
- * out, so it is printed as its text.
- */
-export async function exportDiagrams(markdown: string): Promise<Record<string, DiagramImage>> {
-  const sources = diagramSources(markdown);
-  const out: Record<string, DiagramImage> = {};
-  for (const src of sources) {
-    let p = exported.get(src);
-    if (!p) {
-      p = exportImage(src).catch(() => null);
-      exported.set(src, p);
-      // keep the last few dozen
-      if (exported.size > 40) exported.delete(exported.keys().next().value!);
-    }
-    const image = await p;
-    if (image) out[src] = image;
+/** A diagram drawn for an export, or null when Mermaid cannot read it. */
+export function mermaidImage(src: string): Promise<DiagramImage | null> {
+  let p = exported.get(src);
+  if (!p) {
+    p = exportImage(src).catch(() => null);
+    exported.set(src, p);
+    // keep the last few dozen
+    if (exported.size > 40) exported.delete(exported.keys().next().value!);
   }
-  return out;
+  return p;
 }
 
 /** Is this a flowchart (`flowchart …` or `graph …`), the kind of diagram that can be made into a canvas? */

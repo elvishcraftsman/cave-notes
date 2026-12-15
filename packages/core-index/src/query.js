@@ -256,7 +256,7 @@ export function parseQuery(input) {
 const ftsQuote = (s) => `"${s.replace(/\u0000/g, ' ').replace(/"/g, '""')}"`;
 const escapeLike = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-function numeric(value) {
+export function numeric(value) {
   const d = parseDate(value);
   if (d !== null) return { type: 'date', num: d };
   const n = parseNumber(value);
@@ -265,7 +265,7 @@ function numeric(value) {
 
 // ---------------------------------------------------------------- today and date parts
 
-const DAY_MS = 86400000;
+export const DAY_MS = 86400000;
 
 /** The day a week starts on (0 = Sunday ... 6 = Saturday); `$now.week` and the `week` part of a date follow it. */
 let weekStart = 0;
@@ -276,7 +276,7 @@ export function setWeekStart(day) {
 export const getWeekStart = () => weekStart;
 /** Days to add to a date so that the first day of the week counts as a Monday (what SQLite's %W and weekOfYear assume). */
 const weekShift = () => (8 - weekStart) % 7;
-const PERIODS = new Set(['day', 'week', 'month', 'year']);
+export const PERIODS = new Set(['day', 'week', 'month', 'year']);
 const PARTS = ['year', 'month', 'day', 'weekday', 'week'];
 
 /** Today as a UTC midnight timestamp, from the calendar date where the person is (dates are stored as UTC midnights). */
@@ -286,7 +286,7 @@ function todayUtc(now) {
 }
 
 /** `$now`, `$now.month`, `$now.week-1` ... as { unit, offset }, or null if the text is not one. */
-function parseNow(text) {
+export function parseNow(text) {
   const m = /^\$now(?:\.([a-z]+))?(?:([+-])(\d+))?$/i.exec(String(text).trim());
   if (!m) return null;
   const unit = (m[1] ?? 'day').toLowerCase();
@@ -318,7 +318,7 @@ export function periodRange(unit, offset, now) {
 }
 
 /** Number of the week of the year, as SQLite's %W counts it for weeks that start on the chosen day (days before the first one are week 0). */
-function weekOfYear(ms0) {
+export function weekOfYear(ms0) {
   const ms = ms0 + weekShift() * DAY_MS;
   const d = new Date(ms);
   const yday = Math.floor((ms - Date.UTC(d.getUTCFullYear(), 0, 1)) / DAY_MS);
@@ -326,7 +326,7 @@ function weekOfYear(ms0) {
 }
 
 /** The number a date part takes for `$now.<unit>±N` or a plain integer; null if neither. */
-function partValue(text, part, now) {
+export function partValue(text, part, now) {
   const n = parseNow(text);
   if (n) {
     const t = todayUtc(now);
@@ -352,7 +352,7 @@ const PART_SQL = {
 };
 
 /** `due.month` -> { key: 'due', part: 'month' }, or null. */
-function splitPart(key) {
+export function splitPart(key) {
   const i = key.lastIndexOf('.');
   if (i <= 0) return null;
   const part = key.slice(i + 1);

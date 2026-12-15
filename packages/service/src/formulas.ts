@@ -68,6 +68,9 @@ export function substituteQuery(query: string, here: string | null): string {
 
 const typed = (e: Entry): unknown => (e.type === 'number' ? e.num : e.type === 'bool' ? e.num === 1 : e.type === 'date' ? (parseDateValue(e.text) ?? e.text) : e.text);
 
+/** A value of a record (an entry or several) as an expression reads it. */
+const unpack = (v: unknown): unknown => (Array.isArray(v) ? v.map(unpack) : v !== null && typeof v === 'object' && 'text' in v ? typed(v as Entry) : v);
+
 /** A page as an expression sees it: its title and path, and every attribute (a list when it has several values). */
 function record(host: FormulaHost, path: string): Record<string, unknown> | null {
   const info = host.index.getPage(path) as { title: string; attributes: Record<string, Entry[]> } | null;
@@ -117,8 +120,8 @@ export class FormulaRun {
     return out;
   }
 
-  /** Work out an expression written for page `here` (null: for no page). */
-  async evaluate(here: string | null, expr: string): Promise<FormulaResult> {
+  /** Work out an expression written for page `here` (null: for no page). `self`: what `this` is when it is not that page (a record of a data file). */
+  async evaluate(here: string | null, expr: string, self?: Record<string, unknown>): Promise<FormulaResult> {
     let tree: unknown;
     try {
       tree = parseExpr(rewritePageRefs(expr));
@@ -140,7 +143,7 @@ export class FormulaRun {
       }
     }
     const today = startOfDay(new DateValue(this.now.getTime(), false));
-    const ctx: Record<string, unknown> = { this: here ? record(this.host, here) : null, today, now: new DateValue(this.now.getTime(), false), __host: store };
+    const ctx: Record<string, unknown> = { this: self ? Object.fromEntries(Object.entries(self).map(([k, v]) => [k, unpack(v)])) : here ? record(this.host, here) : null, today, now: new DateValue(this.now.getTime(), false), __host: store };
     try {
       const value = evalExpr(tree, ctx);
       // `highlight(value, test, color)` as the whole expression: the text of a page draws the value in that colour when the test holds

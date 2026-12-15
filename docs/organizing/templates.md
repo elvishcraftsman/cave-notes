@@ -1,5 +1,5 @@
 ---
-order: 7
+order: 8
 ---
 
 # Templates and dynamic blocks

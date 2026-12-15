@@ -30,6 +30,8 @@ await cp(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), 'www/sqlite3.w
 await cp('src/index.html', 'www/index.html');
 // Mermaid, loaded only when a page has a diagram
 await cp(require.resolve('mermaid/dist/mermaid.min.js'), 'www/mermaid.min.js');
+// and Vega-Lite, loaded only when a page has a chart
+await build({ bundle: true, minify: true, logLevel: 'warning', legalComments: 'none', entryPoints: ['../desktop/src/renderer/diagrams/vegaEntry.ts'], outfile: 'www/vega.min.js', platform: 'browser', format: 'iife', target: 'chrome120' });
 // the documentation, as one file (the app writes it out as a folder when it is asked to show it)
 const docs = {};
 const walk = async (dir, rel = '') => {

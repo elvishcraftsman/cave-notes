@@ -1,3 +1,4 @@
+import { diagramName } from './diagrams';
 import { namedDecls, namedList } from './named';
 import type { Block, Inline, ListKind } from './doc';
 import { collectComments } from './critic';
@@ -24,6 +25,7 @@ function inline(items: Inline[]): string {
       if (i.note !== undefined && noteRef) return noteRef(i);
       if (i.note !== undefined) return `<sup class="fn"><a href="#fn${i.note}" id="fnr${i.note}">${i.note}</a></sup>`;
       let h = esc(i.text);
+      if (i.abbr !== undefined) h = `<abbr${i.abbr ? ` title="${esc(i.abbr)}"` : ''}>${h}</abbr>`;
       if (i.code) h = `<code>${h}</code>`;
       if (i.strike) h = `<s>${h}</s>`;
       if (i.sup) h = `<sup>${h}</sup>`;
@@ -61,12 +63,14 @@ export const escapeHtml = esc;
 
 function block(b: Block, indent = false): string {
   switch (b.t) {
-    case 'heading': return `<h${b.level}>${inline(b.inlines)}</h${b.level}>`;
+    case 'heading': return `<h${b.level}${b.id ? ` id="${b.id}"` : ''}>${inline(b.inlines)}</h${b.level}>`;
     case 'para': return `<p${indent ? ' class="ind"' : ''}>${inline(b.inlines)}</p>`;
     case 'div': return `<div class="${b.classes.map((c) => `cn-${c}`).join(' ')}">${b.blocks.map((x) => block(x)).join('')}</div>`;
     case 'quote': return `<blockquote>${b.blocks.map((x) => block(x)).join('')}</blockquote>`;
     case 'code': return `<pre><code>${esc(b.text)}</code></pre>`;
     case 'hr': return '<hr>';
+    // the page numbers are filled in by `paginate`, which knows on which page each heading is
+    case 'toc': return `<nav class="toc">${b.entries.map((e) => `<div class="toc-row" style="padding-left:${(e.depth * 1.4).toFixed(1)}em"><a href="#${e.id}"><span class="toc-text">${esc(e.text)}</span><span class="toc-dots"></span><span class="toc-page" data-for="${e.id}"></span></a></div>`).join('')}</nav>`;
     case 'pagebreak': return '<div class="cn-pagebreak"></div>';
     case 'image': {
       const src = imageSrc?.(b.url);
@@ -75,7 +79,7 @@ function block(b: Block, indent = false): string {
     case 'diagram': {
       // as a picture of its own: the diagram's styles cannot reach the page, nor the page's the diagram
       const { svg, width, height } = b.image;
-      return `<figure class="diagram"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" width="${Math.round(width)}" height="${Math.round(height)}" alt="${esc(`${b.lang} diagram`)}"></figure>`;
+      return `<figure class="diagram"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" width="${Math.round(width)}" height="${Math.round(height)}" alt="${esc(diagramName(b.lang))}"></figure>`;
     }
     case 'notes': return `<section class="notes"><hr>${b.items.map((n, k) => `<div class="note" id="fn${k + 1}"><span class="note-n">${k + 1}</span> ${n.map((x) => (x.t === 'para' ? inline(x.inlines) : block(x))).join(' ')}</div>`).join('')}</section>`;
     case 'list': {
@@ -152,6 +156,13 @@ li>ul,li>ol{margin-bottom:0}
 li.task{list-style:none;margin-left:-${s.listIndentCm * 0.7}cm}
 hr{border:0;border-top:1pt solid #999;margin:10pt 0}
 .cn-pagebreak{height:0;margin:0;padding:0;break-after:page;page-break-after:always}
+abbr[title]{text-decoration:none}
+nav.toc{margin:0 0 ${s.body.paragraphAfter}pt;text-align:left}
+.toc-row{margin:0 0 2pt;page-break-inside:avoid}
+.toc-row a{display:flex;align-items:baseline;color:inherit;text-decoration:none}
+.toc-dots{flex:1 1 1em}
+.toc-page{min-width:2em;text-align:right}
+.toc-page:empty{display:none}
 table{border-collapse:collapse;margin:0 0 ${s.body.paragraphAfter}pt;max-width:100%}
 th,td{border:.5pt solid ${s.table.border};padding:3pt 6pt;vertical-align:top}
 th{background:${s.table.headerBackground}}

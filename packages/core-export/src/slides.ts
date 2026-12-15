@@ -1,4 +1,5 @@
-import { type Block, type DiagramImage, divSpec, parseDoc, slideBreaks } from './doc';
+import { abbreviationsOf } from '@cave-notes/core-md/abbr';
+import { type Block, type DiagramImage, divSpec, pageHeadings, parseDoc, slideBreaks, tocAsList } from './doc';
 import type { ImageAttrs } from './slideImages';
 
 /**
@@ -81,6 +82,74 @@ export function slideBlocks(markdown: string): SlideBlockRange[] {
 
 /** Whether a page has any `::: slide` blocks. */
 export const hasSlideBlocks = (markdown: string): boolean => /^[ \t]*:{3,}[ \t]*(?:\{[^}\n]*\.slide\b|[^{\n]*\bslide\b)/m.test(markdown) && slideBlocks(markdown).length > 0;
+
+/** The footnotes, link addresses and abbreviations given in some lines (outside code), each with the lines that go on with it. */
+function definitionsIn(lines: string[]): string[] {
+  const out: string[] = [];
+  let code: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const fence = /^[ \t]*(`{3,}|~{3,})/.exec(lines[i]!)?.[1]![0];
+    if (fence) code = code === null ? fence : code === fence ? null : code;
+    if (fence || code !== null || !/^ {0,3}(?:\*\[[^\]]+\] ?:|\[[^\]]+\]:)/.test(lines[i]!)) continue;
+    out.push('', lines[i]!);
+    if (!/^ {0,3}\[\^/.test(lines[i]!)) continue;
+    // a footnote goes on in the lines right under it, and after a blank line in those that are indented
+    for (let k = i + 1; k < lines.length; k++) {
+      const next = lines[k]!;
+      if (next.trim() === '' ? !/^(?: {4}|\t)/.test(lines.slice(k).find((l) => l.trim() !== '') ?? '') : !/^(?: {2}|\t)/.test(next) && (lines[k - 1]!.trim() === '' || /^ {0,3}(?:[#>:`~*+-]|\[[^\]]+\]:|\d+[.)] )/.test(next))) break;
+      out.push(next);
+      i = k;
+    }
+  }
+  return out;
+}
+
+/**
+ * A page without its `::: slide` blocks, for an export of the page alone: nothing of a slide is left, its headings are in no
+ * table of contents, and its notes are not printed. What the rest of the page needs from a block stays (the text of a footnote
+ * that is referred to outside it, say). A page break or a rule on both sides of a block becomes one, so no empty page is left.
+ */
+export function withoutSlides(markdown: string): string {
+  const ranges = hasSlideBlocks(markdown) ? slideBlocks(markdown) : [];
+  if (ranges.length === 0) return markdown;
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  let body = 0; // where the text starts, after the front matter
+  if (/^---[ \t]*$/.test(lines[0]!)) body = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)[ \t]*$/.test(l)) + 1;
+  const GONE = '<!--cn-slides-->'; // (not the bare comment that joins two lists) keeps the paragraphs and lists on either side apart, as the block did
+  const out: string[] = [];
+  const definitions: string[] = [];
+  let at = 0;
+  for (const r of ranges) {
+    out.push(...lines.slice(at, r.open - 1), '', `${/^[ \t]*/.exec(lines[r.open - 1]!)![0]}${GONE}`, '');
+    definitions.push(...definitionsIn(lines.slice(r.open, r.close - 1).map((l) => dedent(l, r.indent))));
+    at = r.close;
+  }
+  out.push(...lines.slice(at));
+  const blank = (l: string): boolean => l.trim() === '' || l.trim() === GONE;
+  const mark = (i: number): 'break' | 'rule' | null => {
+    if (i < body || i >= out.length) return null;
+    if (/^\+\+\+[ \t]*$/.test(out[i]!)) return 'break';
+    return /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(out[i]!) && (i === body || blank(out[i - 1]!)) ? 'rule' : null;
+  };
+  for (let i = body; i < out.length; i++) {
+    if (out[i]!.trim() !== GONE) continue;
+    let up = i - 1;
+    let down = i + 1;
+    while (up >= body && blank(out[up]!)) up--;
+    while (down < out.length && blank(out[down]!)) down++;
+    const above = mark(up);
+    const below = mark(down);
+    // the one under the block goes when there is one above it too, or nothing; the one above when nothing is left under it
+    if (below !== null && (up < body || above === below)) {
+      out[down] = '';
+      i--; // look again: there may be a block under that one as well
+    } else if (above !== null && down >= out.length) {
+      out[up] = '';
+      i--;
+    } else i = down - 1;
+  }
+  return [...out, ...definitions].join('\n');
+}
 
 /**
  * What a block of a slide is. `landscape` and `portrait` are images (by their shape); `quote` is a block quote that is the
@@ -339,8 +408,10 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
 /** The slides of a presentation page. */
 export function buildSlides(markdown: string, opts: SlideOptions = {}): Slide[] {
   const defs = footnoteDefinitions(markdown.replace(/\r\n?/g, '\n')).join('\n\n');
+  // abbreviations and a table of contents are about the whole page, not the one slide
+  const whole = { abbreviations: abbreviationsOf(markdown).terms, headings: /\[\[\s*toc\s*\]\]/i.test(markdown) ? pageHeadings(markdown) : [] };
   return splitSlides(markdown, opts.mode ?? 'page').map((seg, index) => {
-    let blocks = parseDoc(defs ? `${seg.text}\n\n${defs}` : seg.text, { splitImages: true, ...(opts.diagrams ? { diagrams: opts.diagrams } : {}) });
+    let blocks = parseDoc(defs ? `${seg.text}\n\n${defs}` : seg.text, { splitImages: true, whole, ...(opts.diagrams ? { diagrams: opts.diagrams } : {}) }).map(tocAsList);
     // the footnotes called `note…` are the presenter's notes; the others are not shown on a slide
     const last = blocks[blocks.length - 1];
     const notes: SlideNote[] = [];

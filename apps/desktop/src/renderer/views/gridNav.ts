@@ -22,7 +22,7 @@ const inField = (t: EventTarget | null): boolean => !!(t as HTMLElement | null)?
 /** Can the cell be written (a plain attribute of a page of this workspace)? */
 export function writable(td: HTMLElement, computed: Set<string>, isRelation: (k: string) => boolean): boolean {
   const col = td.dataset.col ?? '';
-  return td.dataset.readonly !== 'true' && !NOT_WRITABLE.has(col) && !computed.has(col.toLowerCase()) && !isRelation(col);
+  return td.dataset.readonly !== 'true' && (td.dataset.recordCell === 'true' || !NOT_WRITABLE.has(col)) && !computed.has(col.toLowerCase()) && !isRelation(col);
 }
 
 const coerce = (text: string, info: AttributeKey | undefined): AttrValue | null => coerceValue(text, info);

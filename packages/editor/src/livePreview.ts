@@ -1,3 +1,6 @@
+import { splitAbbreviations } from '@cave-notes/core-md/abbr';
+import { isTocLine } from '@cave-notes/core-md/toc';
+import { abbreviationsIn } from './abbreviations';
 import { FootnoteDefWidget, FootnoteRefWidget, footnoteDisplay, footnoteScanOf } from './footnotes';
 import { markerWidth } from './listWidth';
 import { syntaxTree } from '@codemirror/language';
@@ -39,6 +42,9 @@ const WIKILINK = /(!?)\[\[([^[\]\n]+)\]\]/g;
 export const AUTOMATION_LINK = /^automation:\s*([A-Za-z0-9][\w.-]{0,63})\s*$/i;
 /** width in em of the marker column of a bullet item: numbered items get the same room unless their marker is longer */
 const HIDDEN_FOR_WIKILINKS = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'Frontmatter', 'HTMLBlock', 'CommentBlock', 'HTMLTag']);
+
+/** Where an abbreviation is not looked for: code, properties, and the parts of links and tags that are not read. */
+const NO_ABBREVIATIONS = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'Frontmatter', 'HTMLBlock', 'CommentBlock', 'HTMLTag', 'URL', 'LinkReference', 'LinkTitle', 'LinkLabel']);
 
 // ---------------------------------------------------------------- widgets
 
@@ -397,6 +403,41 @@ export function computeDecorations(
 
     wikilinks(range.from, range.to);
     pageBreaks(range.from, range.to);
+    abbreviations(range.from, range.to);
+  }
+
+  /**
+   * Abbreviations: wherever a word the page gives a meaning for (`*[HTML]: HyperText Markup Language`) stands in its text, it
+   * has the meaning as a tooltip. The lines that give the meanings are dimmed, and left out of a page shown fully rendered.
+   */
+  function abbreviations(from: number, to: number): void {
+    const { matcher, lines: defs } = abbreviationsIn(doc);
+    if (defs.size === 0) return;
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(Math.max(from, to)).number;
+    let start = -1; // where the run of lines between two definitions starts
+    const run = (end: number): void => {
+      if (start < 0 || !matcher) return;
+      for (const p of splitAbbreviations(doc.sliceString(start, end), matcher)) {
+        if (p.meaning === undefined) continue;
+        const a = start + p.from;
+        let skip = false;
+        for (let n: SyntaxNode | null = tree.resolveInner(a, 1); n; n = n.parent) if (NO_ABBREVIATIONS.has(n.name)) skip = true;
+        if (!skip) add(mark('cm-abbr', p.meaning ? { title: p.meaning } : undefined), a, a + p.text.length);
+      }
+      start = -1;
+    };
+    for (let n = first; n <= last; n++) {
+      const ln = doc.line(n);
+      if (!defs.has(n)) {
+        if (start < 0) start = ln.from;
+        continue;
+      }
+      run(ln.from);
+      add(line(full ? 'cm-fence-hidden' : 'cm-abbr-def'), ln.from);
+      if (full) hide(ln.from, ln.to);
+    }
+    run(doc.line(last).to);
   }
 
   /** A line of `+++` is a page break (the exports start a new page there): drawn as a dashed rule, plain text on the line being edited. */
@@ -635,6 +676,11 @@ export function computeDecorations(
         }
       }
       if (inCode) continue;
+      // `[[toc]]` alone on its line is a table of contents (see toc.ts), not a link to a page of that name
+      if (/^\s*toc\s*$/i.test(m[2] ?? '') && isTocLine(doc.lineAt(a).text)) {
+        add(mark('cm-wikilink cm-wikilink-raw'), a, b);
+        continue;
+      }
 
       const embed = m[1] === '!';
       const inner = m[2] ?? '';

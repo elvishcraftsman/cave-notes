@@ -256,3 +256,39 @@ test('heading_shift leaves the # lines of fenced code blocks alone (found by har
   const r = await engine.runPlugin('s', { path: 'A.md', text: '# Title\n```bash\n# comment\n```\n~~~\n## example\n~~~\n## Next' });
   assert.equal(r.text, '## Title\n```bash\n# comment\n```\n~~~\n## example\n~~~\n### Next');
 });
+
+test('a rule of a plugin reads the settings of its page, in text, in JavaScript and in a command', async () => {
+  const world = new World();
+  const ws = new FakeWorkspace(world, { 'P.md': '# P\n' });
+  const { engine, host } = await makeEngine(world, ws, `
+rules:
+  - id: mine
+    device: laptop
+    __source: "app:plugins/Mine/automations/a.yaml"
+    on: { plugin: "Mine" }
+    ask:
+      n: { type: info, label: "\${settings.perPage} a page" }
+    do:
+      - run_js: { code: "const mark = settings.mark; return mark + text;" }
+  - id: shadow
+    device: laptop
+    on: { plugin: "Shadow" }
+    do:
+      - run_js: { code: "const settings = { own: 1 }; return String(settings.own) + text;" }
+  - id: sh
+    device: laptop
+    __source: "app:plugins/Mine/automations/a.yaml"
+    on: button
+    do: [ { run_shell: { command: "true" } } ]
+`);
+  host.settingsFor = (source) => (source.startsWith('app:plugins/Mine/') ? { perPage: 300, mark: '> ' } : {});
+  assert.equal((await engine.pluginQuestions('mine', { path: 'P.md', text: 'x' }))[0].label, '300 a page');
+  const a = await engine.runPlugin('mine', { path: 'P.md', text: 'x' });
+  assert.equal(a.text, '> x', JSON.stringify(a));
+  // a script with a name of its own called settings still works
+  const b = await engine.runPlugin('shadow', { path: 'P.md', text: 'x' });
+  assert.equal(b.text, '1x', JSON.stringify(b));
+  await engine.runButton('sh', 'P.md', {});
+  assert.equal(host.shells[0].env.CAVE_SETTING_PERPAGE, '300');
+  assert.equal(host.shells[0].env.CAVE_SETTING_MARK, '> ');
+});

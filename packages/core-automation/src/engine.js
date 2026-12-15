@@ -39,7 +39,7 @@ import { DEFAULT_SETTINGS, coerceAnswers, parseAutomations, previewAnswers } fro
 const UNSHOWN = Symbol('unshown');
 
 /** The names an expression can use. The documentation is checked against this list. */
-export const VARIABLES = ['now', 'today', 'this', 'old', 'new', 'rule', 'trigger', 'device', 'let', 'created', 'shell', 'ask', 'selection', 'words', 'characters'];
+export const VARIABLES = ['now', 'today', 'this', 'old', 'new', 'rule', 'trigger', 'device', 'let', 'created', 'shell', 'ask', 'settings', 'selection', 'words', 'characters'];
 /** The built-in properties of `this`. */
 /** The words and characters of a text, as a plugin sees them. A word is a run of non-space characters with a letter or digit in it, so a lone `-` or `#` of Markdown is not one. */
 export function textStats(text) {
@@ -346,6 +346,8 @@ export class AutomationEngine {
         at: trig.at === undefined || trig.at === null ? null : new DateValue(trig.at, false),
       },
       device: { id: this.deviceId, name: this.deviceName },
+      // the values of the plugin's settings page, for a rule of an installed plugin (an empty list for any other rule)
+      settings: { ...(this.host.settingsFor?.(rule.source) ?? {}) },
     };
   }
 
@@ -1073,6 +1075,7 @@ export class AutomationEngine {
           if (['title', 'path', 'name', 'folder', 'parent', 'modified'].includes(k)) continue;
           if (/^[a-z_][a-z0-9_]*$/i.test(k) && !Array.isArray(v)) env[`CAVE_ATTR_${k.toUpperCase()}`] = stringify(v);
         }
+        for (const [k, v] of Object.entries(vars.settings ?? {})) env[`CAVE_SETTING_${k.toUpperCase()}`] = stringify(v);
         for (const [k, v] of Object.entries(spec.env ?? {})) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) env[k] = stringify(v);
         return h.shell({ ruleId: rule.id, command: spec.command, argv: spec.argv, cwd: spec.cwd, timeoutMs: spec.timeoutMs, env, page: page.path, template: spec.template, access: spec.access ?? 'contained', source: rule.source, canonical: rule.canonical, interactive });
       },

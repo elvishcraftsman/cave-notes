@@ -3,6 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import YAML from 'yaml';
+import { isTocLine } from './toc.js';
 import { Slugger, lineStarts, positionAt, protectSpacedDestinations, unprotectDestination } from './util.js';
 import {
   classifyDestination,
@@ -193,6 +194,14 @@ function mdLink(text, node, { dest, via, embed, linkText, defNode }) {
     pathStart,
     pathEnd,
   });
+}
+
+/** Is this link a line of its own saying `[[toc]]`? */
+function isTocAt(text, link) {
+  if (link.embed || link.raw.trim().toLowerCase() !== 'toc') return false;
+  const from = text.lastIndexOf('\n', link.start - 1) + 1;
+  const to = text.indexOf('\n', link.start);
+  return isTocLine(text.slice(from, to < 0 ? text.length : to).replace(/\r$/, ''));
 }
 
 /** The wikilinks of a piece of text (no code or other syntax to skip), with places in that text. */
@@ -423,7 +432,7 @@ export function parse(source) {
     }
 
     const skipRanges = mergeRanges(skip);
-    const wiki = wikiLinks(text, skipRanges);
+    const wiki = wikiLinks(text, skipRanges).filter((l) => !isTocAt(text, l)); // a `[[toc]]` line is a table of contents, not a link
     links.push(...wiki);
     links.push(...bareUrls(text, mergeRanges([...skipRanges, ...wiki.map((l) => [l.start, l.end])])));
     links.sort((a, b) => a.start - b.start || a.end - b.end);
