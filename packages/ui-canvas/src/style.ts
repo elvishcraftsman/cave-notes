@@ -60,8 +60,11 @@ export const CANVAS_CSS = `
 .cv-plain-edit { width: 100%; height: 100%; box-sizing: border-box; border: 0; resize: none; background: transparent; color: inherit; font: inherit; outline: none; }
 .cv-group > .cv-shape { background-color: var(--cv-bg, color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 8%, transparent)); border-style: var(--cv-bs, dashed); }
 .cv-group .cv-body { pointer-events: none; padding: 0; overflow: visible; }
-.cv-group-label { position: absolute; left: 0; top: -30px; max-width: 100%; padding: 2px 10px; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 25%, var(--editor-bg, var(--window-bg, #fff))); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; cursor: grab; }
+.cv-group-label { position: absolute; left: 0; bottom: 100%; box-sizing: border-box; line-height: 1.4; max-width: 100%; padding: 2px 10px; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 25%, var(--editor-bg, var(--window-bg, #fff))); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; cursor: grab; }
 .cv-group-label:empty { display: none; }
+.cv-labeling > .cv-body .cv-group-label { visibility: hidden; }
+/* the name of a group, typed in its own tab: the same box and letters, with a caret */
+.cv-group-label-input { z-index: 4; border: 0; outline: none; color: inherit; font: inherit; font-weight: 600; cursor: text; min-width: 4em; max-width: none; box-shadow: inset 0 -2px 0 var(--accent, #3584e4); }
 .cv-handle { position: absolute; width: 10px; height: 10px; border-radius: 3px; background: var(--accent, #3584e4); border: 2px solid var(--editor-bg, #fff); box-sizing: border-box; z-index: 3; }
 .cv-h-nw { left: -6px; top: -6px; cursor: nwse-resize; } .cv-h-ne { right: -6px; top: -6px; cursor: nesw-resize; }
 .cv-h-sw { left: -6px; bottom: -6px; cursor: nesw-resize; } .cv-h-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
@@ -88,7 +91,7 @@ export const CANVAS_CSS = `
 .cv-rubber { position: absolute; border: 1px solid var(--accent, #3584e4); background: color-mix(in srgb, var(--accent, #3584e4) 15%, transparent); pointer-events: none; z-index: 5; }
 .cv-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .cv-overlay > * { pointer-events: auto; }
-.cv-edge-input { position: absolute; transform: translate(-50%, -50%); min-width: 6em; padding: 3px 8px; border-radius: 6px; border: 2px solid var(--accent, #3584e4); background: var(--editor-bg, #fff); color: inherit; font: inherit; }
+.cv-edge-input { position: absolute; z-index: 9999; transform: translate(-50%, -50%); padding: 1px 3px; border: 0; border-radius: 3px; outline: none; background: var(--editor-bg, var(--window-bg, #fff)); color: inherit; font: 13px/1 var(--ui-font, sans-serif); text-align: center; box-shadow: 0 2px 0 -0.5px var(--accent, #3584e4); }
 .cv-toolbar { position: absolute; transform: translateX(-50%); display: flex; gap: 2px; align-items: center; padding: 4px; border-radius: 10px; z-index: 6; background: var(--card-bg, var(--window-bg, #fff)); border: 1px solid var(--cv-border, rgba(128,128,128,.4)); box-shadow: 0 2px 10px rgba(0,0,0,.2); }
 .cv-toolbar[hidden], .cv-rubber[hidden] { display: none; }
 .cv-btn { min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }

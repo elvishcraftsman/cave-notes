@@ -127,7 +127,8 @@ function Properties({ cv }: { cv: CanvasView }): JSX.Element | null {
         </label>
       )}
       {one?.type === 'file' && <p class="cv-props-note">{String(one.file)}</p>}
-      <Colors label="Border colour" color={color} disabled={off} onSet={(c) => cv.patchSelectedNodes({ color: c })} />
+      {/* the arrows selected with the cards take the border's colour and style as their line's */}
+      <Colors label={edges.length > 0 ? 'Border and line colour' : 'Border colour'} color={color} disabled={off} onSet={(c) => cv.patchSelected({ color: c })} />
       <Colors label="Fill colour" color={fill} disabled={off} onSet={(c) => cv.patchSelectedNodes({ fill: c })} />
       <label class="cv-field">
         <span>Shape</span>
@@ -137,8 +138,8 @@ function Properties({ cv }: { cv: CanvasView }): JSX.Element | null {
         </select>
       </label>
       <label class="cv-field">
-        <span>Border</span>
-        <select disabled={off} value={border ?? ''} onChange={(e) => cv.patchSelectedNodes({ borderStyle: (e.currentTarget as HTMLSelectElement).value || undefined })}>
+        <span>{edges.length > 0 ? 'Border and line' : 'Border'}</span>
+        <select disabled={off} value={border ?? ''} onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; cv.patchSelected({ borderStyle: v || undefined }, v === 'none' ? null : { lineStyle: v === '' || v === 'solid' ? undefined : v }); }}>
           {border === undefined && <option value="" disabled>(mixed)</option>}
           <option value="">Default</option>
           {BORDER_STYLES.map((b) => <option key={b} value={b}>{b[0]!.toUpperCase() + b.slice(1)}</option>)}

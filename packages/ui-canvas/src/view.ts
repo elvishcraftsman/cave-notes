@@ -102,7 +102,7 @@ type Mode =
  * Where an arrow being drawn or moved would join: a card and its side. An arrow drawn to the card itself (not to one of its
  * dots) lands where it runs straightest, given as places along the sides (`fromPos`, `toPos`; null is the middle).
  */
-interface Target { id: string; side: Side; fromPos?: number | null; toPos?: number | null }
+interface Target { id: string; side: Side; fromPos?: number | null; toPos?: number | null; straight?: boolean }
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 /** The band along a card's edge that picks the card up, in pixels of the screen: this far outside it and inside its border. */
@@ -138,6 +138,8 @@ export class CanvasView {
   private selection = new Set<string>(); // node and edge ids
   private mode: Mode = { kind: 'idle' };
   private editing: string | null = null;
+  /** The group whose name, or the arrow whose label, is being typed in place (its own label is hidden meanwhile). */
+  private labeling: string | null = null;
   private readonly els = new Map<string, Rec>();
   /** snapping to the grid while moving and resizing (the dots of the background are one grid step apart) */
   private snapOn = false;
@@ -373,9 +375,21 @@ export class CanvasView {
     this.patchSelectedEdges({ lineStyle: style === 'solid' ? undefined : style });
   }
 
-  /** Give the selected cards a solid, dashed, dotted or no border. */
+  /** Give the selected cards a solid, dashed, dotted or no border; selected arrows with them get that line (all but none). */
   setBorderStyle(style: BorderStyle): void {
-    this.patchSelectedNodes({ borderStyle: style === 'solid' ? undefined : style });
+    this.patchSelected({ borderStyle: style === 'solid' ? undefined : style }, style === 'none' ? null : { lineStyle: style === 'solid' ? undefined : style });
+  }
+
+  /**
+   * Change fields of everything selected: `nodes` on the cards and groups, `edges` on the arrows (null: the arrows are left
+   * alone). One change. The border colour of cards and the colour of arrows are the same field (`color`).
+   */
+  patchSelected(nodes: Record<string, unknown>, edges: Record<string, unknown> | null = nodes): void {
+    if (this.readOnly) return;
+    let next = this.canvas;
+    for (const n of this.canvas.nodes) if (this.selection.has(n.id)) next = updateNode(next, n.id, nodes);
+    if (edges) for (const e of this.canvas.edges) if (this.selection.has(e.id)) next = updateEdge(next, e.id, edges);
+    this.commit(next);
   }
 
   /** The next style along, for the button of the toolbar: solid, dashed, dotted (and for borders, none), then solid again. */
@@ -532,7 +546,9 @@ export class CanvasView {
     const zOf = new Map<string, number>();
     const groups = this.canvas.nodes.filter((n) => n.type === 'group');
     [...groups].sort((a, b) => b.width * b.height - a.width * a.height).forEach((g, i) => zOf.set(g.id, i + 1));
-    let order = groups.length;
+    // the arrows lie above every group and beneath every card: an arrow inside a group (whenever either was made) can be picked
+    this.svg.style.zIndex = String(groups.length + 1);
+    let order = groups.length + 1;
     for (const n of this.canvas.nodes) if (n.type !== 'group') zOf.set(n.id, ++order);
     this.endSvg.style.zIndex = String(order + 1);
     for (const n of this.canvas.nodes) {
@@ -550,7 +566,7 @@ export class CanvasView {
         this.els.set(n.id, rec);
       }
       const { el } = rec;
-      el.className = `cv-node cv-${n.type}${this.selection.has(n.id) ? ' cv-selected' : ''}${this.editing === n.id ? ' cv-editing' : ''}`;
+      el.className = `cv-node cv-${n.type}${this.selection.has(n.id) ? ' cv-selected' : ''}${this.editing === n.id ? ' cv-editing' : ''}${this.labeling === n.id ? ' cv-labeling' : ''}`;
       el.style.left = `${n.x}px`;
       el.style.top = `${n.y}px`;
       el.style.width = `${n.width}px`;
@@ -754,15 +770,74 @@ export class CanvasView {
    * pointer is on or near it: that side's middle), or else the card itself, where the arrow runs straightest.
    */
   private connectTarget(p: Point, from: string, side: Side): Target | null {
-    const t = this.targetAt(p, [from]);
-    if (!t) return null;
     const a = nodeById(this.canvas, from);
+    const t = this.targetAt(p, [from]);
+    // nothing there: a card that a level or upright line from the dot, out its way, would reach (the pointer on that line)
+    if (!t) return a ? this.rayTarget({ ...anchor(a, side), side }, p, [from]) : null;
     const b = nodeById(this.canvas, t.id);
     if (!a || !b) return t;
     const dot = this.dotNear(b, p);
     if (dot) return { id: b.id, side: dot };
     const land = straightLanding(a, side, b);
-    return { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos };
+    return { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos, straight: land.straight };
+  }
+
+  /**
+   * Where the end of an arrow being moved would join (`fromPos` here is the place of the end that stays, `toPos` of the moved
+   * one). On a dot, or on the side it is on already (to change its place in the row): that side. On a card, where the arrow runs
+   * straightest from the end that stays. Over nothing: a card that a level or upright line from the end that stays would reach.
+   */
+  private reconnectTarget(p: Point, edgeId: string, end: 'from' | 'to'): Target | null {
+    const e = this.canvas.edges.find((x) => x.id === edgeId);
+    if (!e) return null;
+    const other = end === 'from' ? 'to' : 'from';
+    const fixedNode = e[`${other}Node`] as string | undefined;
+    const fixedSide = e[`${other}Side`] as Side | undefined;
+    const geo = this.edgeEnds(e)?.geo;
+    const fixed = geo ? (other === 'from' ? geo.from : geo.to) : null;
+    const t = this.targetAt(p, fixedNode ? [fixedNode] : []);
+    if (!t) return fixed ? this.rayTarget(fixed, p, fixedNode ? [fixedNode] : []) : null;
+    const b = nodeById(this.canvas, t.id);
+    if (!b) return t;
+    const dot = this.dotNear(b, p);
+    if (dot) return { id: b.id, side: dot };
+    if (e[`${end}Node`] === b.id && e[`${end}Side`] === t.side) return t; // along its own side: a new place in the row
+    const a = fixedNode ? nodeById(this.canvas, fixedNode) : undefined;
+    if (!a || !fixedSide) return t;
+    const land = straightLanding(a, fixedSide, b);
+    return { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos, straight: land.straight };
+  }
+
+  /**
+   * The card that a level or upright line from `start` reaches, when the pointer is on that line (within a few pixels) and past
+   * where the line meets the card: it is joined there, straight. A start on a side of a card goes out that side's way only.
+   */
+  private rayTarget(start: Point & { side?: Side | null }, p: Point, exclude: readonly string[]): Target | null {
+    const tol = 8 / this.vp.zoom;
+    const dirs: Array<{ dx: number; dy: number }> = start.side
+      ? [OUTWARD[start.side]].map((o) => ({ dx: o.x, dy: o.y }))
+      : [{ dx: Math.sign(p.x - start.x) || 1, dy: 0 }, { dx: 0, dy: Math.sign(p.y - start.y) || 1 }];
+    for (const { dx, dy } of dirs) {
+      const level = dy === 0;
+      const off = level ? Math.abs(p.y - start.y) : Math.abs(p.x - start.x);
+      const reach = level ? (p.x - start.x) * dx : (p.y - start.y) * dy; // how far along the line the pointer is
+      if (off > tol || reach <= tol) continue;
+      let best: { n: CanvasNode; d: number } | null = null;
+      for (const n of this.canvas.nodes) {
+        if (n.type === 'group' || exclude.includes(n.id)) continue;
+        const across = level ? start.y >= n.y && start.y <= n.y + n.height : start.x >= n.x && start.x <= n.x + n.width;
+        if (!across) continue;
+        const near = level ? (dx > 0 ? n.x - start.x : start.x - (n.x + n.width)) : dy > 0 ? n.y - start.y : start.y - (n.y + n.height);
+        if (near < 0 || near > reach) continue; // behind the start, or beyond the pointer
+        if (!best || near < best.d) best = { n, d: near };
+      }
+      if (!best) continue;
+      const n = best.n;
+      const side: Side = level ? (dx > 0 ? 'left' : 'right') : dy > 0 ? 'top' : 'bottom';
+      const pos = level ? (start.y - n.y) / n.height : (start.x - n.x) / n.width;
+      return { id: n.id, side, fromPos: undefined, toPos: Math.round(pos * 10000) / 10000, straight: true };
+    }
+    return null;
   }
 
   /** The side whose dot for arrows (or the middle of that side) is near the point, if any. */
@@ -880,7 +955,7 @@ export class CanvasView {
         g.append(halo);
       }
       g.append(hit, path);
-      if (typeof e.label === 'string' && e.label !== '') {
+      if (typeof e.label === 'string' && e.label !== '' && this.labeling !== e.id) {
         const t = d.createElementNS(ns, 'text');
         t.setAttribute('class', 'cv-edge-label');
         t.setAttribute('x', String(ends.geo.mid.x));
@@ -919,6 +994,11 @@ export class CanvasView {
         const e = this.canvas.edges.find((x) => x.id === m.edge);
         const ends = e ? this.edgeEnds(e) : null;
         if (ends) fixed = m.end === 'from' ? ends.geo.to : ends.geo.from;
+        // a straight landing may move the end that stays along its side too: draw it from there
+        const other = m.end === 'from' ? 'to' : 'from';
+        const fn = e ? nodeById(this.canvas, e[`${other}Node`] as string) : undefined;
+        const fs = e?.[`${other}Side`] as Side | undefined;
+        if (fn && fs && m.target?.fromPos !== undefined) fixed = anchorAt(fn, fs, m.target.fromPos ?? null);
       }
       const tgt = m.target ? nodeById(this.canvas, m.target.id) : undefined;
       if (tgt && m.target) {
@@ -978,7 +1058,8 @@ export class CanvasView {
     const heads = edges[0] ? arrowEnds(edges[0]) : null;
     const edgesOnly = edges.length > 0 && nodes.length === 0;
     const style = edgesOnly ? this.selectedLineStyle : this.selectedBorderStyle;
-    const sig = `${nodes.length > 0}/${nodes.length > 1}/${edges.length > 0}/${edgesOnly ? edges[0]?.id : ''}/${heads ? `${heads.from}${heads.to}` : ''}/${style}`;
+    const oneGroup = nodes.length === 1 && edges.length === 0 && nodes[0]!.type === 'group' ? nodes[0]! : null;
+    const sig = `${nodes.length > 0}/${nodes.length > 1}/${edges.length > 0}/${edgesOnly ? edges[0]?.id : ''}/${heads ? `${heads.from}${heads.to}` : ''}/${style}/${oneGroup?.id ?? ''}`;
     if (sig === this.toolbarSig) {
       this.placeToolbar(nodes, edges);
       return;
@@ -1013,6 +1094,7 @@ export class CanvasView {
     }
     tb.append(btn('∅', 'No colour', () => setColor(undefined)));
     tb.append(btn('⧉', 'Duplicate (Ctrl+D)', () => this.duplicate()));
+    if (oneGroup) tb.append(btn('Aa', 'Name the group (or double-click it)', () => this.editGroupLabel(oneGroup.id)));
     if (nodes.length > 0) tb.append(btn('▣', 'Group the selection (Ctrl+G)', () => this.groupSelection()));
     if (edges.length > 0 && nodes.length === 0) {
       tb.append(btn('Aa', 'Label', () => this.editEdgeLabel(edges[0] as CanvasEdge)));
@@ -1397,21 +1479,40 @@ export class CanvasView {
   private editEdgeLabel(e: CanvasEdge): void {
     const ends = this.edgeEnds(e);
     if (!ends || this.readOnly) return;
-    const d = this.root.ownerDocument;
-    const input = d.createElement('input');
-    input.className = 'cv-edge-input';
-    input.value = typeof e.label === 'string' ? e.label : '';
-    input.setAttribute('aria-label', 'Label of the arrow');
-    const at = { x: ends.geo.mid.x * this.vp.zoom + this.vp.x, y: ends.geo.mid.y * this.vp.zoom + this.vp.y };
-    input.style.left = `${at.x}px`;
-    input.style.top = `${at.y}px`;
+    // typed where the label is drawn, in the same letters (inside the zoomed canvas, so at its size too)
+    const input = this.labelInput('cv-edge-input', typeof e.label === 'string' ? e.label : '', 'Label of the arrow');
+    input.style.left = `${ends.geo.mid.x}px`;
+    input.style.top = `${ends.geo.mid.y}px`;
+    this.editLabel(e.id, input, this.world, (v) => this.commit(updateEdge(this.canvas, e.id, { label: v === '' ? undefined : v })));
+  }
+
+  /** A field to type a label in, that grows with its text. */
+  private labelInput(cls: string, value: string, name: string): HTMLInputElement {
+    const input = this.root.ownerDocument.createElement('input');
+    input.className = cls;
+    input.value = value;
+    input.placeholder = name.startsWith('Name') ? 'Name' : 'Label';
+    input.setAttribute('aria-label', name);
+    input.spellcheck = true;
+    const fit = (): void => { input.size = Math.max(4, input.value.length + 1); };
+    input.addEventListener('input', fit);
+    fit();
+    return input;
+  }
+
+  /** Type a label in place: Enter or a click elsewhere keeps it, Escape leaves it as it was. */
+  private editLabel(id: string, input: HTMLInputElement, into: HTMLElement, save: (v: string) => void): void {
+    this.labeling = id;
+    this.render();
     let done = false;
-    const finish = (save: boolean): void => {
+    const finish = (keep: boolean): void => {
       if (done) return;
       done = true;
       const v = input.value.trim();
       input.remove();
-      if (save) this.commit(updateEdge(this.canvas, e.id, { label: v === '' ? undefined : v }));
+      this.labeling = null;
+      if (keep) save(v);
+      this.render();
       this.root.focus({ preventScroll: true });
     };
     input.addEventListener('keydown', (ev) => {
@@ -1419,8 +1520,9 @@ export class CanvasView {
       if (ev.key === 'Enter') finish(true);
       else if (ev.key === 'Escape') finish(false);
     });
+    input.addEventListener('pointerdown', (ev) => ev.stopPropagation());
     input.addEventListener('blur', () => finish(true));
-    this.overlay.append(input);
+    into.append(input);
     input.focus();
     input.select();
   }
@@ -1711,9 +1813,7 @@ export class CanvasView {
       this.drawEdges();
     } else if (m.kind === 'reconnect') {
       m.at = cp;
-      const e = this.canvas.edges.find((x) => x.id === m.edge);
-      const other = e ? (m.end === 'from' ? e.toNode : e.fromNode) : undefined;
-      m.target = this.targetAt(cp, other ? [other] : []);
+      m.target = this.reconnectTarget(cp, m.edge, m.end);
       this.drawEdges();
     } else if (m.kind === 'rubber') {
       m.to = p;
@@ -1762,7 +1862,7 @@ export class CanvasView {
       if (target) {
         const r = addEdge(this.canvas, m.from, target.id, { fromSide: m.side, toSide: target.side });
         if (r.id) {
-          const placed = updateEdge(r.canvas, r.id, { fromPos: target.fromPos ?? undefined, toPos: target.toPos ?? undefined });
+          const placed = updateEdge(r.canvas, r.id, { fromPos: target.fromPos ?? undefined, toPos: target.toPos ?? undefined, straight: target.straight ? true : undefined });
           this.selection = new Set([r.id]);
           this.commit(placed);
           return;
@@ -1784,13 +1884,20 @@ export class CanvasView {
       }
       this.render();
     } else if (m.kind === 'reconnect') {
-      const target = m.target ?? this.targetAt(toCanvasPoint(this.vp, this.pointOf(ev)), []);
+      const target = m.target ?? this.reconnectTarget(toCanvasPoint(this.vp, this.pointOf(ev)), m.edge, m.end);
       if (target) {
         const e = this.canvas.edges.find((x) => x.id === m.edge);
         const same = !!e && (m.end === 'from' ? e.fromNode === target.id && e.fromSide === target.side : e.toNode === target.id && e.toSide === target.side);
         // let go on the side it is already on: it takes the place it was dropped at among the arrows there (past a neighbour)
         const at = toCanvasPoint(this.vp, this.pointOf(ev));
-        const next = same ? reorderEnd(this.canvas, m.edge, m.end, target.side === 'top' || target.side === 'bottom' ? at.x : at.y) : reconnectEdge(this.canvas, m.edge, m.end, target.id, target.side);
+        let next = same ? reorderEnd(this.canvas, m.edge, m.end, target.side === 'top' || target.side === 'bottom' ? at.x : at.y) : reconnectEdge(this.canvas, m.edge, m.end, target.id, target.side);
+        // landed straight (on a card, or by a level or upright line): the places of both ends along their sides
+        if (!same && next !== this.canvas && (target.toPos !== undefined || target.straight)) {
+          const other = m.end === 'from' ? 'to' : 'from';
+          const patch: Record<string, unknown> = { [`${m.end}Pos`]: target.toPos ?? undefined, straight: target.straight ? true : undefined };
+          if (target.fromPos !== undefined) patch[`${other}Pos`] = target.fromPos ?? undefined;
+          next = updateEdge(next, m.edge, patch);
+        }
         if (next !== this.canvas) {
           this.commit(next);
           return;
@@ -1848,32 +1955,12 @@ export class CanvasView {
 
   private editGroupLabel(id: string): void {
     const n = nodeById(this.canvas, id);
-    if (!n || n.type !== 'group') return;
-    const d = this.root.ownerDocument;
-    const input = d.createElement('input');
-    input.className = 'cv-edge-input';
-    input.value = typeof n.label === 'string' ? n.label : '';
-    input.setAttribute('aria-label', 'Name of the group');
-    input.style.left = `${n.x * this.vp.zoom + this.vp.x + 8}px`;
-    input.style.top = `${n.y * this.vp.zoom + this.vp.y - 4}px`;
-    let done = false;
-    const finish = (save: boolean): void => {
-      if (done) return;
-      done = true;
-      const v = input.value.trim();
-      input.remove();
-      if (save) this.commit(updateNode(this.canvas, id, { label: v === '' ? undefined : v }));
-      this.root.focus({ preventScroll: true });
-    };
-    input.addEventListener('keydown', (ev) => {
-      ev.stopPropagation();
-      if (ev.key === 'Enter') finish(true);
-      else if (ev.key === 'Escape') finish(false);
-    });
-    input.addEventListener('blur', () => finish(true));
-    this.overlay.append(input);
-    input.focus();
-    input.select();
+    if (!n || n.type !== 'group' || this.readOnly) return;
+    const el = this.els.get(id)?.el;
+    if (!el) return;
+    // typed in the group's own name tab, where the name shows
+    const input = this.labelInput('cv-group-label cv-group-label-input', typeof n.label === 'string' ? n.label : '', 'Name of the group');
+    this.editLabel(id, input, el, (v) => this.commit(updateNode(this.canvas, id, { label: v === '' ? undefined : v })));
   }
 
   // ---------------------------------------------------------------- the right-click menu

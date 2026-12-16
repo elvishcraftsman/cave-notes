@@ -205,6 +205,37 @@ describe('resizing and connecting', () => {
     expect(view.viewport.zoom / z0).toBeCloseTo(1.15);
   });
 
+  it('an arrow drawn along a level line from a dot, let go short of a card, joins that card straight', () => {
+    view.destroy();
+    open({ ...make(), nodes: [make().nodes[0]!, { id: 'b', type: 'text', text: 'two', x: 400, y: 30, width: 200, height: 100 }] });
+    ptr('pointerdown', nodeEl('a'), 50, 50);
+    ptr('pointerup', view.root, 50, 50);
+    ptr('pointerdown', nodeEl('a').querySelector('[data-port="right"]')!, 212, 50);
+    // past b's left edge (400) along the level line through the dot (y 50), but let go at 700: beyond b, over nothing
+    ptr('pointermove', view.root, 700, 53);
+    ptr('pointerup', view.root, 700, 53);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ fromNode: 'a', toNode: 'b', toSide: 'left', straight: true });
+  });
+
+  it('an arrow inside a group can be picked: arrows lie above groups and beneath cards', () => {
+    view.destroy();
+    open({ ...make(), nodes: [...make().nodes, { id: 'g', type: 'group', x: -50, y: -50, width: 700, height: 200 }], edges: [{ id: 'e', fromNode: 'a', toNode: 'b' }] });
+    const svgZ = Number((parent.querySelector('.cv-edges') as SVGElement).style.zIndex);
+    expect(svgZ).toBeGreaterThan(Number(nodeEl('g').style.zIndex));
+    expect(svgZ).toBeLessThan(Number(nodeEl('a').style.zIndex));
+  });
+
+  it('colour and border style of a mixed selection reach the arrows too', () => {
+    view.destroy();
+    open({ ...make(), edges: [{ id: 'e', fromNode: 'a', toNode: 'b' }] });
+    view.select(['a', 'e']);
+    view.patchSelected({ color: '4' });
+    expect(changes.at(-1)!.edges[0]!.color).toBe('4');
+    view.setBorderStyle('dotted');
+    expect(changes.at(-1)!.edges[0]!.lineStyle).toBe('dotted');
+    expect(changes.at(-1)!.nodes[0]!.borderStyle).toBe('dotted');
+  });
+
   it('a press near a dot, not quite on it, still starts an arrow', () => {
     ptr('pointerdown', nodeEl('a'), 50, 50);
     ptr('pointerup', view.root, 50, 50);

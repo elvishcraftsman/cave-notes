@@ -290,9 +290,50 @@ export function layoutEdges(canvas: Canvas): Map<string, EdgeGeometry> {
       const along = p.side === 'top' || p.side === 'bottom' ? { x: off, y: 0 } : { x: 0, y: off };
       return { x: p.at.x + along.x, y: p.at.y + along.y, side: p.side };
     };
-    out.set(e.id, curveBetween(place('from'), place('to')));
+    let from = place('from');
+    let to = place('to');
+    if (isStraight(e) && x.from.node && x.to.node) {
+      const lead = (shift.get(`${e.id}:to`) ?? 0) !== 0 && (shift.get(`${e.id}:from`) ?? 0) === 0 ? 'to' : 'from';
+      const kept = keepStraight({ node: x.from.node, at: from }, { node: x.to.node, at: to }, lead);
+      if (kept) [from, to] = kept;
+    }
+    out.set(e.id, curveBetween(from, to));
   }
   return out;
+}
+
+/** An arrow that was drawn straight (a field `straight`), and is kept straight while its cards and its ends move. */
+export const isStraight = (e: Record<string, unknown>): boolean => e.straight === true;
+
+/**
+ * The two ends of a straight arrow, moved along their sides so that the line is level (or upright) again: the end that is not
+ * `lead` follows the lead one; where it cannot reach that far, both go to the nearest place the two sides share. Null when the
+ * sides do not face the same way (left or right with left or right, top or bottom with top or bottom), or do not overlap.
+ */
+function keepStraight(
+  a: { node: Rect; at: Point & { side: Side | null } },
+  b: { node: Rect; at: Point & { side: Side | null } },
+  lead: 'from' | 'to',
+): [Point & { side: Side | null }, Point & { side: Side | null }] | null {
+  if (!a.at.side || !b.at.side) return null;
+  const level = (sd: Side): boolean => sd === 'left' || sd === 'right';
+  if (level(a.at.side) !== level(b.at.side)) return null;
+  const axis = level(a.at.side) ? 'y' : 'x';
+  const inset = (len: number): number => Math.min(12, len / 4);
+  const range = (r: Rect): [number, number] => {
+    const lo = axis === 'y' ? r.y : r.x;
+    const len = axis === 'y' ? r.height : r.width;
+    return [lo + inset(len), lo + len - inset(len)];
+  };
+  const ra = range(a.node);
+  const rb = range(b.node);
+  const lo = Math.max(ra[0], rb[0]);
+  const hi = Math.min(ra[1], rb[1]);
+  if (lo > hi) return null;
+  const leadAt = (lead === 'from' ? a.at : b.at)[axis];
+  const otherRange = lead === 'from' ? rb : ra;
+  const v = leadAt >= otherRange[0] && leadAt <= otherRange[1] ? leadAt : Math.max(lo, Math.min(hi, leadAt));
+  return [{ ...a.at, [axis]: v }, { ...b.at, [axis]: v }];
 }
 
 /**
@@ -366,7 +407,7 @@ export function addFreeEdge(canvas: Canvas, from: Point, to: Point, opts: { rand
 export function detachEnd(canvas: Canvas, id: string, end: 'from' | 'to', at: Point): Canvas {
   const e = canvas.edges.find((x) => x.id === id);
   if (!e) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromPos: undefined, fromOrder: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toPos: undefined, toOrder: undefined, toX: at.x, toY: at.y });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromPos: undefined, fromOrder: undefined, straight: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toPos: undefined, toOrder: undefined, straight: undefined, toX: at.x, toY: at.y });
 }
 
 /** Move the free ends of arrows (an end on a node goes where its node goes). */
@@ -532,7 +573,7 @@ export function addEdge(canvas: Canvas, fromNode: string, toNode: string, opts: 
  * start then moves along its side, which it otherwise keeps the middle of. Otherwise the end is the point of `b`'s side nearest
  * to the line straight on from the start. The places are fractions of the sides (see `posOf`); null is the middle.
  */
-export function straightLanding(a: Rect, fromSide: Side, b: Rect): { fromPos: number | null; toSide: Side; toPos: number | null } {
+export function straightLanding(a: Rect, fromSide: Side, b: Rect): { fromPos: number | null; toSide: Side; toPos: number | null; straight: boolean } {
   const s = anchor(a, fromSide);
   const flat = fromSide === 'left' || fromSide === 'right'; // the start leaves sideways: a level line if it can
   // the side of b that faces the start: across the way the start leaves when it can, else the other way
@@ -562,10 +603,10 @@ export function straightLanding(a: Rect, fromSide: Side, b: Rect): { fromPos: nu
     const hi = Math.min(aRange[1], bRange[1]);
     if (lo <= hi) {
       const v = clamp(start, [lo, hi]);
-      return { fromPos: mid(frac(a, v)), toSide, toPos: mid(frac(b, v)) };
+      return { fromPos: mid(frac(a, v)), toSide, toPos: mid(frac(b, v)), straight: true };
     }
   }
-  return { fromPos: null, toSide, toPos: mid(frac(b, clamp(start, bRange))) };
+  return { fromPos: null, toSide, toPos: mid(frac(b, clamp(start, bRange))), straight: false };
 }
 
 // ---------------------------------------------------------------- changing
@@ -626,7 +667,7 @@ export function reconnectEdge(canvas: Canvas, id: string, end: 'from' | 'to', no
   if (node === other) return canvas;
   const same = end === 'from' ? e.fromNode === node && e.fromSide === side : e.toNode === node && e.toSide === side;
   if (same) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromPos: undefined, fromOrder: undefined, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toPos: undefined, toOrder: undefined, toX: undefined, toY: undefined });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromPos: undefined, fromOrder: undefined, straight: undefined, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toPos: undefined, toOrder: undefined, straight: undefined, toX: undefined, toY: undefined });
 }
 
 export function removeEdges(canvas: Canvas, ids: readonly string[]): Canvas {

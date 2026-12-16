@@ -358,7 +358,7 @@ describe('looks, arrowheads and the list of objects', () => {
 describe('straightLanding', () => {
   const a = { x: 0, y: 0, width: 200, height: 100 };
   it('keeps the middle when the line from it already reaches the other card level', () => {
-    expect(C.straightLanding(a, 'right', { x: 400, y: -20, width: 200, height: 300 })).toEqual({ fromPos: null, toSide: 'left', toPos: 0.2333 });
+    expect(C.straightLanding(a, 'right', { x: 400, y: -20, width: 200, height: 300 })).toEqual({ fromPos: null, toSide: 'left', toPos: 0.2333, straight: true });
   });
   it('lands on the facing side above or below, upright where they overlap', () => {
     const r = C.straightLanding(a, 'bottom', { x: 150, y: 300, width: 200, height: 80 });
@@ -367,7 +367,7 @@ describe('straightLanding', () => {
   });
   it('without an overlap, goes to the nearest point of the side facing the way it leaves', () => {
     // leaving to the right for a card further right and lower: its left side, near the top
-    expect(C.straightLanding(a, 'right', { x: 400, y: 300, width: 200, height: 100 })).toEqual({ fromPos: null, toSide: 'left', toPos: 0.12 });
+    expect(C.straightLanding(a, 'right', { x: 400, y: 300, width: 200, height: 100 })).toEqual({ fromPos: null, toSide: 'left', toPos: 0.12, straight: false });
   });
   it('an end at a place along its side is drawn there, and does not share the middle', () => {
     const canvas = { nodes: [{ id: 'a', type: 'text' as const, text: '', ...a }, { id: 'b', type: 'text' as const, text: '', x: 400, y: 0, width: 200, height: 100 }], edges: [{ id: 'e', fromNode: 'a', fromSide: 'right' as const, toNode: 'b', toSide: 'left' as const, fromPos: 0.25, toPos: 0.25 }] };
@@ -428,5 +428,32 @@ describe('reorderEnd', () => {
   it('an end that shares its point with others is not moved alone', () => {
     const shared = { ...base(), edges: base().edges.map(({ separateEnds: _s, ...e }) => e) };
     expect(C.reorderEnd(shared, 'up', 'from', 90)).toBe(shared);
+  });
+});
+
+describe('straight arrows', () => {
+  const two = (bY: number): C.Canvas => ({
+    nodes: [
+      { id: 'a', type: 'text', text: '', x: 0, y: 0, width: 100, height: 100 },
+      { id: 'b', type: 'text', text: '', x: 300, y: bY, width: 100, height: 100 },
+    ],
+    edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left', fromPos: 0.3, toPos: 0.3, straight: true }],
+  });
+  it('stays level when a card moves: the other end follows along its side', () => {
+    const g = C.layoutEdges(two(10)).get('e')!; // b's end would be at 40; it comes up to a's, at 30
+    expect(g.from.y).toBe(30);
+    expect(g.to.y).toBe(30);
+  });
+  it('when the other end cannot reach, both go where the sides overlap', () => {
+    const g = C.layoutEdges(two(60)).get('e')!; // b's side (kept 12 in from its corners) starts at 72
+    expect(g.from.y).toBe(72);
+    expect(g.to.y).toBe(72);
+  });
+  it('with no overlap left, it is drawn as it is', () => {
+    const g = C.layoutEdges(two(300)).get('e')!;
+    expect(g.from.y).not.toBe(g.to.y);
+  });
+  it('taken to another place by hand, it is no longer kept straight', () => {
+    expect(C.reconnectEdge(two(20), 'e', 'to', 'b', 'top').edges[0]!.straight).toBeUndefined();
   });
 });
