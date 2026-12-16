@@ -1,5 +1,6 @@
+import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, getIndentUnit, syntaxTree } from '@codemirror/language';
-import { Annotation, ChangeSet, EditorSelection, EditorState, Facet, Prec, Transaction, type ChangeSpec, type Extension, type Text } from '@codemirror/state';
+import { Annotation, ChangeSet, countColumn, EditorSelection, EditorState, Facet, Prec, Transaction, type ChangeSpec, type Extension, type Text } from '@codemirror/state';
 import { EditorView, keymap, type Command } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { formatMarker, parseMarker, type Marker } from './listMarkers';
@@ -25,7 +26,7 @@ const styled = Annotation.define<boolean>();
 export const parsed = (state: EditorState): Tree => ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state);
 
 interface ItemInfo {
-  /** column of the marker */
+  /** column of the marker (a tab reaches the next multiple of 4, as Markdown counts it) */
   markCol: number;
   /** column where the item's text starts (what a nested item has to line up with) */
   contentCol: number;
@@ -37,9 +38,10 @@ function infoOf(state: EditorState, item: SyntaxNode): ItemInfo {
   const line = doc.lineAt(mark.from);
   let end = mark.to;
   while (end < line.to && doc.sliceString(end, end + 1) === ' ') end++;
-  const markCol = mark.from - line.from;
+  // columns, not characters: an item indented with a tab stands as far in as one indented with 4 spaces (and the two can be mixed)
+  const markCol = countColumn(line.text.slice(0, mark.from - line.from), 4);
   // an empty item ("1. " with nothing after it) still has its text start one space after the marker
-  const contentCol = end === mark.to ? markCol + (mark.to - mark.from) + 1 : Math.min(end - line.from, markCol + (mark.to - mark.from) + 4);
+  const contentCol = end === mark.to ? markCol + (mark.to - mark.from) + 1 : Math.min(markCol + (end - mark.from), markCol + (mark.to - mark.from) + 4);
   return { markCol, contentCol };
 }
 
@@ -318,12 +320,21 @@ export function indentListItems(view: EditorView): boolean {
   for (const group of groupsOf(ms)) {
     const step = indentStep(state, group);
     if (!step) continue;
+    // indented with spaces among items indented with tabs (an item typed or pasted in): it takes tabs as it moves, like them
+    const prevLead = step.under ? /^[ \t]*/.exec(doc.lineAt(step.under.from).text.slice(quotePrefix(doc.lineAt(step.under.from).text)))![0] : '';
     group.forEach((m, k) => {
       const [a, b] = spanOf(state, m);
-      const unit = usesTabs(state, a) ? '\t' : ' '.repeat(step.delta);
+      const tabs = usesTabs(state, a) || prevLead.includes('\t');
+      const unit = tabs ? '\t' : ' '.repeat(step.delta);
       for (let n = a; n <= b; n++) {
         const ln = doc.line(n);
-        if (ln.text.trim() !== '') changes.push({ from: ln.from + quotePrefix(ln.text), insert: unit });
+        if (ln.text.trim() === '') continue;
+        const q = quotePrefix(ln.text);
+        const lead = /^[ \t]*/.exec(ln.text.slice(q))![0];
+        if (tabs && lead.length > 0 && !lead.includes('\t')) {
+          const w = countColumn(lead, 4) + 4;
+          changes.push({ from: ln.from + q, to: ln.from + q + lead.length, insert: '\t'.repeat(Math.floor(w / 4)) + ' '.repeat(w % 4) });
+        } else changes.push({ from: ln.from + q, insert: unit });
       }
       // an item that starts a new nested numbered list starts it at 1 (or a, or i)
       if (k === 0 && step.under && m.item.parent?.name === 'OrderedList' && step.under.lastChild?.name !== 'OrderedList') {
@@ -1183,6 +1194,30 @@ function followingListInto(state: EditorState, lastLine: number, item: SyntaxNod
   return out;
 }
 
+/**
+ * Enter in an item indented with tabs: the stock command goes on with spaces (as wide), which mixes the two in one list. This
+ * runs it and gives the new line the tabs back.
+ */
+const continueTabbedItem: Command = (view) => {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(sel.head);
+  const q = quotePrefix(line.text);
+  if (!/^[ \t]*\t/.test(line.text.slice(q)) || !itemOnLine(state, parsed(state), line.number)) return false;
+  if (!insertNewlineContinueMarkup(view)) return false;
+  const now = view.state;
+  const nl = now.doc.lineAt(now.selection.main.head);
+  if (nl.number === line.number) return true;
+  const nq = quotePrefix(nl.text);
+  const lead = /^[ \t]*/.exec(nl.text.slice(nq))![0];
+  if (lead.includes('\t') || lead.length < 4) return true;
+  const w = countColumn(lead, 4);
+  const tabs = '\t'.repeat(Math.floor(w / 4)) + ' '.repeat(w % 4);
+  view.dispatch({ changes: { from: nl.from + nq, to: nl.from + nq + lead.length, insert: tabs }, selection: { anchor: now.selection.main.head - lead.length + tabs.length }, annotations: Transaction.addToHistory.of(true) });
+  return true;
+};
+
 /** The list keys and the renumbering; goes in front of the default keymap. */
 export function listSupport(): Extension {
   return [
@@ -1191,6 +1226,7 @@ export function listSupport(): Extension {
       keymap.of([
         { key: 'Backspace', run: backspaceOutOfItem },
         { key: 'Enter', run: continueLetteredItem },
+        { key: 'Enter', run: continueTabbedItem },
         // in the text of a code block or diagram inside an item, Tab indents its lines; elsewhere it moves the item
         { key: 'Tab', run: codeBlockTab(1), shift: codeBlockTab(-1) },
         // on the opening fence of a block just under an item but not in it, Tab moves the block into the item

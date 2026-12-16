@@ -26,6 +26,24 @@ const show = (ed: NoteEditor): string => {
 };
 
 suite('Tab and Shift-Tab in lists', () => {
+  it('a list indented with tabs: Enter goes on with a tab, and an item indented with spaces among them still moves (taking tabs)', () => {
+    let ed = make('1. a\n\t1. b\n\t2. c‸\n\t3. d');
+    press(ed, 'Enter');
+    expect(ed.text()).toBe('1. a\n\t1. b\n\t2. c\n\t3. \n\t4. d');
+    press(ed, 'Tab');
+    expect(ed.text()).toBe('1. a\n\t1. b\n\t2. c\n\t\t1. \n\t3. d');
+    // typed (or pasted) with four spaces, between tabbed items: it stands at the same level, and Tab nests it
+    ed = make('1. a\n\t1. b\n\t2. c\n    3. e‸\n\t4. d');
+    press(ed, 'Tab');
+    expect(ed.text()).toBe('1. a\n\t1. b\n\t2. c\n\t\t1. e\n\t3. d');
+  });
+
+  it('the first item of a tab-indented sub-list does not move in so far it would be code', () => {
+    const ed = make('1. a\n\t1. b‸\n\t2. c');
+    press(ed, 'Tab');
+    expect(ed.text()).toBe('1. a\n\t1. b\n\t2. c');
+  });
+
   it('nest a numbered item under the one above, by the width of its marker, and take the same step back', () => {
     const ed = make('1. a\n2. b‸\n3. c');
     press(ed, 'Tab');
