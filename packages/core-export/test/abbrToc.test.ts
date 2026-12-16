@@ -36,11 +36,12 @@ describe('abbreviations in exports', () => {
   });
 });
 
-describe('[[toc]] in exports', () => {
-  const MD = '# Title\n\n## Contents\n\n[[toc]]\n\n+++\n\n## First & *best*\n\ntext\n\n### Inner\n\ntext\n\n+++\n\n## Last\n\ntext\n';
+describe('${toc()} in exports', () => {
+  const MD = '# Title\n\n## Contents\n\n${toc()}\n\n+++\n\n## First & *best*\n\ntext\n\n### Inner\n\ntext\n\n+++\n\n## Last\n\ntext\n';
   it('lists the headings, as links, without the title and its own heading', () => {
     expect(hasToc(MD)).toBe(true);
-    expect(hasToc('see [[toc]]')).toBe(false);
+    expect(hasToc('see ${toc()}')).toBe(false);
+    expect(hasToc('[[toc]]')).toBe(false);
     expect(needsPaging(MD, style)).toBe(true);
     const toc = parseDoc(MD).find((b) => b.t === 'toc');
     expect(toc?.t === 'toc' && toc.entries.map((e) => `${e.depth} ${e.text}`)).toEqual(['0 First & best', '1 Inner', '0 Last']);
@@ -50,11 +51,21 @@ describe('[[toc]] in exports', () => {
     // headings of a page without a table of contents carry no id
     expect(html('## A')).toContain('<h2>A</h2>');
   });
-  it('in a line of text it stays a link to a page', () => {
+  it('written ${toc(n)}, it lists n levels, in Word too', async () => {
+    const md = MD.replace('${toc()}', '${toc(1)}');
+    expect(hasToc(md)).toBe(true);
+    expect(hasToc('see ${toc()}')).toBe(false);
+    const toc = parseDoc(md).find((b) => b.t === 'toc');
+    expect(toc?.t === 'toc' && toc.entries.map((e) => `${e.depth} ${e.text}`)).toEqual(['0 First & best', '0 Last']);
+    const zip = await JSZip.loadAsync((await exportPage(md, 'docx', style)) as Uint8Array);
+    expect(await zip.file('word/document.xml')!.async('string')).toContain('TOC \\h \\o &quot;2-2&quot;');
+  });
+  it('[[toc]] is a link to a page, on a line of its own too', () => {
     expect(html('see [[toc]] there')).toContain('<p>see toc there</p>');
+    expect(html('[[toc]]')).not.toContain('<nav');
   });
   it('on a slide it is a list of the headings of all the slides', () => {
-    const s = buildSlides('# Talk\n\n[[toc]]\n\n---\n\n# One\n\nx\n\n---\n\n# Two\n\ny\n');
+    const s = buildSlides('# Talk\n\n${toc()}\n\n---\n\n# One\n\nx\n\n---\n\n# Two\n\ny\n');
     expect(JSON.stringify(s[0]!.blocks)).toContain('"One"');
     expect(JSON.stringify(s[0]!.blocks)).toContain('"Two"');
   });

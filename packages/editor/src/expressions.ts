@@ -1,3 +1,4 @@
+import { isTocLine } from '@cave-notes/core-md/toc';
 import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
@@ -162,7 +163,8 @@ function compute(state: EditorState, tick: number): DecorationSet {
   const sel = state.selection.ranges;
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n);
-    if (!line.text.includes('${')) continue;
+    // a `${toc()}` line is a table of contents, drawn by toc.ts (not a value)
+    if (!line.text.includes('${') || isTocLine(line.text)) continue;
     for (const f of findExpressions(line.text)) {
       const from = line.from + f.index;
       const to = from + f.length;

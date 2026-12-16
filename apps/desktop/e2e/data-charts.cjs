@@ -1,4 +1,4 @@
-// Views of data files, Vega-Lite charts, [[toc]] and abbreviations in the real app. Run: node e2e/run.mjs e2e/data-charts.cjs
+// Views of data files, Vega-Lite charts, ${toc()} and abbreviations in the real app. Run: node e2e/run.mjs e2e/data-charts.cjs
 const fs = require('node:fs');
 const path = require('node:path');
 module.exports = async ({ win, app }) => {
@@ -30,7 +30,7 @@ module.exports = async ({ win, app }) => {
     fs.writeFileSync(path.join(ws, 'hours.json'), JSON.stringify({ log: [{ day: '2026-12-01', hours: 3, who: { name: 'Ann' } }, { day: '2026-12-02', hours: 5, who: { name: 'Bo' } }] }, null, 2));
     fs.writeFileSync(path.join(ws, 'Milton.md'), '# Milton\n\n```view\ntype: list\nsource: books.csv\nquery: author:$this\n```\n');
     fs.writeFileSync(path.join(ws, 'Books.md'), [
-      '# Books', '', '## Contents', '', '[[toc]]', '', '## The table', '', 'The LXX and the OT.', '', '```view', 'views:',
+      '# Books', '', '## Contents', '', '${toc()}', '', '## The table', '', 'The LXX and the OT.', '', '```view', 'views:',
       '  - name: All', '    source: books.csv', '    sort: release_date', '    footer:', '      pages: sum',
       '  - name: Shelves', '    type: kanban', '    source: books.csv', '    group: shelf',
       '  - name: Dates', '    type: calendar', '    source: books.csv', '    date: release_date', '```', '',

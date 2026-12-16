@@ -120,6 +120,12 @@ These work on a list, on several values, or on the pages a query finds (see [For
 |---|---|
 | `highlight(value, test, color)` | The value itself. In the text of a page (and in a table cell) it is drawn on a wash of colour when `test` is true: `${highlight(this.diff, abs(this.diff) > 5)}` shows the difference in orange once it is more than 5 either way. `color` is optional: `red`, `orange` (the default), `yellow`, `green`, `blue`, `purple`, `brown`, `gray`, or `#rrggbb`. Only an expression that is nothing but this call is coloured; anywhere else (a property formula, a rule, inside a larger expression) it is just the value. |
 
+## A table of contents
+
+| Function | What it gives |
+|---|---|
+| `toc(levels)` | A table of contents. `${toc()}` on a line of its own in a page lists the page's headings, each a link to its place; `${toc(2)}` lists only the first two levels of the list. It is not a value: anywhere else (in a sentence, a table cell, a property or a rule) it says so instead. See [A table of contents](../writing/editing.md#a-table-of-contents). |
+
 ## Reading pages and queries
 
 These are for expressions in the text of a page and in property formulas, where the workspace can look at other pages. They are not available in automation rules (`sum` and the other totals of a *list* are).

@@ -417,6 +417,9 @@ def('new_id', 'new_id()', 'A new id that no other page has: 16 letters and digit
   const word = a[0] === undefined || a[0] === null ? '' : String(a[0]).trim();
   return word ? `${word}-${id}` : id;
 });
+def('toc', 'toc(levels)', 'A table of contents: `${toc()}` on a line of its own in a page lists the page\'s headings as links; `${toc(2)}` only the first two levels of the list. It is not a value: anywhere else (in a sentence, a table cell, a property or a rule) it gives this message instead.', () => {
+  throw new Error('toc() is a table of contents: write ${toc()} on a line of its own in a page');
+});
 def('default', 'default(value, fallback)', 'The value, or the fallback when it is empty.', (a) => {
   need('default', a, 2);
   return a[0] === null || a[0] === undefined || a[0] === '' ? a[1] : a[0];

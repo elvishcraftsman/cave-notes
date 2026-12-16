@@ -1,5 +1,4 @@
 import { splitAbbreviations } from '@cave-notes/core-md/abbr';
-import { isTocLine } from '@cave-notes/core-md/toc';
 import { abbreviationsIn } from './abbreviations';
 import { FootnoteDefWidget, FootnoteRefWidget, footnoteDisplay, footnoteScanOf } from './footnotes';
 import { markerWidth } from './listWidth';
@@ -676,11 +675,6 @@ export function computeDecorations(
         }
       }
       if (inCode) continue;
-      // `[[toc]]` alone on its line is a table of contents (see toc.ts), not a link to a page of that name
-      if (/^\s*toc\s*$/i.test(m[2] ?? '') && isTocLine(doc.lineAt(a).text)) {
-        add(mark('cm-wikilink cm-wikilink-raw'), a, b);
-        continue;
-      }
 
       const embed = m[1] === '!';
       const inner = m[2] ?? '';

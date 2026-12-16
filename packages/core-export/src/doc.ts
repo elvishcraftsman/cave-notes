@@ -1,5 +1,5 @@
 import { type AbbreviationMatcher, abbreviationMatcher, abbreviationsOf, splitAbbreviations } from '@cave-notes/core-md/abbr';
-import { isTocLine, tocEntries } from '@cave-notes/core-md/toc';
+import { hasTocLine, isTocLine, tocEntries, tocLevels } from '@cave-notes/core-md/toc';
 import { criticize } from './critic';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
@@ -45,8 +45,8 @@ export interface ListItem {
 export type Block =
   /** `id`: what the entries of a table of contents link to; only in a page that has one */
   | { t: 'heading'; level: number; inlines: Inline[]; id?: string }
-  /** a line of `[[toc]]`: the page's headings (see `tocEntries` for which) */
-  | { t: 'toc'; entries: TocEntry[] }
+  /** a line of `${toc()}`: the page's headings (see `tocEntries` for which); `levels`: only that many levels of it */
+  | { t: 'toc'; entries: TocEntry[]; levels?: number }
   /** `cont`: the text goes on after a block quote that cut the paragraph in two (no blank line between them), so it is not a new paragraph */
   | { t: 'para'; inlines: Inline[]; cont?: boolean }
   | { t: 'quote'; blocks: Block[] }
@@ -207,7 +207,10 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
     }
     // `+++` on a line of its own is a page break (shown to the parser as a comment, read back in `blocks`), in a list item too
     if (fenceOk && /^[ \t]*\+\+\+[ \t]*$/.test(line)) return `${lead}<!--cn-pagebreak-->`;
-    if (isTocLine(line)) return `${lead}<!--cn-toc-->`;
+    if (isTocLine(line)) {
+      const levels = tocLevels(line);
+      return `${lead}${levels ? `<!--cn-toc ${levels}-->` : '<!--cn-toc-->'}`;
+    }
     const d = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
     if (d) {
       if (d[2] === '') return `${lead}<!--cn-end-->`;
@@ -664,8 +667,9 @@ function blocks(input: Node[] | undefined, markers: Map<number, Marker>): Block[
           out.push({ t: 'pagebreak' });
           break;
         }
-        if ((n.value ?? '').trim() === '<!--cn-toc-->') {
-          out.push({ t: 'toc', entries: [] }); // filled in once every heading is known (see fillToc)
+        const toc = /^<!--cn-toc(?: (\d+))?-->$/.exec((n.value ?? '').trim());
+        if (toc) {
+          out.push({ t: 'toc', entries: [], ...(toc[1] ? { levels: Number(toc[1]) } : {}) }); // filled in once every heading is known (see fillToc)
           break;
         }
         const v = (n.value ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(HTML_TAG, '').trim();
@@ -740,8 +744,8 @@ function fillToc(bs: Block[], given?: ReadonlyArray<{ level: number; text: strin
   const text = (h: HeadingBlock): string => plainText(h.inlines.map((i) => (i.br ? { text: ' ' } : i))).replace(/\s+/g, ' ').trim();
   for (const { toc, own } of tables) {
     toc.entries = given
-      ? tocEntries(given, own ? given.find((g) => g.level === own.level && g.text === text(own)) ?? null : null).map(({ heading, depth }) => ({ depth, level: heading.level, text: heading.text, id: '' }))
-      : tocEntries(headings, own).filter(({ heading }) => text(heading) !== '').map(({ heading, depth }) => ({ depth, level: heading.level, text: text(heading), id: heading.id! }));
+      ? tocEntries(given, own ? given.find((g) => g.level === own.level && g.text === text(own)) ?? null : null, toc.levels ?? null).map(({ heading, depth }) => ({ depth, level: heading.level, text: heading.text, id: '' }))
+      : tocEntries(headings, own, toc.levels ?? null).filter(({ heading }) => text(heading) !== '').map(({ heading, depth }) => ({ depth, level: heading.level, text: text(heading), id: heading.id! }));
   }
 }
 
@@ -764,7 +768,7 @@ export function tocAsList(b: Block): Block {
 }
 
 /** Whether a page has a table of contents. */
-export const hasToc = (markdown: string): boolean => /^ {0,3}\[\[\s*toc\s*\]\][ \t]*$/im.test(markdown);
+export const hasToc = (markdown: string): boolean => hasTocLine(markdown);
 
 /** The headings of a page as a table of contents on one of its slides needs them. */
 export const pageHeadings = (markdown: string): Array<{ level: number; text: string }> => headingsOf(parseDoc(markdown)).headings.map((h) => ({ level: h.level, text: plainText(h.inlines).trim() })).filter((h) => h.text !== '');

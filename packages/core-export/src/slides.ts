@@ -1,5 +1,5 @@
 import { abbreviationsOf } from '@cave-notes/core-md/abbr';
-import { type Block, type DiagramImage, divSpec, pageHeadings, parseDoc, slideBreaks, tocAsList } from './doc';
+import { type Block, type DiagramImage, divSpec, hasToc, pageHeadings, parseDoc, slideBreaks, tocAsList } from './doc';
 import type { ImageAttrs } from './slideImages';
 
 /**
@@ -409,7 +409,7 @@ function classify(blocks: Block[], opts: SlideOptions, found: { background: Slid
 export function buildSlides(markdown: string, opts: SlideOptions = {}): Slide[] {
   const defs = footnoteDefinitions(markdown.replace(/\r\n?/g, '\n')).join('\n\n');
   // abbreviations and a table of contents are about the whole page, not the one slide
-  const whole = { abbreviations: abbreviationsOf(markdown).terms, headings: /\[\[\s*toc\s*\]\]/i.test(markdown) ? pageHeadings(markdown) : [] };
+  const whole = { abbreviations: abbreviationsOf(markdown).terms, headings: hasToc(markdown) ? pageHeadings(markdown) : [] };
   return splitSlides(markdown, opts.mode ?? 'page').map((seg, index) => {
     let blocks = parseDoc(defs ? `${seg.text}\n\n${defs}` : seg.text, { splitImages: true, whole, ...(opts.diagrams ? { diagrams: opts.diagrams } : {}) }).map(tocAsList);
     // the footnotes called `note…` are the presenter's notes; the others are not shown on a slide

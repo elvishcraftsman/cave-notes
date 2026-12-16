@@ -203,7 +203,7 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
             const templates = Array.from({ length: 6 }, (_, i) => `<text:table-of-content-entry-template text:outline-level="${i + 1}" text:style-name="Toc${i + 1}"><text:index-entry-link-start/><text:index-entry-text/><text:index-entry-tab-stop style:type="right" style:leader-char="."/><text:index-entry-page-number/><text:index-entry-link-end/></text:table-of-content-entry-template>`).join('');
             const rows = x.entries.map((e) => `<text:p text:style-name="Toc${e.depth + 1}"><text:a xlink:type="simple" xlink:href="#${e.id}">${esc(e.text)}<text:tab/><text:bookmark-ref text:reference-format="page" text:ref-name="${e.id}">\u00a0</text:bookmark-ref></text:a></text:p>`).join('');
             const n = ++tocSeq;
-            return `<text:table-of-content text:name="Contents ${n}" text:protected="false"><text:table-of-content-source text:outline-level="6" text:use-index-marks="false">${templates}</text:table-of-content-source><text:index-body>${rows}</text:index-body></text:table-of-content>`;
+            return `<text:table-of-content text:name="Contents ${n}" text:protected="false"><text:table-of-content-source text:outline-level="${x.levels ? Math.max(...x.entries.map((e) => e.level)) : 6}" text:use-index-marks="false">${templates}</text:table-of-content-source><text:index-body>${rows}</text:index-body></text:table-of-content>`;
           }
           case 'code': return x.text.split('\n').map((l) => `<text:p text:style-name="Code">${esc(l).replace(/^ +| {2,}/g, (m) => `<text:s text:c="${m.length}"/>`).replace(/\t/g, '<text:tab/>')}</text:p>`).join('') + '<text:p text:style-name="Spacer"/>';
           case 'hr': return '<text:p text:style-name="Rule"/>';

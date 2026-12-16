@@ -51,7 +51,7 @@ A page with slide blocks gets the **Present** button: the preview, **Present** a
 
 | Choice | What you get |
 |---|---|
-| **Page only** | The page in a Word, OpenDocument or PDF file, as if the slide blocks were not there: nothing of them is printed or listed in a `[[toc]]`. This is what you get unless you choose another. |
+| **Page only** | The page in a Word, OpenDocument or PDF file, as if the slide blocks were not there: nothing of them is printed or listed in a `${toc()}`. This is what you get unless you choose another. |
 | **Page with slide text** | The same, with the text of the slide blocks where they stand, in the page's export style. |
 | **Slides only** | The slides alone, as a PDF or an HTML page, as **Export as PDF…** and **Export as HTML…** in the Present menu make them. |
 | **Page, then slides** | One PDF: the page in its export style, without the slide blocks, then the slides, each on a page of its own at the slide size. |

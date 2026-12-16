@@ -104,7 +104,7 @@ function inline(parent: HTMLElement, text: string, fill?: QueryFill, exprFill?: 
  */
 export function renderMini(text: string, fill?: QueryFill, viewFill?: ViewFill, exprFill?: ExprFill, run?: RunRule, images?: ImageSrc, opts: { breaks?: boolean; /** draws a chart (```vega-lite) */ chart?: ViewFill } = {}): DocumentFragment {
   const out = document.createDocumentFragment();
-  // the abbreviations the text itself defines are marked in it; the lines that define them, and a `[[toc]]` (which is about a whole page), are not shown
+  // the abbreviations the text itself defines are marked in it; the lines that define them, and a `${toc()}` (which is about a whole page), are not shown
   const abbr = abbreviationsOf(text);
   const gone = new Set(abbr.lines);
   const lines = text.split('\n').filter((l, i) => !gone.has(i) && !isTocLine(l));

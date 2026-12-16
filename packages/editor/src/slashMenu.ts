@@ -73,7 +73,7 @@ export function insertItems(state: import('@codemirror/state').EditorState): For
       detail: 'on a slide',
       run: (v) => block(v, '::: column-left\n\n:::\n\n::: column-right\n\n:::', '::: column-left\n'.length),
     },
-    { label: 'Table of contents', detail: '[[toc]]', run: (v) => block(v, '[[toc]]', '[[toc]]'.length) },
+    { label: 'Table of contents', detail: '${toc()}', run: (v) => block(v, '${toc()}', '${toc()}'.length) },
     { label: 'Abbreviation', detail: '*[HTML]: its meaning', run: (v) => block(v, '*[]: ', 2) },
     { label: 'Page break', detail: '+++ (Word, PDF)', run: (v) => block(v, '+++', 3) },
   ];

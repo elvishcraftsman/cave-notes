@@ -53,8 +53,8 @@ suite('abbreviations', () => {
   });
 });
 
-suite('[[toc]]', () => {
-  const MD = 'x\n\n# Title\n\n## Contents\n\n[[toc]]\n\n## One\n\n### In\n\n## Two\n\n```\n[[toc]]\n```\n';
+suite('${toc()}', () => {
+  const MD = 'x\n\n# Title\n\n## Contents\n\n${toc()}\n\n## One\n\n### In\n\n## Two\n\n```\n${toc()}\n```\n';
   const rows = (v: EditorView): string[] => [...v.dom.querySelectorAll<HTMLElement>('.cm-toc-row')].map((r) => `${r.style.paddingLeft} ${r.textContent}`);
   it('lists the headings, follows them as they change, and goes to one', () => {
     const view = open(MD);
@@ -67,17 +67,26 @@ suite('[[toc]]', () => {
     expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe('## Three');
     view.destroy();
   });
-  it('is shown as written with the cursor on it, and is not a link to a page', () => {
-    const view = open(MD, MD.indexOf('[[toc]]') + 3);
+  it('is shown as written with the cursor on it', () => {
+    const view = open(MD, MD.indexOf('${toc()}') + 3);
     expect(view.dom.querySelector('.cm-toc')).toBeNull();
-    expect(linkAt(view.state, MD.indexOf('[[toc]]') + 3)).toBeNull();
-    const status: string[] = [];
-    computeDecorations(view.state, [{ from: 0, to: MD.length }], { linkStatus: (t) => (status.push(t), 'broken') });
-    expect(status).toEqual([]);
+    expect(linkAt(view.state, MD.indexOf('${toc()}') + 3)).toBeNull();
+    view.destroy();
+  });
+  it('${toc(n)} lists only n levels; [[toc]] is a link to a page called toc', () => {
+    let view = open('[[toc]]\n');
+    expect(view.dom.querySelector('.cm-toc')).toBeNull();
+    expect(linkAt(view.state, 3)).not.toBeNull();
+    view.destroy();
+    view = open(MD.replace('${toc()}', '${toc(1)}'));
+    expect(rows(view)).toEqual(['0em One', '0em Two']);
+    view.destroy();
+    view = open('see ${toc()} here\n\n## A\n');
+    expect(view.dom.querySelector('.cm-toc')).toBeNull(); // in a sentence it is not one
     view.destroy();
   });
   it('says so when there is nothing to list', () => {
-    const view = open('\n[[TOC]]\n');
+    const view = open('\n${TOC()}\n');
     expect(view.dom.querySelector('.cm-toc')!.textContent).toContain('headings');
     view.destroy();
   });

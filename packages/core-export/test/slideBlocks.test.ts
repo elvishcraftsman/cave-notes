@@ -181,7 +181,7 @@ describe('a page without its slides', () => {
   });
 
   it('has no headings of slides in its table of contents', () => {
-    const toc = parseDoc(withoutSlides('[[toc]]\n\n# A\n\n::: slide\n# B\n:::\n\n# C')).find((b) => b.t === 'toc');
+    const toc = parseDoc(withoutSlides('${toc()}\n\n# A\n\n::: slide\n# B\n:::\n\n# C')).find((b) => b.t === 'toc');
     expect(toc && toc.t === 'toc' && toc.entries.map((e) => e.text)).toEqual(['A', 'C']);
   });
 });

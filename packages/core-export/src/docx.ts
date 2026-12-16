@@ -166,7 +166,9 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
           // a field Word keeps up to date: it asks to update it when the file is opened, which fills in the page numbers
           if (b.entries.length === 0) break;
           const top = Math.min(...b.entries.map((e) => e.level));
-          out.push(new TableOfContents(undefined, { hyperlink: true, headingStyleRange: `${top}-6` }), spacer());
+          // only so many levels: Word's own list stops at the deepest heading level the entries have
+          const bottom = b.levels ? Math.max(...b.entries.map((e) => e.level)) : 6;
+          out.push(new TableOfContents(undefined, { hyperlink: true, headingStyleRange: `${top}-${bottom}` }), spacer());
           break;
         }
         case 'image': out.push(new Paragraph({ spacing: spacing(), children: [new TextRun({ text: `[${b.alt || 'image'}]`, italics: true, color: '777777' })] })); break;

@@ -39,11 +39,11 @@ A page's title is its first `#` heading (or its file name when it has none). Whe
 
 ## A table of contents
 
-Write `[[toc]]` on a line of its own, or type `/` and choose **Table of contents**. The page's headings are listed there, each a link to its place, and the list follows as you change them. It leaves out the page's title and the heading right above the list itself (*Contents*, say).
+Write `${toc()}` on a line of its own, or type `/` and choose **Table of contents**. The page's headings are listed there, each a link to its place, and the list follows as you change them. It leaves out the page's title and the heading right above the list itself (*Contents*, say). `${toc(2)}` lists only the first two levels: the headings at the top of the list and the ones right under them (any number works: `${toc(1)}`, `${toc(3)}`).
 
 In a PDF the list has page numbers. Word and OpenDocument files get a contents list of their own, which those programs can update; Word asks to do so when the file is opened, because only Word knows its page numbers. Choose **Yes**.
 
-Inside a sentence, `[[toc]]` is an ordinary link to a page called *toc*. On a line of its own, write `[[toc.md]]` for that.
+It is written like an [expression](../organizing/formulas.md), but it is only a table of contents on a line of its own; inside a sentence it says so instead of a value.
 
 ## Abbreviations
 
