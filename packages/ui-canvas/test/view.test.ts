@@ -138,6 +138,36 @@ describe('resizing and connecting', () => {
     expect(view.selected).toEqual([changes[0]!.edges[0]!.id]);
   });
 
+  it('an arrow let go on a card, not on a dot, lands where it runs straight', () => {
+    view.destroy();
+    // b is lower than a, but they overlap from y 60 to 100 (72 to 88, kept 12 in from the corners): the arrow runs level, at the
+    // point of that nearest a's middle (50), so its start moves down a's side to 72
+    open({ ...make(), nodes: [make().nodes[0]!, { id: 'b', type: 'text', text: 'two', x: 400, y: 60, width: 200, height: 100 }] });
+    ptr('pointerdown', nodeEl('a'), 50, 50);
+    ptr('pointerup', view.root, 50, 50);
+    ptr('pointerdown', nodeEl('a').querySelector('[data-port="right"]')!, 212, 50);
+    ptr('pointermove', view.root, 500, 120);
+    ptr('pointerup', view.root, 500, 120);
+    const e = changes.at(-1)!.edges[0]!;
+    expect(e).toMatchObject({ fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' });
+    const line = parent.querySelector(`[data-edge="${e.id}"] .cv-edge-line`)!.getAttribute('d')!;
+    const [x1, y1] = line.match(/^M (\S+) (\S+)/)!.slice(1).map(Number);
+    const [x2, y2] = line.match(/(\S+) (\S+)$/)!.slice(1).map(Number);
+    expect([x1, x2]).toEqual([200, 400]);
+    expect(y1).toBe(y2);
+    expect(y1).toBe(72);
+  });
+
+  it('a press near a dot, not quite on it, still starts an arrow', () => {
+    ptr('pointerdown', nodeEl('a'), 50, 50);
+    ptr('pointerup', view.root, 50, 50);
+    // the right dot is centred at (212, 50); press 8px off it, on the empty canvas
+    ptr('pointerdown', view.root, 218, 56);
+    ptr('pointermove', view.root, 450, 50);
+    ptr('pointerup', view.root, 450, 50);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ fromNode: 'a', fromSide: 'right', toNode: 'b' });
+  });
+
   it('letting go over nothing draws an arrow from the card to there; a click on a dot draws nothing', () => {
     ptr('pointerdown', nodeEl('a'), 50, 50);
     ptr('pointerup', view.root, 50, 50);

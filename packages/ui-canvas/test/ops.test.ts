@@ -354,3 +354,25 @@ describe('looks, arrowheads and the list of objects', () => {
     expect(borderStyleOf({})).toBeNull();
   });
 });
+
+describe('straightLanding', () => {
+  const a = { x: 0, y: 0, width: 200, height: 100 };
+  it('keeps the middle when the line from it already reaches the other card level', () => {
+    expect(C.straightLanding(a, 'right', { x: 400, y: -20, width: 200, height: 300 })).toEqual({ fromPos: null, toSide: 'left', toPos: 0.2333 });
+  });
+  it('lands on the facing side above or below, upright where they overlap', () => {
+    const r = C.straightLanding(a, 'bottom', { x: 150, y: 300, width: 200, height: 80 });
+    expect(r.toSide).toBe('top');
+    expect(C.anchorAt(a, 'bottom', r.fromPos).x).toBe(C.anchorAt({ x: 150, y: 300, width: 200, height: 80 }, 'top', r.toPos).x);
+  });
+  it('without an overlap, goes to the nearest point of the side facing the way it leaves', () => {
+    // leaving to the right for a card further right and lower: its left side, near the top
+    expect(C.straightLanding(a, 'right', { x: 400, y: 300, width: 200, height: 100 })).toEqual({ fromPos: null, toSide: 'left', toPos: 0.12 });
+  });
+  it('an end at a place along its side is drawn there, and does not share the middle', () => {
+    const canvas = { nodes: [{ id: 'a', type: 'text' as const, text: '', ...a }, { id: 'b', type: 'text' as const, text: '', x: 400, y: 0, width: 200, height: 100 }], edges: [{ id: 'e', fromNode: 'a', fromSide: 'right' as const, toNode: 'b', toSide: 'left' as const, fromPos: 0.25, toPos: 0.25 }] };
+    const g = C.layoutEdges(canvas).get('e')!;
+    expect(g.from).toMatchObject({ x: 200, y: 25 });
+    expect(g.to).toMatchObject({ x: 400, y: 25 });
+  });
+});

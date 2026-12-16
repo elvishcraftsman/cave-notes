@@ -118,6 +118,23 @@ export function anchor(n: Rect, side: Side): Point {
   }
 }
 
+/**
+ * Where along its side an end of an arrow meets its card (a field `fromPos` or `toPos`): 0 is the top or left end of the side,
+ * 1 the bottom or right end; without it, the middle. An arrow drawn to a card (not to one of its dots) lands where it runs
+ * straightest, which is seldom the middle.
+ */
+export const posOf = (e: Record<string, unknown>, end: 'from' | 'to'): number | null => {
+  const v = e[`${end}Pos`];
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : null;
+};
+
+/** A point along one side of a node, `pos` of the way from its top or left end (the middle without one). */
+export function anchorAt(n: Rect, side: Side, pos: number | null): Point {
+  if (pos === null) return anchor(n, side);
+  if (side === 'top' || side === 'bottom') return { x: n.x + n.width * pos, y: side === 'top' ? n.y : n.y + n.height };
+  return { x: side === 'left' ? n.x : n.x + n.width, y: n.y + n.height * pos };
+}
+
 const OUT: Record<Side, Point> = { top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
 /** The sides two nodes are best joined at: facing each other along the longer way between their centres. */
@@ -171,8 +188,8 @@ export function edgeGeometryOf(canvas: Canvas, e: CanvasEdge): EdgeGeometry | nu
   if (!a || !b) return null;
   const box = (x: { node: CanvasNode } | { at: Point }): Rect => ('node' in x ? x.node : { ...x.at, width: 0, height: 0 });
   const auto = sidesBetween(box(a), box(b));
-  const side = (x: typeof a, given: Side | undefined, fallback: Side): (Point & { side: Side | null }) => ('node' in x ? { ...anchor(x.node, given ?? fallback), side: given ?? fallback } : { ...x.at, side: null });
-  return curveBetween(side(a, e.fromSide, auto.from), side(b, e.toSide, auto.to));
+  const side = (x: typeof a, given: Side | undefined, fallback: Side, pos: number | null): (Point & { side: Side | null }) => ('node' in x ? { ...anchorAt(x.node, given ?? fallback, given ? pos : null), side: given ?? fallback } : { ...x.at, side: null });
+  return curveBetween(side(a, e.fromSide, auto.from, posOf(e, 'from')), side(b, e.toSide, auto.to, posOf(e, 'to')));
 }
 
 /** How far apart arrows that meet a card side by side are, in canvas units. */
@@ -181,7 +198,7 @@ export const EDGE_SPACING = 14;
 /** Does this arrow meet its cards at a point of its own, beside the other arrows there (a field `separateEnds`)? */
 export const separateEnds = (e: Record<string, unknown>): boolean => e.separateEnds === true;
 
-type End = { node: CanvasNode | null; side: Side | null; at: Point };
+type End = { node: CanvasNode | null; side: Side | null; at: Point; pos: number | null };
 
 /** Where the two ends of an arrow are before any are moved apart: the middle of a side of a card, or a free point. */
 function endsOf(canvas: Canvas, e: CanvasEdge): { from: End; to: End } | null {
@@ -190,8 +207,12 @@ function endsOf(canvas: Canvas, e: CanvasEdge): { from: End; to: End } | null {
   if (!a || !b) return null;
   const box = (x: { node: CanvasNode } | { at: Point }): Rect => ('node' in x ? x.node : { ...x.at, width: 0, height: 0 });
   const auto = sidesBetween(box(a), box(b));
-  const end = (x: typeof a, given: Side | undefined, fallback: Side): End => ('node' in x ? { node: x.node, side: given ?? fallback, at: anchor(x.node, given ?? fallback) } : { node: null, side: null, at: x.at });
-  return { from: end(a, e.fromSide, auto.from), to: end(b, e.toSide, auto.to) };
+  const end = (x: typeof a, given: Side | undefined, fallback: Side, pos: number | null): End => {
+    if (!('node' in x)) return { node: null, side: null, at: x.at, pos: null };
+    const p = given ? pos : null;
+    return { node: x.node, side: given ?? fallback, at: anchorAt(x.node, given ?? fallback, p), pos: p };
+  };
+  return { from: end(a, e.fromSide, auto.from, posOf(e, 'from')), to: end(b, e.toSide, auto.to, posOf(e, 'to')) };
 }
 
 /**
@@ -209,7 +230,7 @@ export function layoutEdges(canvas: Canvas): Map<string, EdgeGeometry> {
     if (x) ends.set(e.id, x);
   }
   // the same path, whichever way the arrow points: the nth arrow on a path that shares has the nth shared point
-  const key = (x: End): string => (x.node ? `${x.node.id}:${x.side}` : `${Math.round(x.at.x)},${Math.round(x.at.y)}`);
+  const key = (x: End): string => (x.node ? `${x.node.id}:${x.side}${x.pos === null ? '' : `@${x.pos}`}` : `${Math.round(x.at.x)},${Math.round(x.at.y)}`);
   const seen = new Map<string, number>();
   const slotOf = new Map<string, string>();
   for (const e of canvas.edges) {
@@ -284,7 +305,7 @@ export function addFreeEdge(canvas: Canvas, from: Point, to: Point, opts: { rand
 export function detachEnd(canvas: Canvas, id: string, end: 'from' | 'to', at: Point): Canvas {
   const e = canvas.edges.find((x) => x.id === id);
   if (!e) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toX: at.x, toY: at.y });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromPos: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toPos: undefined, toX: at.x, toY: at.y });
 }
 
 /** Move the free ends of arrows (an end on a node goes where its node goes). */
@@ -443,6 +464,49 @@ export function addEdge(canvas: Canvas, fromNode: string, toNode: string, opts: 
   return { canvas: { ...canvas, edges: [...canvas.edges, edge] }, id };
 }
 
+/**
+ * Where an arrow drawn from a side of card `a` (from one of its dots) to card `b` itself (not to one of its dots) should run: as
+ * straight as it can. It lands on the side of `b` that faces where it starts. Where the two cards overlap across the way it runs
+ * (side by side, or one above the other), both ends are put on a common line, so the arrow is exactly level or upright; the
+ * start then moves along its side, which it otherwise keeps the middle of. Otherwise the end is the point of `b`'s side nearest
+ * to the line straight on from the start. The places are fractions of the sides (see `posOf`); null is the middle.
+ */
+export function straightLanding(a: Rect, fromSide: Side, b: Rect): { fromPos: number | null; toSide: Side; toPos: number | null } {
+  const s = anchor(a, fromSide);
+  const flat = fromSide === 'left' || fromSide === 'right'; // the start leaves sideways: a level line if it can
+  // the side of b that faces the start: across the way the start leaves when it can, else the other way
+  const beside = s.x <= b.x ? 'left' : s.x >= b.x + b.width ? 'right' : null;
+  const above = s.y <= b.y ? 'top' : s.y >= b.y + b.height ? 'bottom' : null;
+  let toSide: Side;
+  if (flat) toSide = beside ?? above ?? (s.x < b.x + b.width / 2 ? 'left' : 'right');
+  else toSide = above ?? beside ?? (s.y < b.y + b.height / 2 ? 'top' : 'bottom');
+  const level = toSide === 'left' || toSide === 'right'; // the end meets b along its height (the line comes in sideways)
+  // a little in from the corners, so the end is plainly on that side
+  const inset = (len: number): number => Math.min(12, len / 4);
+  const range = (r: Rect, along: 'x' | 'y'): [number, number] => {
+    const lo = along === 'y' ? r.y : r.x;
+    const len = along === 'y' ? r.height : r.width;
+    return [lo + inset(len), lo + len - inset(len)];
+  };
+  const clamp = (v: number, [lo, hi]: [number, number]): number => Math.max(lo, Math.min(hi, v));
+  const along = level ? 'y' : 'x';
+  const frac = (r: Rect, v: number): number => (along === 'y' ? (v - r.y) / r.height : (v - r.x) / r.width);
+  const mid = (pos: number): number | null => (Math.abs(pos - 0.5) < 1e-6 ? null : Math.round(pos * 10000) / 10000);
+  const bRange = range(b, along);
+  const start = along === 'y' ? s.y : s.x;
+  // the start's side runs the same way as b's: the two can share a line where they overlap
+  if (flat === level) {
+    const aRange = range(a, along);
+    const lo = Math.max(aRange[0], bRange[0]);
+    const hi = Math.min(aRange[1], bRange[1]);
+    if (lo <= hi) {
+      const v = clamp(start, [lo, hi]);
+      return { fromPos: mid(frac(a, v)), toSide, toPos: mid(frac(b, v)) };
+    }
+  }
+  return { fromPos: null, toSide, toPos: mid(frac(b, clamp(start, bRange))) };
+}
+
 // ---------------------------------------------------------------- changing
 
 const mapNodes = (canvas: Canvas, f: (n: CanvasNode) => CanvasNode): Canvas => ({ ...canvas, nodes: canvas.nodes.map(f) });
@@ -501,7 +565,7 @@ export function reconnectEdge(canvas: Canvas, id: string, end: 'from' | 'to', no
   if (node === other) return canvas;
   const same = end === 'from' ? e.fromNode === node && e.fromSide === side : e.toNode === node && e.toSide === side;
   if (same) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toX: undefined, toY: undefined });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromPos: undefined, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toPos: undefined, toX: undefined, toY: undefined });
 }
 
 export function removeEdges(canvas: Canvas, ids: readonly string[]): Canvas {
@@ -549,9 +613,9 @@ export function copyFragment(canvas: Canvas, ids: readonly string[]): { nodes: C
       const geo = edgeGeometryOf(canvas, e);
       if (!geo) continue;
       let c: CanvasEdge = e;
-      if (!has(e, 'from')) c = { ...c, fromNode: undefined, fromSide: undefined, fromX: geo.from.x, fromY: geo.from.y };
-      if (!has(e, 'to')) c = { ...c, toNode: undefined, toSide: undefined, toX: geo.to.x, toY: geo.to.y };
-      for (const k of ['fromNode', 'fromSide', 'toNode', 'toSide'] as const) if (c[k] === undefined) delete c[k];
+      if (!has(e, 'from')) c = { ...c, fromNode: undefined, fromSide: undefined, fromPos: undefined, fromX: geo.from.x, fromY: geo.from.y };
+      if (!has(e, 'to')) c = { ...c, toNode: undefined, toSide: undefined, toPos: undefined, toX: geo.to.x, toY: geo.to.y };
+      for (const k of ['fromNode', 'fromSide', 'fromPos', 'toNode', 'toSide', 'toPos'] as const) if (c[k] === undefined) delete c[k];
       edges.push(c);
     }
   }

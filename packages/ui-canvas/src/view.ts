@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -98,7 +98,11 @@ type Mode =
   | { kind: 'rubber'; from: Point; to: Point; add: boolean; base: Set<string> };
 
 /** A node and the side of it an arrow would join. */
-interface Target { id: string; side: Side }
+/**
+ * Where an arrow being drawn or moved would join: a card and its side. An arrow drawn to the card itself (not to one of its
+ * dots) lands where it runs straightest, given as places along the sides (`fromPos`, `toPos`; null is the middle).
+ */
+interface Target { id: string; side: Side; fromPos?: number | null; toPos?: number | null }
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 /** The band along a card's edge that picks the card up, in pixels of the screen: this far outside it and inside its border. */
@@ -106,6 +110,11 @@ const EDGE_OUT = 4;
 const EDGE_IN = 6;
 /** How far outside a card (pixels of the screen) the pointer shows its dots for arrows: as far as the dots reach. */
 const PORT_REACH = 28;
+/** How far (pixels of the screen) from the middle of a dot for arrows a press still takes the dot, whatever the zoom. */
+const PORT_HIT = 12;
+/** How far out from its side the middle of a dot is, in units of the canvas (see `.cv-port` in the style). */
+const PORT_OUT = 12;
+const OUTWARD: Record<Side, Point> = { top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 /** Shapes drawn by cutting out a polygon (the others are boxes with rounded corners). */
 const POLY_SHAPES = new Set(['diamond', 'triangle', 'hexagon', 'parallelogram', 'star']);
 /** The kind of data a copy of canvas cards is put on the clipboard as (with plain text beside it for other programs). */
@@ -701,6 +710,57 @@ export class CanvasView {
   }
 
   /** The node under a point (a little beyond its edge counts, so the dots on its sides can be hit) and its side nearest the point. */
+  /**
+   * Where an arrow drawn from a dot of `from` would join, the pointer being at `p`: one of the dots of the card there (when the
+   * pointer is on or near it: that side's middle), or else the card itself, where the arrow runs straightest.
+   */
+  private connectTarget(p: Point, from: string, side: Side): Target | null {
+    const t = this.targetAt(p, [from]);
+    if (!t) return null;
+    const a = nodeById(this.canvas, from);
+    const b = nodeById(this.canvas, t.id);
+    if (!a || !b) return t;
+    const dot = this.dotNear(b, p);
+    if (dot) return { id: b.id, side: dot };
+    const land = straightLanding(a, side, b);
+    return { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos };
+  }
+
+  /** The side whose dot for arrows (or the middle of that side) is near the point, if any. */
+  private dotNear(n: Rect, p: Point): Side | null {
+    const reach = PORT_HIT / this.vp.zoom;
+    let best: Side | null = null;
+    let bestD = Infinity;
+    for (const sd of SIDES) {
+      const a = anchor(n, sd);
+      const dot = { x: a.x + OUTWARD[sd].x * PORT_OUT, y: a.y + OUTWARD[sd].y * PORT_OUT };
+      const d = Math.min(Math.hypot(dot.x - p.x, dot.y - p.y), Math.hypot(a.x - p.x, a.y - p.y));
+      if (d <= reach && d < bestD) { bestD = d; best = sd; }
+    }
+    return best;
+  }
+
+  /** A press near a dot for arrows that is showing (on screen, however far out it is drawn at this zoom): its card and side. */
+  private portAt(p: Point): { node: string; port: Side } | null {
+    const reach = PORT_HIT / this.vp.zoom;
+    let best: { node: string; port: Side } | null = null;
+    let bestD = Infinity;
+    for (const el of this.world.querySelectorAll<HTMLElement>('[data-port]')) {
+      const id = el.closest<HTMLElement>('[data-node]')?.dataset.node;
+      const n = id ? nodeById(this.canvas, id) : undefined;
+      const sd = el.dataset.port as Side;
+      if (!n) continue;
+      // the band along the card's edge picks the card up: a press there is never taken for the dot
+      const band = EDGE_OUT / this.vp.zoom;
+      if (p.x >= n.x - band && p.x <= n.x + n.width + band && p.y >= n.y - band && p.y <= n.y + n.height + band) continue;
+      const a = anchor(n, sd);
+      const dot = { x: a.x + OUTWARD[sd].x * PORT_OUT, y: a.y + OUTWARD[sd].y * PORT_OUT };
+      const d = Math.hypot(dot.x - p.x, dot.y - p.y);
+      if (d <= reach && d < bestD) { bestD = d; best = { node: n.id, port: sd }; }
+    }
+    return best;
+  }
+
   private targetAt(p: Point, exclude: readonly string[]): Target | null {
     const slack = 28 / this.vp.zoom;
     const hit = (n: CanvasNode): boolean => p.x >= n.x - slack && p.x <= n.x + n.width + slack && p.y >= n.y - slack && p.y <= n.y + n.height + slack;
@@ -815,7 +875,7 @@ export class CanvasView {
       let fixed: Point | null = null;
       if (m.kind === 'connect') {
         const from = nodeById(this.canvas, m.from);
-        if (from) fixed = anchor(from, m.side);
+        if (from) fixed = anchorAt(from, m.side, m.target?.fromPos ?? null);
       } else {
         const e = this.canvas.edges.find((x) => x.id === m.edge);
         const ends = e ? this.edgeEnds(e) : null;
@@ -823,18 +883,31 @@ export class CanvasView {
       }
       const tgt = m.target ? nodeById(this.canvas, m.target.id) : undefined;
       if (tgt && m.target) {
+        // the middles of the sides (a press there joins at the middle), and where the arrow would land if it is elsewhere
+        const toPos = m.target.toPos ?? null;
+        const straight = m.target.fromPos !== undefined || m.target.toPos !== undefined;
         for (const sd of SIDES) {
           const a = anchor(tgt, sd);
+          const on = sd === m.target.side && (!straight || toPos === null);
           const c = d.createElementNS(ns, 'circle');
-          c.setAttribute('class', `cv-hint${sd === m.target.side ? ' cv-hint-on' : ''}`);
+          c.setAttribute('class', `cv-hint${on ? ' cv-hint-on' : ''}`);
           c.setAttribute('cx', String(a.x));
           c.setAttribute('cy', String(a.y));
-          c.setAttribute('r', String(sd === m.target.side ? r * 1.3 : r));
+          c.setAttribute('r', String(on ? r * 1.3 : r));
+          frag.push(c);
+        }
+        if (straight && toPos !== null) {
+          const a = anchorAt(tgt, m.target.side, toPos);
+          const c = d.createElementNS(ns, 'circle');
+          c.setAttribute('class', 'cv-hint cv-hint-on');
+          c.setAttribute('cx', String(a.x));
+          c.setAttribute('cy', String(a.y));
+          c.setAttribute('r', String(r * 1.1));
           frag.push(c);
         }
       }
       if (fixed) {
-        const end = tgt && m.target ? anchor(tgt, m.target.side) : m.at;
+        const end = tgt && m.target ? anchorAt(tgt, m.target.side, m.target.toPos ?? null) : m.at;
         const line = d.createElementNS(ns, 'path');
         line.setAttribute('class', 'cv-edge-line cv-edge-draft');
         line.setAttribute('d', `M ${fixed.x} ${fixed.y} L ${end.x} ${end.y}`);
@@ -1342,6 +1415,9 @@ export class CanvasView {
         const n = this.nodeAt(cp, EDGE_OUT);
         edge = !!n && this.onEdge(n, cp);
       }
+      // near a dot for arrows (a press there draws one): the pointer says so
+      const port = !this.readOnly && this.mode.kind === 'idle' && !this.inControl(e.target) && !(e.target as HTMLElement).closest?.('[data-handle], [data-end]') && !!this.portAt(toCanvasPoint(this.vp, this.hover));
+      r.classList.toggle('cv-on-port', port && !edge);
       r.classList.toggle('cv-on-edge', edge);
       // near a card (as far out as its dots for arrows reach): show them
       if (!this.readOnly && (this.mode.kind === 'idle' || this.mode.kind === 'connect')) {
@@ -1351,7 +1427,7 @@ export class CanvasView {
     });
     r.addEventListener('pointerleave', () => {
       this.hover = null;
-      r.classList.remove('cv-on-edge');
+      r.classList.remove('cv-on-edge', 'cv-on-port');
       this.setHoverNode(null);
     });
     // copy, cut and paste of cards (Ctrl+C, Ctrl+X, Ctrl+V and the Edit menu): text being typed in a card is left to its editor
@@ -1472,6 +1548,11 @@ export class CanvasView {
       this.render();
       return;
     }
+    // a dot for arrows is small (and smaller still zoomed out): a press near one takes it, unless it is on something of its own
+    if (!h.port && !h.handle && !h.end) {
+      const near = this.portAt(cp);
+      if (near) { h.node = near.node; h.port = near.port; }
+    }
     if (h.port && h.node) {
       this.mode = { kind: 'connect', from: h.node, side: h.port, at: cp, target: null };
       return;
@@ -1572,7 +1653,7 @@ export class CanvasView {
       this.render();
     } else if (m.kind === 'connect') {
       m.at = cp;
-      m.target = this.targetAt(cp, [m.from]);
+      m.target = this.connectTarget(cp, m.from, m.side);
       this.drawEdges();
     } else if (m.kind === 'reconnect') {
       m.at = cp;
@@ -1623,12 +1704,13 @@ export class CanvasView {
       this.canvas = m.base;
       this.commit(done);
     } else if (m.kind === 'connect') {
-      const target = m.target ?? this.targetAt(toCanvasPoint(this.vp, this.pointOf(ev)), [m.from]);
+      const target = m.target ?? this.connectTarget(toCanvasPoint(this.vp, this.pointOf(ev)), m.from, m.side);
       if (target) {
         const r = addEdge(this.canvas, m.from, target.id, { fromSide: m.side, toSide: target.side });
         if (r.id) {
+          const placed = updateEdge(r.canvas, r.id, { fromPos: target.fromPos ?? undefined, toPos: target.toPos ?? undefined });
           this.selection = new Set([r.id]);
-          this.commit(r.canvas);
+          this.commit(placed);
           return;
         }
       } else {

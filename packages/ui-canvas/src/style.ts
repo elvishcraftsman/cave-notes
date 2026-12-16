@@ -7,6 +7,7 @@ export const CANVAS_CSS = `
 .cv-root input, .cv-root textarea, .cv-root .cm-editor { user-select: text; -webkit-user-select: text; }
 .cv-root:active { cursor: grabbing; }
 .cv-root.cv-on-edge, .cv-root.cv-on-edge * { cursor: move !important; }
+.cv-root.cv-on-port, .cv-root.cv-on-port * { cursor: crosshair !important; }
 .cv-readonly .cv-port, .cv-readonly .cv-handle { display: none; }
 .cv-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .cv-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 0; }
