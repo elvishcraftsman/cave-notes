@@ -376,3 +376,21 @@ describe('straightLanding', () => {
     expect(g.to).toMatchObject({ x: 400, y: 25 });
   });
 });
+
+describe('stepOrder', () => {
+  const card = (id: string): C.CanvasNode => ({ id, type: 'text', text: id, x: 0, y: 0, width: 10, height: 10 });
+  const group = (id: string): C.CanvasNode => ({ id, type: 'group', x: 0, y: 0, width: 50, height: 50 });
+  const ids = (c: C.Canvas): string => c.nodes.map((n) => n.id).join('');
+  const canvas: C.Canvas = { nodes: [card('a'), group('G'), card('b'), card('c'), card('d')], edges: [] };
+  it('brings a card forward one step, past the next card (groups are not counted)', () => {
+    expect(ids(C.stepOrder(canvas, ['a'], 1))).toBe('Gbacd');
+    expect(ids(C.stepOrder(canvas, ['c'], 1))).toBe('aGbdc');
+  });
+  it('sends a card backward one step', () => {
+    expect(ids(C.stepOrder(canvas, ['c'], -1))).toBe('aGcbd');
+  });
+  it('moves several together without their passing each other, and leaves the front card where it is', () => {
+    expect(ids(C.stepOrder(canvas, ['b', 'c'], 1))).toBe('aGdbc');
+    expect(C.stepOrder(canvas, ['d'], 1)).toBe(canvas);
+  });
+});

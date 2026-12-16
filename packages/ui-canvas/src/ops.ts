@@ -589,6 +589,32 @@ export function sendToBack(canvas: Canvas, ids: readonly string[]): Canvas {
 }
 
 /**
+ * Move nodes one step up (`+1`, Bring Forward) or down (`-1`, Send Backward) in the order they are drawn: each goes past the
+ * nearest card in that direction that is not moving with it. Groups are always drawn beneath cards (by size), so only cards
+ * are stepped past: a group moves among the groups.
+ */
+export function stepOrder(canvas: Canvas, ids: readonly string[], dir: 1 | -1): Canvas {
+  const set = new Set(ids);
+  const list = [...canvas.nodes];
+  const kind = (n: CanvasNode): boolean => n.type === 'group';
+  let changed = false;
+  // walk from the far end, so that two neighbours moving together do not pass each other
+  const order = dir === 1 ? [...list.keys()].reverse() : [...list.keys()];
+  for (const start of order) {
+    const n = list[start]!;
+    if (!set.has(n.id)) continue;
+    const i = list.indexOf(n);
+    let j = i + dir;
+    while (j >= 0 && j < list.length && kind(list[j]!) !== kind(n)) j += dir;
+    if (j < 0 || j >= list.length || set.has(list[j]!.id)) continue;
+    list.splice(i, 1);
+    list.splice(j, 0, n);
+    changed = true;
+  }
+  return changed ? { ...canvas, nodes: list } : canvas;
+}
+
+/**
  * Copy nodes (and the edges between them) to a new place, with new ids. Returns the new canvas and the ids of the copies, so
  * they can be selected.
  */

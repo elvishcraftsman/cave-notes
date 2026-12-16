@@ -15,6 +15,83 @@ import { stripExt } from '../paths';
 import { ALL_ICON_NAMES, Icon, WorkspaceIcon } from './icons';
 import { narrow } from '../layout';
 
+/**
+ * The two buttons beside the zoom controls: to the very top of the page and to the very bottom. Just after a jump, the button
+ * that made it takes you back to where you were; scrolling away from where the jump landed makes it a jump again.
+ */
+function JumpButtons({ ctl, path, source }: { ctl: Controller; path: string; source: boolean }): JSX.Element | null {
+  const ed = ctl.editor;
+  const [place, setPlace] = useState({ top: true, bottom: false, scrolls: false });
+  type Back = { dir: 'top' | 'bottom'; snapshot: ReturnType<NonNullable<typeof ed>['scrollSnapshot']>; landed: number | null };
+  const back = useRef<Back | null>(null);
+  const jumping = useRef(false);
+  const [, setTick] = useState(0);
+  const redraw = (): void => setTick((t) => t + 1);
+  useEffect(() => {
+    if (!ed) return;
+    const el = ed.view.scrollDOM;
+    back.current = null;
+    redraw();
+    const look = (): void => {
+      const max = el.scrollHeight - el.clientHeight;
+      setPlace({ top: el.scrollTop <= 2, bottom: el.scrollTop >= max - 2, scrolls: max > 40 });
+      // moving well away from where a jump landed forgets the way back (not while the jump is still settling)
+      const b = back.current;
+      if (b && !jumping.current && b.landed !== null && Math.abs(el.scrollTop - b.landed) > 48) { back.current = null; redraw(); }
+    };
+    look();
+    el.addEventListener('scroll', look, { passive: true });
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look);
+    ro?.observe(el);
+    ro?.observe(ed.view.contentDOM);
+    return () => {
+      el.removeEventListener('scroll', look);
+      ro?.disconnect();
+    };
+  }, [ed, path, source]);
+  if (!ed || !place.scrolls) return null;
+  const go = (dir: 'top' | 'bottom'): void => {
+    const el = ed.view.scrollDOM;
+    const b = back.current;
+    if (b && b.dir === dir) {
+      back.current = null;
+      ed.restoreScroll(b.snapshot);
+      redraw();
+      return;
+    }
+    const snapshot = ed.scrollSnapshot();
+    const before = el.scrollTop;
+    back.current = { dir, snapshot, landed: null };
+    jumping.current = true;
+    redraw();
+    void ed.jumpTo(dir).then(() => {
+      jumping.current = false;
+      const now = back.current;
+      if (now?.dir === dir && now.landed === null) {
+        if (Math.abs(el.scrollTop - before) <= 2) back.current = null; // it was there already
+        else now.landed = el.scrollTop;
+      }
+      redraw();
+    });
+  };
+  const button = (dir: 'top' | 'bottom'): JSX.Element => {
+    const isBack = back.current?.dir === dir;
+    const there = dir === 'top' ? place.top : place.bottom;
+    const label = isBack ? 'Back to where you were' : dir === 'top' ? 'Jump to the top of the page' : 'Jump to the bottom of the page';
+    return (
+      <button class={`corner-button jump-button ${isBack ? 'active' : ''}`} title={label} aria-label={label} disabled={!isBack && there} onClick={() => go(dir)}>
+        <Icon name={isBack ? 'back' : dir === 'top' ? 'chevron-up' : 'chevron-down'} />
+      </button>
+    );
+  };
+  return (
+    <div class="jump-buttons" role="group" aria-label="Jump">
+      {button('top')}
+      {button('bottom')}
+    </div>
+  );
+}
+
 /** Where an attribute comes from, in words. */
 function originLabel(o: AttributeSource['source']): string {
   switch (o.kind) {
@@ -275,8 +352,10 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       const textRight = box.right - (parseFloat(cs.paddingRight) || 0);
       const left = holder.querySelector<HTMLElement>('.editor-corner-left')?.getBoundingClientRect();
       const right = holder.querySelector<HTMLElement>('.page-indicators')?.getBoundingClientRect();
-      const overLeft = !!left && left.width > 0 && textLeft < left.right + 6;
-      const overRight = !!right && right.width > 0 && textRight > right.left - 6;
+      // a canvas or a view file hides the text (it measures as nothing): nothing is under the corners, which then look as on any page
+      const shown = box.width > 0 && box.height > 0;
+      const overLeft = shown && !!left && left.width > 0 && textLeft < left.right + 6;
+      const overRight = shown && !!right && right.width > 0 && textRight > right.left - 6;
       holder.classList.toggle('text-under-corner', overLeft || overRight);
       // where the text's first line is now, after any move down: above a group's bottom edge means text is under it
       const textTop = content.getBoundingClientRect().top + (parseFloat(getComputedStyle(content).paddingTop) || 0);
@@ -332,7 +411,9 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
   // while a page is shown early (before its workspace is open) the open page is another one: nothing of it is drawn
   const cur = ctl.quick.value ? null : ctl.current.value;
   const conflict = ctl.quick.value ? null : ctl.conflict.value;
-  const showEditor = !!cur?.exists || !!ctl.quick.value;
+  // while a tab switch loads its page, the old page stays up (or the area stays blank): no "Select a Page" flash in between
+  const switching = ctl.tabSwitching.value;
+  const showEditor = !!cur?.exists || !!ctl.quick.value || switching === 'page';
   const menu = ctl.linkMenu.value;
   const closeMenu = (): void => {
     ctl.linkMenu.value = null;
@@ -344,19 +425,6 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
         {!narrow.value && !!ctl.workspace.value && !ctl.activeSingle.value && !ctl.settings.value.showLeft && (
           <button class="corner-button editor-menu-button" title="Show the page sidebar (F9)" aria-label="Show the page sidebar" onClick={() => ctl.toggleLeft()}>
             <Icon name="menu" />
-          </button>
-        )}
-        {showEditor && !!cur?.exists && !ctl.quick.value && ctl.canShowSource(cur.path) && (
-          <button
-            class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''}`}
-            title={/\.view$/i.test(cur.path)
-              ? (ctl.sourceView.value ? 'Show as a view' : 'Show the view file as text: its settings and properties')
-              : (ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source')}
-            aria-label={ctl.sourceView.value ? (/\.view$/i.test(cur.path) ? 'Show as a view' : 'Show the page') : (/\.view$/i.test(cur.path) ? 'Show the view file as text' : 'Show the Markdown source')}
-            aria-pressed={ctl.sourceView.value}
-            onClick={() => ctl.toggleSourceView()}
-          >
-            <Icon name={ctl.sourceView.value ? 'page' : 'code'} />
           </button>
         )}
         {showEditor && (
@@ -372,6 +440,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
             </button>
           </div>
         )}
+        {showEditor && !!cur?.exists && !ctl.quick.value && !/\.(canvas|view)$/i.test(cur.path) && <JumpButtons ctl={ctl} path={cur.path} source={ctl.sourceView.value} />}
       </div>
       {ctl.pagesLoading.value > 0 && (
         <div class="page-spinner" role="status" aria-label="Opening the page">
@@ -399,14 +468,22 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
 
       <div class={`editor-host ${showEditor ? '' : 'hidden'}`} ref={host} />
       <div class="page-indicators">
+        {showEditor && !!cur?.exists && !ctl.quick.value && ctl.canShowSource(cur.path) && (
+          <button
+            class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''}`}
+            title={/\.view$/i.test(cur.path)
+              ? (ctl.sourceView.value ? 'Show as a view' : 'Show the view file as text: its settings and properties')
+              : (ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source')}
+            aria-label={ctl.sourceView.value ? (/\.view$/i.test(cur.path) ? 'Show as a view' : 'Show the page') : (/\.view$/i.test(cur.path) ? 'Show the view file as text' : 'Show the Markdown source')}
+            aria-pressed={ctl.sourceView.value}
+            onClick={() => ctl.toggleSourceView()}
+          >
+            <Icon name={ctl.sourceView.value ? 'page' : 'code'} />
+          </button>
+        )}
         <AutomationIndicator ctl={ctl} />
         <AttributeIndicator ctl={ctl} />
       </div>
-      {showEditor && ctl.scrolledDown.value && (
-        <button class="to-top" title="Back to the top of the page" aria-label="Back to the top of the page" onClick={() => ctl.editor?.scrollToTop()}>
-          <Icon name="chevron-up" />
-        </button>
-      )}
 
       {menu && (
         <FloatingMenu x={menu.x} y={menu.y} onClose={closeMenu}>
@@ -429,7 +506,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
 
       {((cur && !ctl.activeSingle.value) || (ctl.presenter.value && ctl.presenterDock() === 'bottom')) && <ChildrenBar ctl={ctl} />}
 
-      {!cur && (
+      {!cur && !switching && (
         <StatusPage icon="cave" title="Select a Page" description="Choose a page from the sidebar, or create a new one.">
           <button class="pill-button suggested" onClick={() => void ctl.newPageIn(null)}>
             New Page

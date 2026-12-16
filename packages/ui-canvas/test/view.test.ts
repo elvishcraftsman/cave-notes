@@ -158,6 +158,21 @@ describe('resizing and connecting', () => {
     expect(y1).toBe(72);
   });
 
+  it('a right-click aimed at the canvas (which holds the pointer) still gives the menu of the card under it', () => {
+    const doc = document as Document & { elementFromPoint: (x: number, y: number) => Element | null };
+    const was = doc.elementFromPoint;
+    doc.elementFromPoint = () => nodeEl('b').querySelector('.cv-body') ?? nodeEl('b');
+    try {
+      view.root.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 450, clientY: 50, button: 2 }));
+    } finally {
+      doc.elementFromPoint = was;
+    }
+    expect(view.selected).toEqual(['b']);
+    const labels = [...parent.querySelectorAll('.cv-menu-item')].map((b) => b.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['Bring to Front', 'Bring Forward', 'Send Backward', 'Send to Back', 'Cut', 'Copy']));
+    expect(labels).not.toContain('Add Note Card Here');
+  });
+
   it('a press near a dot, not quite on it, still starts an arrow', () => {
     ptr('pointerdown', nodeEl('a'), 50, 50);
     ptr('pointerup', view.root, 50, 50);

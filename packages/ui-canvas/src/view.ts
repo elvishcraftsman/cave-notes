@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding, stepOrder,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -1531,7 +1531,8 @@ export class CanvasView {
       else return;
     }
     this.root.focus({ preventScroll: true });
-    this.root.setPointerCapture?.(ev.pointerId);
+    // (only the buttons that drag: holding the pointer on a right-click would aim its menu at the canvas)
+    if (ev.button === 0 || ev.button === 1) this.root.setPointerCapture?.(ev.pointerId);
     const p = this.pointOf(ev);
     const cp = toCanvasPoint(this.vp, p);
     const h = this.hit(ev);
@@ -1828,7 +1829,11 @@ export class CanvasView {
   private contextMenu(ev: MouseEvent): void {
     this.closeMenu();
     if (this.readOnly) return;
-    const h = this.hit(ev);
+    // what is under the pointer, not the target of the event: the canvas holds on to the pointer while a button is down, and the
+    // right-click is then aimed at the canvas itself (it would always get the menu of the empty canvas)
+    const under = this.root.ownerDocument.elementFromPoint?.(ev.clientX, ev.clientY) as HTMLElement | null | undefined;
+    const h = this.hitEl(under && this.root.contains(under) ? under : (ev.target as HTMLElement | null));
+    if (!h.node && !h.edge) h.node = this.nodeAt(toCanvasPoint(this.vp, this.pointOf(ev)), EDGE_OUT)?.id;
     const at = toCanvasPoint(this.vp, this.pointOf(ev));
     if (h.node && !this.selection.has(h.node)) this.selection = new Set([h.node]);
     else if (h.edge && !h.node && !this.selection.has(h.edge)) this.selection = new Set([h.edge]);
@@ -1860,7 +1865,14 @@ export class CanvasView {
       if (nodes.length === 1 && nodes[0]!.type === 'text') items.push({ label: 'Insert Image…', run: () => void this.insertImage(nodes[0]!.id) });
       items.push({ label: 'Set Background Image…', run: () => void this.chooseBackgroundImage() });
       if (nodes.some((n) => typeof n.background === 'string' && n.background !== '')) items.push({ label: 'Remove Background Image', run: () => this.setBackgroundImage(null) });
-      items.push({ label: 'Bring to Front', run: () => this.commit(bringToFront(this.canvas, nodes.map((n) => n.id))) }, { label: 'Send to Back', run: () => this.commit(sendToBack(this.canvas, nodes.map((n) => n.id))) });
+      sep();
+      const ids = nodes.map((n) => n.id);
+      items.push(
+        { label: 'Bring to Front', run: () => this.commit(bringToFront(this.canvas, ids)) },
+        { label: 'Bring Forward', run: () => this.commit(stepOrder(this.canvas, ids, 1)) },
+        { label: 'Send Backward', run: () => this.commit(stepOrder(this.canvas, ids, -1)) },
+        { label: 'Send to Back', run: () => this.commit(sendToBack(this.canvas, ids)) },
+      );
     }
     if (edges.length > 0 && nodes.length === 0) {
       const e = edges[0] as CanvasEdge;
@@ -1870,6 +1882,12 @@ export class CanvasView {
     }
     if (nodes.length > 0 || edges.length > 0) {
       sep();
+      const copy = (cut: boolean): void => {
+        if (!this.copySelection(null)) return;
+        void navigator.clipboard?.writeText(lastCopy?.text ?? '').catch(() => {});
+        if (cut) this.deleteSelection();
+      };
+      items.push({ label: 'Cut', run: () => copy(true) }, { label: 'Copy', run: () => copy(false) });
       items.push({ label: 'Delete', danger: true, run: () => this.deleteSelection() });
     }
     if (!h.node && !h.edge) {
@@ -2005,6 +2023,9 @@ export class CanvasView {
     }
     if (mod && ev.key.toLowerCase() === 'd') { this.duplicate(); return handled(); }
     if (mod && ev.key.toLowerCase() === 'g') { this.groupSelection(); return handled(); }
+    // Ctrl+] and Ctrl+[: to the front or back; with Shift (Ctrl+} and Ctrl+{ on most keyboards), one step
+    if (mod && (ev.key === ']' || ev.key === '}') && ev.shiftKey) { this.commit(stepOrder(this.canvas, sel.map((n) => n.id), 1)); return handled(); }
+    if (mod && (ev.key === '[' || ev.key === '{') && ev.shiftKey) { this.commit(stepOrder(this.canvas, sel.map((n) => n.id), -1)); return handled(); }
     if (mod && ev.key === ']') { this.commit(bringToFront(this.canvas, sel.map((n) => n.id))); return handled(); }
     if (mod && ev.key === '[') { this.commit(sendToBack(this.canvas, sel.map((n) => n.id))); return handled(); }
     if (ev.key === 'Enter' && sel.length === 1 && sel[0]?.type === 'text') { this.startEdit(sel[0].id); return handled(); }

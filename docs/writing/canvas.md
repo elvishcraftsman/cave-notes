@@ -52,7 +52,7 @@ There are four kinds of cards.
 | Resize | drag a handle at a corner or side |
 | Snap to a grid | the **⊞** button on the left turns snapping on and off while you move and resize. The grid is the dots of the background: a card you drag or resize lands on the dots or halfway between them. The button remembers how you left it |
 | Duplicate, delete | **Ctrl+D**; **Delete** |
-| Bring to the front, send to the back | right-click ▸ **Bring to Front** / **Send to Back**. Cards are drawn in the order of the file, later ones on top |
+| Bring to the front, send to the back | right-click ▸ **Bring to Front** / **Bring Forward** / **Send Backward** / **Send to Back** (`Ctrl+]` / `Ctrl+Shift+]` / `Ctrl+Shift+[` / `Ctrl+[`). Cards are drawn in the order of the file, later ones on top |
 
 ### Aligning cards
 

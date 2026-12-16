@@ -27,7 +27,7 @@ Branches you have not used for a few seconds fold away by themselves, so the tre
 
 ## The page
 
-The editor shows the page formatted, and shows the Markdown marks only where you are typing; see [Editing a page](../writing/editing.md). The `</>` button at its top left shows the plain Markdown source instead.
+The editor shows the page formatted, and shows the Markdown marks only where you are typing; see [Editing a page](../writing/editing.md). The `</>` button at its top right shows the plain Markdown source instead (on a view file: its settings and properties as text). Beside the zoom controls at the top left, the two arrow buttons jump to the very top and the very bottom of the page; just after a jump, the button you used takes you back to where you were.
 
 The **sub-page bar** at the bottom of the page lists the page's sub-pages, and can show every file in its folder: notes and files of other kinds (pictures, PDFs, documents), which open in their own programs.
 

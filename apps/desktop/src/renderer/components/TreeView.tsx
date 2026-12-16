@@ -209,7 +209,7 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
           return (
             <div
               key={row.path}
-              class={`tree-row ${row.path === selected && ctl.multi.value.length < 2 ? 'selected' : ''} ${ctl.multi.value.includes(row.path) ? 'selected multi' : ''} ${row.exists ? '' : 'virtual'} ${nested ? 'workspace' : ''} ${row.template ? 'template' : ''} ${row.unlisted ? 'unlisted' : ''} ${hitSet.has(row.path) ? 'find-hit' : ''} ${currentHit === row.path ? 'find-current' : ''} ${(drop?.index === i && drop.zone === 'into') || extRow === i ? 'drop-target' : ''}`}
+              class={`tree-row ${row.path === selected && ctl.multi.value.length < 2 ? 'selected' : ''} ${ctl.multi.value.includes(row.path) ? 'selected multi' : ''} ${row.exists ? '' : 'virtual'} ${nested ? 'workspace' : ''} ${row.template ? 'template' : ''} ${row.unlisted ? 'unlisted' : ''} ${hitSet.has(row.path) ? 'tree-hit' : ''} ${currentHit === row.path ? 'tree-hit-current' : ''} ${(drop?.index === i && drop.zone === 'into') || extRow === i ? 'drop-target' : ''}`}
               role="treeitem"
               aria-level={row.depth + 1}
               aria-selected={row.path === selected}

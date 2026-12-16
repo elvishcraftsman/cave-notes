@@ -220,6 +220,12 @@ export class Controller {
   readonly looks = signal<Record<string, WorkspaceAppearance>>({});
   readonly workspace = signal<WorkspaceInfo | null>(null);
   readonly current = signal<CurrentPage | null>(null);
+  /**
+   * While a click on a tab is changing the page shown (between letting go of the old one and loading the new one), what the
+   * page area keeps showing meanwhile: the old page ('page') or nothing ('blank'); never the empty "Select a Page" screen,
+   * which would flash for an instant on every switch.
+   */
+  readonly tabSwitching = signal<'page' | 'blank' | null>(null);
   readonly saveState = signal<'saved' | 'dirty' | 'saving' | 'conflict'>('saved');
   readonly conflict = signal<{ diskHash: string | null } | null>(null);
   readonly outline = signal<OutlineItem[]>([]);
@@ -2393,24 +2399,29 @@ export class Controller {
       const wasSess = was ? this.sessions.get(was.root) : undefined;
       if (wasSess) this.tabExpanded.set(leaving, wasSess.tree.expandedPaths());
     }
-    this.activeTabId.value = id;
-    if (!this.altSwitch) this.promoteMru(id);
-    this.setActive(sess);
-    // each tab remembers its own side panes: file tree vs. search on the left, outline vs. links on the right
-    this.searchOpen.value = !!this.tabSearchPane.get(id);
-    const right = this.tabRightPane.get(id);
-    if (right && right !== this.settings.value.rightTab) this.setRightTab(right);
-    const bars = this.tabSidebars.get(id);
-    if (bars) this.settings.value = { ...this.settings.value, ...bars }; // only this window's view: not saved, not sent to other windows
-    // a tab opened from another page starts with that tab's open branches (nothing stored yet: the tree is as it is); from then on it is free
-    const open = this.tabExpanded.get(id);
-    if (open) await sess.tree.setExpanded(open);
-    if (tab.single) void this.resolveFileWorkspace(tab.root);
-    else this.fileWorkspace.value = null;
-    this.persistTabs();
-    void this.main.setTitle(tab.path ? (stripExt(tab.path).split('/').pop() ?? '') : sess.info.name);
-    this.navTick.value++;
-    if (tab.path) await this.openPage(tab.path, { force: true, nav: 'skip' });
+    this.tabSwitching.value = this.current.value?.exists ? 'page' : 'blank';
+    try {
+      this.activeTabId.value = id;
+      if (!this.altSwitch) this.promoteMru(id);
+      this.setActive(sess);
+      // each tab remembers its own side panes: file tree vs. search on the left, outline vs. links on the right
+      this.searchOpen.value = !!this.tabSearchPane.get(id);
+      const right = this.tabRightPane.get(id);
+      if (right && right !== this.settings.value.rightTab) this.setRightTab(right);
+      const bars = this.tabSidebars.get(id);
+      if (bars) this.settings.value = { ...this.settings.value, ...bars }; // only this window's view: not saved, not sent to other windows
+      // a tab opened from another page starts with that tab's open branches (nothing stored yet: the tree is as it is); from then on it is free
+      const open = this.tabExpanded.get(id);
+      if (open) await sess.tree.setExpanded(open);
+      if (tab.single) void this.resolveFileWorkspace(tab.root);
+      else this.fileWorkspace.value = null;
+      this.persistTabs();
+      void this.main.setTitle(tab.path ? (stripExt(tab.path).split('/').pop() ?? '') : sess.info.name);
+      this.navTick.value++;
+      if (tab.path) await this.openPage(tab.path, { force: true, nav: 'skip' });
+    } finally {
+      this.tabSwitching.value = null;
+    }
     if (opts.focusTree) this.focusTree();
   }
 

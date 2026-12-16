@@ -898,9 +898,44 @@ export class NoteEditor {
     return redoDepth(this.view.state) > 0;
   }
 
-  /** Scroll to the top of the page (the return-to-top button). */
+  /** Scroll to the very top of the page (see `jumpTo`: a smooth scroll falls short on a long page). */
   scrollToTop(): void {
-    this.view.scrollDOM.scrollTo({ top: 0, behavior: 'smooth' });
+    void this.jumpTo('top');
+  }
+
+  /**
+   * Jump (at once) to the very top or the very bottom of the page; the cursor stays where it is. Resolves once the page has
+   * settled there. The editor only guesses the height of the lines it has not drawn yet: as the ones that come into view are
+   * measured, it moves the scroll to keep what is shown in place, and a single jump falls short on a long page. So the jump is
+   * made again each frame until the place holds for a few frames running. A wheel, a key or a press stops it (the person scrolls).
+   */
+  jumpTo(where: 'top' | 'bottom'): Promise<void> {
+    const el = this.view.scrollDOM;
+    return new Promise((resolve) => {
+      let steady = 0;
+      let frames = 0;
+      let lastHeight = -1;
+      let stopped = false;
+      const stop = (): void => { stopped = true; };
+      const events = ['wheel', 'keydown', 'pointerdown', 'touchstart'] as const;
+      for (const ev of events) el.addEventListener(ev, stop, { passive: true, once: true });
+      const done = (): void => {
+        for (const ev of events) el.removeEventListener(ev, stop);
+        resolve();
+      };
+      const step = (): void => {
+        if (stopped || !el.isConnected) return done();
+        const max = el.scrollHeight - el.clientHeight;
+        const target = where === 'top' ? 0 : max;
+        const there = Math.abs(el.scrollTop - target) <= 1 && el.scrollHeight === lastHeight;
+        lastHeight = el.scrollHeight;
+        if (!there) el.scrollTop = target;
+        steady = there ? steady + 1 : 0;
+        if (steady >= 3 || ++frames > 120) return done();
+        requestAnimationFrame(step);
+      };
+      step();
+    });
   }
 
   /** Be told whenever the page is scrolled (for the return-to-top button); returns a function that stops it. */
