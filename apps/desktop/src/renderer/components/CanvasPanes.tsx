@@ -74,7 +74,7 @@ function Properties({ cv }: { cv: CanvasView }): JSX.Element | null {
   const edges = canvas.edges.filter((e) => cv.selected.includes(e.id));
   const off = cv.isViewMode;
   if (nodes.length === 0 && edges.length === 0) return <div class="cv-props"><p class="empty-note">Select something on the canvas to see its properties.</p></div>;
-  const note = off ? <p class="cv-props-note">View mode is on: switch to edit mode (the pencil at the bottom right of the canvas) to change things.</p> : null;
+  const note = off ? <p class="cv-props-note">View mode is on: switch to edit mode (the pencil beside the zoom controls at the top left) to change things.</p> : null;
   if (nodes.length === 0) return <EdgeProps cv={cv} edge={edges[0] as CanvasEdge} count={edges.length} off={off} note={note} />;
   const one = nodes.length === 1 ? (nodes[0] as CanvasNode) : null;
   const same = <T,>(f: (n: CanvasNode) => T): T | undefined => (nodes.every((n) => f(n) === f(nodes[0] as CanvasNode)) ? f(nodes[0] as CanvasNode) : undefined);

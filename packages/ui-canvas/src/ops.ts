@@ -258,7 +258,11 @@ export function layoutEdges(canvas: Canvas): Map<string, EdgeGeometry> {
       const s = slots.get(slot) ?? { ends: [], toward: [] };
       slots.set(slot, s);
       s.ends.push({ id: e.id, end });
-      s.toward.push(here.side === 'top' || here.side === 'bottom' ? there.at.x : there.at.y);
+      // in the order of where the arrows go, unless an end was put in its place by hand (`fromOrder`, `toOrder`: see `reorderEnd`)
+      const flat = here.side === 'top' || here.side === 'bottom';
+      const order = orderOf(e, end);
+      const n = here.node;
+      s.toward.push(order !== null ? (flat ? n.x + n.width * order : n.y + n.height * order) : flat ? there.at.x : there.at.y);
     }
   }
   const shift = new Map<string, number>(); // "id:end" -> how far along the side
@@ -291,6 +295,63 @@ export function layoutEdges(canvas: Canvas): Map<string, EdgeGeometry> {
   return out;
 }
 
+/**
+ * Where an end was put by hand among the other arrows at its side of the card (a field `fromOrder` or `toOrder`): a fraction
+ * of the side, used only to put the arrows there in order (they are still spaced evenly about the middle).
+ */
+export const orderOf = (e: Record<string, unknown>, end: 'from' | 'to'): number | null => {
+  const v = e[`${end}Order`];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+};
+
+/**
+ * An end of an arrow that meets its side of a card at a point of its own, beside other arrows, dragged along that side and let
+ * go at `along` (a coordinate along the side: x for the top or bottom, y for the left or right): it goes to that place in the
+ * row, which can be the other side of an arrow beside it. Every end in the row is given its place (`fromOrder`, `toOrder`), so
+ * the order holds. Unchanged when the end shares its point with other arrows, or is the only one there.
+ */
+export function reorderEnd(canvas: Canvas, id: string, end: 'from' | 'to', along: number): Canvas {
+  const e = canvas.edges.find((x) => x.id === id);
+  if (!e || !isJoined(e, end)) return canvas;
+  const geo = layoutEdges(canvas);
+  const mine = endsOf(canvas, e)?.[end];
+  if (!mine?.node || !mine.side || mine.pos !== null) return canvas;
+  const node = mine.node;
+  const side = mine.side;
+  const flat = side === 'top' || side === 'bottom';
+  // every end at this side (not one put at a place of its own), with where it is drawn along the side
+  const row: Array<{ id: string; end: 'from' | 'to'; at: number }> = [];
+  for (const x of canvas.edges) {
+    const xe = endsOf(canvas, x);
+    const g = geo.get(x.id);
+    if (!xe || !g) continue;
+    for (const k of ['from', 'to'] as const) {
+      const p = xe[k];
+      if (p.node?.id !== node.id || p.side !== side || p.pos !== null) continue;
+      row.push({ id: x.id, end: k, at: flat ? g[k].x : g[k].y });
+    }
+  }
+  const me = row.find((r) => r.id === id && r.end === end);
+  if (!me) return canvas;
+  // an end that shares its point with others moves with them: it is not taken out of the row alone
+  if (row.some((r) => r !== me && Math.abs(r.at - me.at) < 0.5)) return canvas;
+  const places = [...new Set(row.filter((r) => r !== me).map((r) => Math.round(r.at * 100) / 100))].sort((a, b) => a - b);
+  if (places.length === 0) return canvas;
+  const before = places.filter((p) => p < me.at).length;
+  const index = places.filter((p) => p < along).length;
+  if (index === before) return canvas; // let go where it already was in the row
+  const order = [...places];
+  order.splice(index, 0, Number.NaN); // the moved end's place
+  const fracOf = (i: number): number => Math.round(((i + 1) / (order.length + 1)) * 10000) / 10000;
+  let next = canvas;
+  for (const r of row) {
+    const i = r === me ? order.findIndex((p) => Number.isNaN(p)) : order.indexOf(Math.round(r.at * 100) / 100);
+    if (i < 0) continue;
+    next = updateEdge(next, r.id, { [`${r.end}Order`]: fracOf(i) });
+  }
+  return next;
+}
+
 /** The default length of an arrow drawn on its own. */
 export const FREE_EDGE_LENGTH = 150;
 
@@ -305,7 +366,7 @@ export function addFreeEdge(canvas: Canvas, from: Point, to: Point, opts: { rand
 export function detachEnd(canvas: Canvas, id: string, end: 'from' | 'to', at: Point): Canvas {
   const e = canvas.edges.find((x) => x.id === id);
   if (!e) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromPos: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toPos: undefined, toX: at.x, toY: at.y });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: undefined, fromSide: undefined, fromPos: undefined, fromOrder: undefined, fromX: at.x, fromY: at.y } : { toNode: undefined, toSide: undefined, toPos: undefined, toOrder: undefined, toX: at.x, toY: at.y });
 }
 
 /** Move the free ends of arrows (an end on a node goes where its node goes). */
@@ -565,7 +626,7 @@ export function reconnectEdge(canvas: Canvas, id: string, end: 'from' | 'to', no
   if (node === other) return canvas;
   const same = end === 'from' ? e.fromNode === node && e.fromSide === side : e.toNode === node && e.toSide === side;
   if (same) return canvas;
-  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromPos: undefined, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toPos: undefined, toX: undefined, toY: undefined });
+  return updateEdge(canvas, id, end === 'from' ? { fromNode: node, fromSide: side, fromPos: undefined, fromOrder: undefined, fromX: undefined, fromY: undefined } : { toNode: node, toSide: side, toPos: undefined, toOrder: undefined, toX: undefined, toY: undefined });
 }
 
 export function removeEdges(canvas: Canvas, ids: readonly string[]): Canvas {

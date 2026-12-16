@@ -32,6 +32,10 @@
   --scroll-thumb: rgba(255, 255, 255, 0.28);
 }
 
+/* A drop-down's list of choices takes the colours of its own box; most boxes here are see-through (--card-bg), so the list
+   opened white in the dark theme. The choices get the theme's own solid colours. */
+select option, select optgroup { background-color: var(--view-bg); color: var(--window-fg); }
+
 :root[data-theme='light'] {
   color-scheme: light;
   --window-bg: #fafafa;

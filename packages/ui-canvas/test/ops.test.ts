@@ -394,3 +394,39 @@ describe('stepOrder', () => {
     expect(C.stepOrder(canvas, ['d'], 1)).toBe(canvas);
   });
 });
+
+describe('reorderEnd', () => {
+  // two arrows leave a's right side for b (above) and c (below), each at a point of its own
+  const base = (): C.Canvas => ({
+    nodes: [
+      { id: 'a', type: 'text', text: '', x: 0, y: 0, width: 100, height: 100 },
+      { id: 'b', type: 'text', text: '', x: 300, y: -200, width: 100, height: 50 },
+      { id: 'c', type: 'text', text: '', x: 300, y: 250, width: 100, height: 50 },
+    ],
+    edges: [
+      { id: 'up', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left', separateEnds: true },
+      { id: 'down', fromNode: 'a', fromSide: 'right', toNode: 'c', toSide: 'left', separateEnds: true },
+    ],
+  });
+  const y = (c: C.Canvas, id: string): number => C.layoutEdges(c).get(id)!.from.y;
+  it('puts the arrows in the order of where they go, at first', () => {
+    expect(y(base(), 'up')).toBeLessThan(y(base(), 'down'));
+  });
+  it('an end dragged past its neighbour along the side comes out on the other side of it, and stays there', () => {
+    const moved = C.reorderEnd(base(), 'up', 'from', 90);
+    expect(y(moved, 'up')).toBeGreaterThan(y(moved, 'down'));
+    expect(moved.edges.find((e) => e.id === 'up')!.fromOrder).toBeTypeOf('number');
+    // moving b further up does not undo it
+    const later = { ...moved, nodes: moved.nodes.map((n) => (n.id === 'b' ? { ...n, y: -400 } : n)) };
+    expect(y(later, 'up')).toBeGreaterThan(y(later, 'down'));
+  });
+  it('let go where it already was, nothing changes; taken to another card, the order is forgotten', () => {
+    expect(C.reorderEnd(base(), 'up', 'from', 10)).toEqual(base());
+    const moved = C.reorderEnd(base(), 'up', 'from', 90);
+    expect(C.reconnectEdge(moved, 'up', 'from', 'c', 'top').edges.find((e) => e.id === 'up')!.fromOrder).toBeUndefined();
+  });
+  it('an end that shares its point with others is not moved alone', () => {
+    const shared = { ...base(), edges: base().edges.map(({ separateEnds: _s, ...e }) => e) };
+    expect(C.reorderEnd(shared, 'up', 'from', 90)).toBe(shared);
+  });
+});

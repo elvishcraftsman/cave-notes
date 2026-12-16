@@ -11,9 +11,42 @@ import { createEmbedHost } from '../views/embedHost';
 import { ChildrenBar } from './ChildrenBar';
 import { FloatingMenu, MenuItem, StatusPage } from './Overlays';
 import { parseViewSet, savedViewTemplate } from '@cave-notes/ui-views';
+import { MAX_ZOOM, MIN_ZOOM } from '@cave-notes/ui-canvas';
 import { stripExt } from '../paths';
 import { ALL_ICON_NAMES, Icon, WorkspaceIcon } from './icons';
 import { narrow } from '../layout';
+
+/**
+ * On a canvas page, the zoom controls zoom the canvas (the canvas has no zoom bar of its own in a page): out, the level (a
+ * click goes back to 100%), in, show everything, and the switch between editing and view mode.
+ */
+function CanvasZoom({ ctl }: { ctl: Controller }): JSX.Element | null {
+  ctl.canvasTick.value; // redraw as the canvas zooms and changes mode
+  const cv = ctl.canvasView.value;
+  if (!cv) return null;
+  const z = cv.viewport.zoom;
+  const viewing = cv.isViewMode;
+  const modeLabel = cv.isLocked ? 'This page cannot be changed' : viewing ? 'View mode is on: click to edit the canvas' : 'Switch to view mode: no changes, and a click on a card goes there';
+  return (
+    <div class="zoom-controls" role="group" aria-label="Zoom the canvas">
+      <button class="corner-button" title="Zoom out (Ctrl+wheel or a pinch too; − on the canvas)" aria-label="Zoom out" disabled={z <= MIN_ZOOM + 0.001} onClick={() => cv.zoomBy(1 / 1.25)}>
+        <WorkspaceIcon name="minus" size={16} />
+      </button>
+      <button class={`corner-button zoom-level ${Math.abs(z - 1) > 0.005 ? 'zoomed' : ''}`} title="Back to 100%" aria-label={`Zoom ${Math.round(z * 100)}%, back to 100%`} onClick={() => cv.zoomTo(1)}>
+        {Math.round(z * 100)}%
+      </button>
+      <button class="corner-button" title="Zoom in (Ctrl+wheel or a pinch too; + on the canvas)" aria-label="Zoom in" disabled={z >= MAX_ZOOM - 0.001} onClick={() => cv.zoomBy(1.25)}>
+        <WorkspaceIcon name="plus" size={16} />
+      </button>
+      <button class="corner-button" title="Show everything (Home on the canvas)" aria-label="Show everything" onClick={() => cv.fit()}>
+        <Icon name="scan" />
+      </button>
+      <button class={`corner-button ${viewing ? 'active' : ''}`} title={modeLabel} aria-label={modeLabel} aria-pressed={viewing} disabled={cv.isLocked} onClick={() => cv.setViewMode(!viewing)}>
+        <Icon name={viewing ? 'eye' : 'pencil'} />
+      </button>
+    </div>
+  );
+}
 
 /**
  * The two buttons beside the zoom controls: to the very top of the page and to the very bottom. Just after a jump, the button
@@ -427,7 +460,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
             <Icon name="menu" />
           </button>
         )}
-        {showEditor && (
+        {showEditor && cur?.exists && /\.canvas$/i.test(cur.path) && ctl.canvasView.value ? <CanvasZoom ctl={ctl} /> : showEditor && (
           <div class="zoom-controls" role="group" aria-label="Zoom this tab">
             <button class="corner-button" title="Zoom out (this tab; pinch or Ctrl+wheel too)" aria-label="Zoom out" disabled={ctl.zoom <= 0.5} onClick={() => ctl.zoomStep(-1)}>
               <WorkspaceIcon name="minus" size={16} />

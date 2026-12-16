@@ -23,9 +23,9 @@ Everything you do is saved as you go, and every finished change is one step of *
 | To | Do |
 |---|---|
 | Move around | drag the empty canvas, or scroll; **Alt**-drag or a middle-button drag also pans |
-| Zoom | **Ctrl**+scroll or pinch; `+` and `−`; the buttons at the bottom right |
-| See everything | the ⤢ button at the bottom right, or **Home** (or `0`) |
-| Switch to view mode | the 👁 button at the bottom right (see [View mode](#view-mode)) |
+| Zoom | **Ctrl**+scroll or pinch; `+` and `−`; the zoom buttons at the top left (on a canvas shown inside a page, the buttons at its bottom right); a click on the percentage goes back to 100% |
+| See everything | the button beside the zoom buttons, or **Home** (or `0`) |
+| Switch to view mode | the pencil / eye button beside the zoom buttons (see [View mode](#view-mode)) |
 
 ## Cards
 
@@ -80,11 +80,11 @@ The picture is stored by its path, so it follows nothing: if the file is moved o
 - **An arrow on its own:** the ↗ button on the left, or **Add Arrow Here** in the right-click menu of empty canvas, puts an arrow on the canvas that joins nothing. Drag it by its line to move it.
 - **Move an end:** select the arrow and drag the dot at either end onto another card or another side of the same one, or onto empty canvas to take it off its card.
 - **Copy, paste, duplicate:** an arrow can be copied and pasted by itself (**Ctrl+C**, **Ctrl+V**, **Ctrl+D**). An end that was on a card that is not copied with it becomes a free end, where it was.
-- **Several arrows at one place:** a dot can start any number of arrows, also a second one the same way between the same cards. Arrows that follow exactly the same path are drawn side by side, so each can be seen and picked. Arrows that leave (or reach) the same side of a card for different places meet it at one shared point, unless you set an arrow's **Ends** to *Side by side with other arrows* (in the sidebar, or the right-click menu): then it meets the card at a point of its own beside the others. The choice is stored in a field of the arrow, `separateEnds`, that Obsidian ignores.
+- **Several arrows at one place:** a dot can start any number of arrows, also a second one the same way between the same cards. Arrows that follow exactly the same path are drawn side by side, so each can be seen and picked. Arrows that leave (or reach) the same side of a card for different places meet it at one shared point, unless you set an arrow's **Ends** to *Side by side with other arrows* (in the sidebar, or the right-click menu): then it meets the card at a point of its own beside the others. The choice is stored in a field of the arrow, `separateEnds`, that Obsidian ignores. Arrows side by side are put in the order of where they go; to change it, select one and drag the dot at its end along the side, past the arrow beside it, and let go there: it now comes from the other side of that arrow, and the order stays (in fields `fromOrder` / `toOrder` of the arrows there).
 - **Label it:** double-click the arrow, or **Edit Label** in the right-click menu.
 - **Arrowheads:** select the arrow and press the arrow button in the little bar above it, or the arrowheads button in the sidebar. Each press goes to the next of four looks: `→` an arrowhead at the far end, `←` at the near end, `↔` at both, `—` at neither.
 - **Colour:** the little bar above a selected arrow or card offers the six preset colours; the sidebar offers any colour.
-- **Line:** the sidebar makes an arrow solid, dashed or dotted, and sets how thick it is drawn.
+- **Line:** solid, dashed or dotted: the line button of the bar above a selected arrow goes through them, the right-click menu has them under **Line**, and the sidebar also sets how thick it is drawn. A card's border is changed the same ways (solid, dashed, dotted or none).
 
 Edges leave from the middle of a side of a card.
 
@@ -113,7 +113,7 @@ With several cards selected, a change applies to all of them; a property they do
 
 ## View mode
 
-The 👁 button at the bottom right switches a canvas to **view mode**: nothing can be changed, so a card cannot be moved or edited by accident, and a **single click** goes to what a card shows:
+The pencil button beside the zoom buttons (it becomes an eye) switches a canvas to **view mode**: nothing can be changed, so a card cannot be moved or edited by accident, and a **single click** goes to what a card shows:
 
 - a page card opens the page;
 - a link card opens the address in your browser;

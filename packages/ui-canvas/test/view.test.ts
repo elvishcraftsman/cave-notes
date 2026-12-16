@@ -173,6 +173,38 @@ describe('resizing and connecting', () => {
     expect(labels).not.toContain('Add Note Card Here');
   });
 
+  it('the bar of a selected arrow changes its line: solid, dashed, dotted', () => {
+    view.destroy();
+    open({ ...make(), edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] });
+    view.select(['e']);
+    const style = (): HTMLElement => parent.querySelector<HTMLElement>('.cv-toolbar .cv-style')!;
+    style().click();
+    expect(changes.at(-1)!.edges[0]!.lineStyle).toBe('dashed');
+    style().click();
+    expect(changes.at(-1)!.edges[0]!.lineStyle).toBe('dotted');
+    style().click();
+    expect(changes.at(-1)!.edges[0]!.lineStyle).toBeUndefined();
+    view.select(['a']);
+    style().click();
+    expect(changes.at(-1)!.nodes[0]!.borderStyle).toBe('dashed');
+  });
+
+  it('can be made without its own zoom bar, and zooms to a level', () => {
+    view.destroy();
+    parent = document.createElement('div');
+    document.body.append(parent);
+    view = new CanvasView(parent, plainHost(() => {}), make(), { zoomBar: false });
+    expect(parent.querySelector('.cv-zoom')).toBeNull();
+    view.zoomTo(2);
+    expect(view.viewport.zoom).toBeCloseTo(2);
+  });
+
+  it('a notch of the wheel with Ctrl zooms one gentle step', () => {
+    const z0 = view.viewport.zoom;
+    view.root.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100, clientX: 100, clientY: 100 }));
+    expect(view.viewport.zoom / z0).toBeCloseTo(1.15);
+  });
+
   it('a press near a dot, not quite on it, still starts an arrow', () => {
     ptr('pointerdown', nodeEl('a'), 50, 50);
     ptr('pointerup', view.root, 50, 50);

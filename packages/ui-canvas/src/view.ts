@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding, stepOrder,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding, stepOrder, reorderEnd, BORDER_STYLES, LINE_STYLES, type BorderStyle, type LineStyle,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -170,7 +170,11 @@ export class CanvasView {
   private pasteRun = { json: '', n: 0 };
   private sizeObserver: ResizeObserver | null = null;
 
-  constructor(parent: HTMLElement, private host: CanvasHost, canvas: Canvas, opts: { readOnly?: boolean; grid?: number; embedded?: boolean } = {}) {
+  /**
+   * `zoomBar: false` leaves out the canvas's own zoom bar (zoom in and out, show everything, view mode), for an app that puts
+   * those in its own controls (see `zoomBy`, `zoomTo`, `fit`, `setViewMode`).
+   */
+  constructor(parent: HTMLElement, private host: CanvasHost, canvas: Canvas, opts: { readOnly?: boolean; grid?: number; embedded?: boolean; zoomBar?: boolean } = {}) {
     this.canvas = canvas;
     this.locked = opts.readOnly === true;
     this.embedded = opts.embedded === true;
@@ -203,7 +207,8 @@ export class CanvasView {
     this.rubberEl.className = 'cv-rubber';
     this.rubberEl.hidden = true;
     this.world.append(this.svg, this.endSvg);
-    this.root.append(this.world, this.rubberEl, this.toolbar, this.overlay, this.palette(), this.zoomControls());
+    this.root.append(this.world, this.rubberEl, this.toolbar, this.overlay, this.palette());
+    if (opts.zoomBar !== false) this.root.append(this.zoomControls());
     parent.append(this.root);
     this.bind();
     this.render();
@@ -349,6 +354,40 @@ export class CanvasView {
     let next = this.canvas;
     for (const e of this.canvas.edges) if (this.selection.has(e.id)) next = updateEdge(next, e.id, patch);
     this.commit(next);
+  }
+
+  /** The style the selected arrows' lines share (solid, dashed or dotted), or null when they differ or none is selected. */
+  get selectedLineStyle(): LineStyle | null {
+    const styles = new Set(this.canvas.edges.filter((e) => this.selection.has(e.id)).map((e) => lineStyleOf(e)));
+    return styles.size === 1 ? [...styles][0]! : null;
+  }
+
+  /** The border style the selected cards share ('solid' for the usual one), or null when they differ or none is selected. */
+  get selectedBorderStyle(): BorderStyle | null {
+    const styles = new Set(this.canvas.nodes.filter((n) => this.selection.has(n.id)).map((n) => borderStyleOf(n) ?? 'solid'));
+    return styles.size === 1 ? [...styles][0]! : null;
+  }
+
+  /** Draw the selected arrows solid, dashed or dotted. */
+  setLineStyle(style: LineStyle): void {
+    this.patchSelectedEdges({ lineStyle: style === 'solid' ? undefined : style });
+  }
+
+  /** Give the selected cards a solid, dashed, dotted or no border. */
+  setBorderStyle(style: BorderStyle): void {
+    this.patchSelectedNodes({ borderStyle: style === 'solid' ? undefined : style });
+  }
+
+  /** The next style along, for the button of the toolbar: solid, dashed, dotted (and for borders, none), then solid again. */
+  private cycleStyle(): void {
+    const edgesOnly = !this.canvas.nodes.some((n) => this.selection.has(n.id));
+    if (edgesOnly) {
+      const at = LINE_STYLES.indexOf(this.selectedLineStyle ?? 'dotted');
+      this.setLineStyle(LINE_STYLES[(at + 1) % LINE_STYLES.length]!);
+    } else {
+      const at = BORDER_STYLES.indexOf(this.selectedBorderStyle ?? 'none');
+      this.setBorderStyle(BORDER_STYLES[(at + 1) % BORDER_STYLES.length]!);
+    }
   }
 
   /** Put the selected node at a place and size (a group takes what is inside it along when it moves). */
@@ -937,7 +976,9 @@ export class CanvasView {
     // The buttons are only made again when what they offer changes. A page that rebuilds a button between the press and the
     // release of a click never receives the click.
     const heads = edges[0] ? arrowEnds(edges[0]) : null;
-    const sig = `${nodes.length > 0}/${nodes.length > 1}/${edges.length > 0}/${edges.length > 0 && nodes.length === 0 ? edges[0]?.id : ''}/${heads ? `${heads.from}${heads.to}` : ''}`;
+    const edgesOnly = edges.length > 0 && nodes.length === 0;
+    const style = edgesOnly ? this.selectedLineStyle : this.selectedBorderStyle;
+    const sig = `${nodes.length > 0}/${nodes.length > 1}/${edges.length > 0}/${edgesOnly ? edges[0]?.id : ''}/${heads ? `${heads.from}${heads.to}` : ''}/${style}`;
     if (sig === this.toolbarSig) {
       this.placeToolbar(nodes, edges);
       return;
@@ -977,6 +1018,11 @@ export class CanvasView {
       tb.append(btn('Aa', 'Label', () => this.editEdgeLabel(edges[0] as CanvasEdge)));
       tb.append(btn(arrowGlyph(edges[0] as CanvasEdge), 'Arrowheads: click to change (one end, the other, both, none)', () => this.cycleArrowheads()));
     }
+    // the line of the arrows, or the border of the cards: solid, dashed, dotted (borders: none too); a click goes to the next
+    const glyph: Record<string, string> = { solid: '━', dashed: '╍', dotted: '┅', none: '⬚' };
+    const what = edgesOnly ? 'Line' : 'Border';
+    const now = style ?? 'mixed';
+    tb.append(btn(style ? glyph[style]! : '≋', `${what}: ${now} (click for the next style: ${edgesOnly ? 'solid, dashed, dotted' : 'solid, dashed, dotted, none'})`, () => this.cycleStyle(), 'cv-style'));
     tb.append(btn('🗑', 'Delete', () => this.deleteSelection(), 'cv-danger'));
     this.placeToolbar(nodes, edges);
   }
@@ -1101,10 +1147,17 @@ export class CanvasView {
     return toCanvasPoint(this.vp, { x: s.width / 2 || 400, y: s.height / 2 || 300 });
   }
 
-  private zoomBy(f: number): void {
+  /** Zoom by a factor, about the middle of the canvas on screen. */
+  zoomBy(f: number): void {
     const s = this.size();
     this.vp = zoomAt(this.vp, f, { x: s.width / 2, y: s.height / 2 });
+    this.fitted = true;
     this.render();
+  }
+
+  /** Zoom to a level (1 is 100%), about the middle of the canvas on screen. */
+  zoomTo(z: number): void {
+    if (this.vp.zoom > 0) this.zoomBy(z / this.vp.zoom);
   }
 
   // ---------------------------------------------------------------- doing things
@@ -1733,7 +1786,11 @@ export class CanvasView {
     } else if (m.kind === 'reconnect') {
       const target = m.target ?? this.targetAt(toCanvasPoint(this.vp, this.pointOf(ev)), []);
       if (target) {
-        const next = reconnectEdge(this.canvas, m.edge, m.end, target.id, target.side);
+        const e = this.canvas.edges.find((x) => x.id === m.edge);
+        const same = !!e && (m.end === 'from' ? e.fromNode === target.id && e.fromSide === target.side : e.toNode === target.id && e.toSide === target.side);
+        // let go on the side it is already on: it takes the place it was dropped at among the arrows there (past a neighbour)
+        const at = toCanvasPoint(this.vp, this.pointOf(ev));
+        const next = same ? reorderEnd(this.canvas, m.edge, m.end, target.side === 'top' || target.side === 'bottom' ? at.x : at.y) : reconnectEdge(this.canvas, m.edge, m.end, target.id, target.side);
         if (next !== this.canvas) {
           this.commit(next);
           return;
@@ -1874,9 +1931,21 @@ export class CanvasView {
         { label: 'Send to Back', run: () => this.commit(sendToBack(this.canvas, ids)) },
       );
     }
+    const mark = (on: boolean, label: string): string => `${on ? '✓' : '\u2003'} ${label}`;
+    if (nodes.length > 0) {
+      sep();
+      items.push({ label: 'Border', head: true });
+      const cur = this.selectedBorderStyle;
+      for (const b of BORDER_STYLES) items.push({ label: mark(cur === b, b[0]!.toUpperCase() + b.slice(1)), run: () => this.setBorderStyle(b) });
+    }
     if (edges.length > 0 && nodes.length === 0) {
       const e = edges[0] as CanvasEdge;
       items.push({ label: 'Edit Label', run: () => this.editEdgeLabel(e) }, { label: `Arrowheads (${arrowGlyph(e)}): Next`, run: () => this.cycleArrowheads() });
+      sep();
+      items.push({ label: 'Line', head: true });
+      const cur = this.selectedLineStyle;
+      for (const l of LINE_STYLES) items.push({ label: mark(cur === l, l[0]!.toUpperCase() + l.slice(1)), run: () => this.setLineStyle(l) });
+      sep();
       const apart = edges.every((x) => separateEnds(x));
       items.push({ label: apart ? 'Ends: Share Points with Other Arrows' : 'Ends: Side by Side with Other Arrows', run: () => this.setSeparateEnds(!apart) });
     }
@@ -1975,7 +2044,12 @@ export class CanvasView {
     ev.preventDefault();
     const p = this.pointOf(ev);
     if (ev.ctrlKey || ev.metaKey) {
-      this.vp = zoomAt(this.vp, Math.exp(-ev.deltaY * 0.01), p);
+      // a mouse wheel's notch (a whole line, or 100 or so pixels at once) is one step of 1.15; a pinch, which comes in small
+      // amounts, zooms smoothly (each notch used to be a step of e, nearly three times)
+      const dy = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
+      const notch = Math.abs(dy) >= 40 && Number.isInteger(dy);
+      const f = notch ? (dy < 0 ? 1.15 : 1 / 1.15) : Math.exp(-Math.max(-40, Math.min(40, dy)) * 0.01);
+      this.vp = zoomAt(this.vp, f, p);
     } else {
       this.vp = { ...this.vp, x: this.vp.x - ev.deltaX, y: this.vp.y - ev.deltaY };
     }

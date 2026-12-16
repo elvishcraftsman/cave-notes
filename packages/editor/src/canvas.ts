@@ -70,7 +70,8 @@ class CanvasPlugin {
         },
       },
       canvas,
-      { readOnly: o.readOnly === true },
+      // the app's own zoom controls (at the top left of the page) zoom the canvas: it has no zoom bar of its own here
+      { readOnly: o.readOnly === true, zoomBar: false },
     );
     this.wrap = wrap;
     view.dom.append(wrap);
