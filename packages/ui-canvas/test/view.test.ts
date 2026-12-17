@@ -708,6 +708,82 @@ describe('moving the end of an arrow', () => {
   });
 });
 
+describe('arrows in the order of drawing', () => {
+  it('an arrow brought to the front is drawn over the cards; the menu offers it for an arrow', () => {
+    view.destroy();
+    open({ ...make(), edges: [{ id: 'e', fromNode: 'a', toNode: 'b' }] });
+    view.select(['e']);
+    const doc = document as Document & { elementFromPoint: (x: number, y: number) => Element | null };
+    const was = doc.elementFromPoint;
+    doc.elementFromPoint = () => parent.querySelector('[data-edge="e"] .cv-edge-hit');
+    try {
+      view.root.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 50, button: 2 }));
+    } finally {
+      doc.elementFromPoint = was;
+    }
+    const item = [...parent.querySelectorAll<HTMLElement>('.cv-menu-item')].find((b) => b.textContent === 'Bring to Front');
+    expect(item).toBeDefined();
+    item!.click();
+    expect((changes.at(-1)!.edges[0] as { front?: boolean }).front).toBe(true);
+    const front = parent.querySelector('.cv-edges-front') as SVGElement;
+    expect(front.querySelector('[data-edge="e"]')).not.toBeNull();
+    expect(Number(front.style.zIndex)).toBeGreaterThan(Number(nodeEl('b').style.zIndex));
+  });
+});
+
+describe('moving an end to run straight', () => {
+  // a on the left, b beside it, c right above a; the arrow leaves a from its right side
+  const three = (): Canvas => ({
+    nodes: [
+      { id: 'c', type: 'text', text: 'up', x: 0, y: 0, width: 200, height: 100 },
+      { id: 'a', type: 'text', text: 'one', x: 0, y: 300, width: 200, height: 100 },
+      { id: 'b', type: 'text', text: 'two', x: 400, y: 300, width: 200, height: 100 },
+    ],
+    edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }],
+  });
+  const grab = (): void => {
+    view.select(['e']);
+    ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="to"]')!, 400, 350);
+  };
+
+  it('slid along the side it is on, the end goes where it is let go (and the start comes level with it)', () => {
+    view.destroy();
+    open(three());
+    grab();
+    ptr('pointermove', view.root, 402, 380);
+    ptr('pointerup', view.root, 402, 380);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ toNode: 'b', toSide: 'left', toPos: 0.8, fromSide: 'right', fromPos: 0.8, straight: true });
+  });
+
+  it('dropped on a card right above the start, the arrow goes straight up out of the top', () => {
+    view.destroy();
+    open(three());
+    grab();
+    ptr('pointermove', view.root, 60, 50);
+    ptr('pointerup', view.root, 60, 50);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ fromNode: 'a', fromSide: 'top', fromPos: 0.3, toNode: 'c', toSide: 'bottom', toPos: 0.3, straight: true });
+  });
+
+  it('on the upright line from right above the start, the card it reaches is the target before the pointer gets there', () => {
+    view.destroy();
+    open(three());
+    grab();
+    // the start is at a's right edge (x 200); right above it, on a's top, is x 188 (kept in from the corner)
+    ptr('pointermove', view.root, 186, 200);
+    expect(parent.querySelectorAll('.cv-hint-on').length).toBeGreaterThan(0);
+    ptr('pointerup', view.root, 186, 200);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ fromSide: 'top', fromPos: 0.94, toNode: 'c', toSide: 'bottom', toPos: 0.94, straight: true });
+  });
+
+  it('the line drawn while dragging follows the pointer until it snaps', () => {
+    view.destroy();
+    open(three());
+    grab();
+    ptr('pointermove', view.root, 900, 900);
+    expect(parent.querySelector('.cv-edge-draft')!.getAttribute('d')).toMatch(/L 900 900$/);
+  });
+});
+
 describe('page cards', () => {
   const withFile = (h = 72): Canvas => ({ nodes: [{ id: 'f', type: 'file', file: 'Notes/Idea.md', x: 0, y: 0, width: 260, height: h }], edges: [] });
 

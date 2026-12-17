@@ -457,3 +457,47 @@ describe('straight arrows', () => {
     expect(C.reconnectEdge(two(20), 'e', 'to', 'b', 'top').edges[0]!.straight).toBeUndefined();
   });
 });
+
+describe('arrows in front and behind', () => {
+  const c = (): C.Canvas => ({
+    nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 100, height: 100 }],
+    edges: [{ id: 'e1', fromNode: 'a', toNode: 'a' }, { id: 'e2', fromNode: 'a', toNode: 'a' }],
+  });
+  const order = (x: C.Canvas): string => x.edges.map((e) => `${e.id}${C.isFront(e) ? '^' : ''}`).join(' ');
+  it('Bring to Front puts an arrow over the cards, last; Send to Back beneath them, first', () => {
+    const f = C.bringToFront(c(), ['e1']);
+    expect(order(f)).toBe('e2 e1^');
+    expect(order(C.sendToBack(f, ['e1']))).toBe('e1 e2');
+  });
+  it('Forward and Backward step past one arrow, and over the cards from the last one beneath them', () => {
+    let x = C.stepOrder(c(), ['e1'], 1);
+    expect(order(x)).toBe('e2 e1');
+    x = C.stepOrder(x, ['e1'], 1);
+    expect(order(x)).toBe('e2 e1^');
+    x = C.stepOrder(x, ['e1'], -1);
+    expect(order(x)).toBe('e2 e1');
+    expect(C.stepOrder(c(), ['e1'], -1)).toEqual(c()); // first already
+  });
+});
+
+describe('resizing a card with a straight arrow on it', () => {
+  // a straight upright arrow from the middle of a's bottom to the middle of b's top
+  const c = (): C.Canvas => ({
+    nodes: [
+      { id: 'a', type: 'text', text: '', x: 0, y: 0, width: 200, height: 100 },
+      { id: 'b', type: 'text', text: '', x: 0, y: 300, width: 200, height: 100 },
+    ],
+    edges: [{ id: 'e', fromNode: 'a', fromSide: 'bottom', toNode: 'b', toSide: 'top', straight: true }],
+  });
+  it('keeps both ends where they were: the side slides under the end', () => {
+    const r = C.resizeKeepingEnds(c(), 'a', { x: 0, y: 0, width: 300, height: 100 });
+    const g = C.layoutEdges(r).get('e')!;
+    expect(g.from.x).toBeCloseTo(100, 2);
+    expect(g.to.x).toBeCloseTo(100, 2);
+    expect(r.edges[0]!.fromPos).toBeCloseTo(1 / 3, 3);
+  });
+  it('an end the side no longer reaches stays on it, near the corner', () => {
+    const r = C.resizeKeepingEnds(c(), 'a', { x: 150, y: 0, width: 50, height: 100 });
+    expect(C.layoutEdges(r).get('e')!.from.x).toBeGreaterThanOrEqual(150);
+  });
+});

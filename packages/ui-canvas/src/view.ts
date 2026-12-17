@@ -4,7 +4,7 @@ import {
   MAX_ZOOM, MIN_ZOOM, PRESET_COLORS, PRESET_NAMES, type Point, type Rect, type Viewport,
   DEFAULT_FILE_SIZE, EXPANDED_FILE_SIZE, addEdge, addGroup, addLinkNode, addFileNode, addTextNode, alignNodes, anchor, boundsOf, bringToFront, cssColor, duplicateNodes, edgeGeometry, fitViewport, intersects, isExpanded,
   moveNodes, nodeById, reconnectEdge, removeEdges, removeNodes, resizeNode, sendToBack, toCanvasPoint, updateEdge, updateNode, zoomAt,
-  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding, stepOrder, reorderEnd, BORDER_STYLES, LINE_STYLES, type BorderStyle, type LineStyle,
+  SHAPES, SHAPE_NAMES, SHAPE_PRESETS, addShapeNode, arrowEnds, borderStyleOf, copyFragment, cycleArrows, settleGroups, addFreeEdge, detachEnd, edgeGeometryOf, layoutEdges, separateEnds, moveEdges, FREE_EDGE_LENGTH, distributeNodes, parseFragment, pasteFragment, shapeOf, anchorAt, straightLanding, stepOrder, isFront, resizeKeepingEnds, reorderEnd, BORDER_STYLES, LINE_STYLES, type BorderStyle, type LineStyle,
 } from './ops';
 import { CANVAS_CSS } from './style';
 
@@ -102,7 +102,15 @@ type Mode =
  * Where an arrow being drawn or moved would join: a card and its side. An arrow drawn to the card itself (not to one of its
  * dots) lands where it runs straightest, given as places along the sides (`fromPos`, `toPos`; null is the middle).
  */
-interface Target { id: string; side: Side; fromPos?: number | null; toPos?: number | null; straight?: boolean }
+/**
+ * Where an arrow being drawn, or an end being moved, would join: card and side, and (for a straight or placed landing) the place
+ * along that side (`toPos`) and the place of the other end along its side (`fromPos`). `fromSide`: the other end moves to this
+ * side of its card (so the arrow can run straight).
+ */
+interface Target { id: string; side: Side; fromPos?: number | null; toPos?: number | null; straight?: boolean; fromSide?: Side }
+
+/** A start for a level or upright line: a point (on a side of a card, which it goes out from), and its place along that side. */
+interface RayStart { point: Point; side: Side | null; pos: number | null }
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 /** The band along a card's edge that picks the card up, in pixels of the screen: this far outside it and inside its border. */
@@ -130,6 +138,9 @@ export class CanvasView {
   private readonly edgeLayer: SVGGElement;
   /** The ends of the selected arrow, drawn above every card so that a press on one picks up the end, not a card under it. */
   private readonly endSvg: SVGSVGElement;
+  /** the arrows brought to the front: over every card */
+  private readonly frontSvg: SVGSVGElement;
+  private readonly frontLayer: SVGGElement;
   private readonly overlay: HTMLElement;
   private readonly toolbar: HTMLElement;
   private readonly rubberEl: HTMLElement;
@@ -198,6 +209,10 @@ export class CanvasView {
     this.svg.innerHTML = '<defs><marker id="cv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/></marker></defs>';
     this.edgeLayer = d.createElementNS('http://www.w3.org/2000/svg', 'g');
     this.svg.append(this.edgeLayer);
+    this.frontSvg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.frontSvg.setAttribute('class', 'cv-edges cv-edges-front');
+    this.frontLayer = d.createElementNS('http://www.w3.org/2000/svg', 'g');
+    this.frontSvg.append(this.frontLayer);
     this.endSvg = d.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.endSvg.setAttribute('class', 'cv-edges cv-edge-ends');
     this.overlay = d.createElement('div');
@@ -208,7 +223,7 @@ export class CanvasView {
     this.rubberEl = d.createElement('div');
     this.rubberEl.className = 'cv-rubber';
     this.rubberEl.hidden = true;
-    this.world.append(this.svg, this.endSvg);
+    this.world.append(this.svg, this.frontSvg, this.endSvg);
     this.root.append(this.world, this.rubberEl, this.toolbar, this.overlay, this.palette());
     if (opts.zoomBar !== false) this.root.append(this.zoomControls());
     parent.append(this.root);
@@ -550,7 +565,8 @@ export class CanvasView {
     this.svg.style.zIndex = String(groups.length + 1);
     let order = groups.length + 1;
     for (const n of this.canvas.nodes) if (n.type !== 'group') zOf.set(n.id, ++order);
-    this.endSvg.style.zIndex = String(order + 1);
+    this.frontSvg.style.zIndex = String(order + 1);
+    this.endSvg.style.zIndex = String(order + 2);
     for (const n of this.canvas.nodes) {
       seen.add(n.id);
       let rec = this.els.get(n.id);
@@ -772,8 +788,8 @@ export class CanvasView {
   private connectTarget(p: Point, from: string, side: Side): Target | null {
     const a = nodeById(this.canvas, from);
     const t = this.targetAt(p, [from]);
-    // nothing there: a card that a level or upright line from the dot, out its way, would reach (the pointer on that line)
-    if (!t) return a ? this.rayTarget({ ...anchor(a, side), side }, p, [from]) : null;
+    // nothing there: a card that a level or upright line from the dot, out its way, reaches (with the pointer on that line)
+    if (!t) return a ? this.rayTarget([{ point: anchor(a, side), side, pos: null }], p, [from], side) : null;
     const b = nodeById(this.canvas, t.id);
     if (!a || !b) return t;
     const dot = this.dotNear(b, p);
@@ -783,61 +799,136 @@ export class CanvasView {
   }
 
   /**
-   * Where the end of an arrow being moved would join (`fromPos` here is the place of the end that stays, `toPos` of the moved
-   * one). On a dot, or on the side it is on already (to change its place in the row): that side. On a card, where the arrow runs
-   * straightest from the end that stays. Over nothing: a card that a level or upright line from the end that stays would reach.
+   * Where the end of an arrow being moved would join. On a dot: the middle of that side. On a card: where the pointer is, as
+   * straight as it can run from the end that stays, which moves along its side for that, or to another side of its card when
+   * only that side gives a straight line (an end dropped right above a card whose arrow leaves from its right goes up out of its
+   * top). Along the side the end is on already: the place it is let go at. Over nothing: a card that a level or upright line
+   * from the end that stays (or from right above, below or beside it) reaches, with the pointer on that line.
    */
   private reconnectTarget(p: Point, edgeId: string, end: 'from' | 'to'): Target | null {
     const e = this.canvas.edges.find((x) => x.id === edgeId);
     if (!e) return null;
     const other = end === 'from' ? 'to' : 'from';
     const fixedNode = e[`${other}Node`] as string | undefined;
-    const fixedSide = e[`${other}Side`] as Side | undefined;
     const geo = this.edgeEnds(e)?.geo;
     const fixed = geo ? (other === 'from' ? geo.from : geo.to) : null;
-    const t = this.targetAt(p, fixedNode ? [fixedNode] : []);
-    if (!t) return fixed ? this.rayTarget(fixed, p, fixedNode ? [fixedNode] : []) : null;
+    const a = fixedNode ? nodeById(this.canvas, fixedNode) : undefined;
+    // an arrow saved without its sides is drawn from the side that faces the other card: the side its end is drawn on
+    let fixedSide = e[`${other}Side`] as Side | undefined;
+    if (!fixedSide && a && fixed) {
+      const dist: Record<Side, number> = { top: Math.abs(fixed.y - a.y), bottom: Math.abs(fixed.y - a.y - a.height), left: Math.abs(fixed.x - a.x), right: Math.abs(fixed.x - a.x - a.width) };
+      fixedSide = SIDES.reduce((x, y) => (dist[y] < dist[x] ? y : x));
+    }
+    const exclude = fixedNode ? [fixedNode] : [];
+    const t = this.targetAt(p, exclude);
+    if (!t) {
+      if (!fixed) return null;
+      if (!a || !fixedSide) return this.rayTarget([{ point: fixed, side: null, pos: null }], p, exclude, null);
+      return this.rayTarget(this.raysFrom(a, fixedSide, fixed), p, exclude, fixedSide);
+    }
     const b = nodeById(this.canvas, t.id);
     if (!b) return t;
     const dot = this.dotNear(b, p);
     if (dot) return { id: b.id, side: dot };
-    if (e[`${end}Node`] === b.id && e[`${end}Side`] === t.side) return t; // along its own side: a new place in the row
-    const a = fixedNode ? nodeById(this.canvas, fixedNode) : undefined;
-    if (!a || !fixedSide) return t;
-    const land = straightLanding(a, fixedSide, b);
-    return { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos, straight: land.straight };
+    const own = e[`${end}Node`] === b.id && e[`${end}Side`] === t.side ? t.side : undefined;
+    if (!a || !fixedSide) return { id: b.id, side: t.side, toPos: own ? this.placeOn(b, t.side, p) : undefined };
+    return this.landing(a, fixedSide, b, p, own);
+  }
+
+  /** The place along a side of a card nearest a point, kept a little in from the corners (null: the middle). */
+  private placeOn(n: Rect, side: Side, p: Point): number | null {
+    const flat = side === 'top' || side === 'bottom';
+    const len = flat ? n.width : n.height;
+    const inset = Math.min(12, len / 4);
+    const lo = (flat ? n.x : n.y) + inset;
+    const v = Math.max(lo, Math.min(lo + len - 2 * inset, flat ? p.x : p.y));
+    const pos = Math.round(((v - (flat ? n.x : n.y)) / len) * 10000) / 10000;
+    return Math.abs(pos - 0.5) < 1e-6 ? null : pos;
   }
 
   /**
-   * The card that a level or upright line from `start` reaches, when the pointer is on that line (within a few pixels) and past
-   * where the line meets the card: it is joined there, straight. A start on a side of a card goes out that side's way only.
+   * The landing on card `b` of an arrow from side `fs` of card `a`, aimed at `p`: straight from that side if it can be, else
+   * straight from another side of `a` that faces `b`, else from `fs` as near `p` as it can (the start keeping its place).
    */
-  private rayTarget(start: Point & { side?: Side | null }, p: Point, exclude: readonly string[]): Target | null {
-    const tol = 8 / this.vp.zoom;
-    const dirs: Array<{ dx: number; dy: number }> = start.side
-      ? [OUTWARD[start.side]].map((o) => ({ dx: o.x, dy: o.y }))
-      : [{ dx: Math.sign(p.x - start.x) || 1, dy: 0 }, { dx: 0, dy: Math.sign(p.y - start.y) || 1 }];
-    for (const { dx, dy } of dirs) {
-      const level = dy === 0;
-      const off = level ? Math.abs(p.y - start.y) : Math.abs(p.x - start.x);
-      const reach = level ? (p.x - start.x) * dx : (p.y - start.y) * dy; // how far along the line the pointer is
-      if (off > tol || reach <= tol) continue;
-      let best: { n: CanvasNode; d: number } | null = null;
-      for (const n of this.canvas.nodes) {
-        if (n.type === 'group' || exclude.includes(n.id)) continue;
-        const across = level ? start.y >= n.y && start.y <= n.y + n.height : start.x >= n.x && start.x <= n.x + n.width;
-        if (!across) continue;
-        const near = level ? (dx > 0 ? n.x - start.x : start.x - (n.x + n.width)) : dy > 0 ? n.y - start.y : start.y - (n.y + n.height);
-        if (near < 0 || near > reach) continue; // behind the start, or beyond the pointer
-        if (!best || near < best.d) best = { n, d: near };
-      }
-      if (!best) continue;
-      const n = best.n;
-      const side: Side = level ? (dx > 0 ? 'left' : 'right') : dy > 0 ? 'top' : 'bottom';
-      const pos = level ? (start.y - n.y) / n.height : (start.x - n.x) / n.width;
-      return { id: n.id, side, fromPos: undefined, toPos: Math.round(pos * 10000) / 10000, straight: true };
+  private landing(a: CanvasNode, fs: Side, b: CanvasNode, p: Point, toSide?: Side): Target {
+    let first: Target | null = null;
+    for (const sd of [fs, ...SIDES.filter((x) => x !== fs)]) {
+      const land = straightLanding(a, sd, b, { aim: p, ...(toSide ? { toSide } : {}) });
+      const t: Target = { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos, straight: land.straight, ...(sd !== fs ? { fromSide: sd } : {}) };
+      if (sd === fs) first = t;
+      if (!land.straight) continue;
+      // it has to leave out of that side and come in from outside the other: not back through either card
+      const s0 = anchorAt(a, sd, land.fromPos);
+      const s1 = anchorAt(b, land.toSide, land.toPos);
+      const dx = s1.x - s0.x;
+      const dy = s1.y - s0.y;
+      if (dx * OUTWARD[sd].x + dy * OUTWARD[sd].y > 0 && dx * OUTWARD[land.toSide].x + dy * OUTWARD[land.toSide].y < 0) return t;
     }
-    return null;
+    return { ...first!, fromPos: undefined, straight: false };
+  }
+
+  /**
+   * The starts of the level and upright lines from an end on side `fs` of card `a`, at `at`: that point, out its side's way, and
+   * the points right beside it on the other sides of the card (straight above it on the top, and so on), out theirs.
+   */
+  private raysFrom(a: CanvasNode, fs: Side, at: Point): RayStart[] {
+    const out: RayStart[] = [];
+    for (const sd of [fs, ...SIDES.filter((x) => x !== fs)]) {
+      const flat = sd === 'top' || sd === 'bottom';
+      const len = flat ? a.width : a.height;
+      const inset = Math.min(12, len / 4);
+      const lo = (flat ? a.x : a.y) + inset;
+      const v = sd === fs ? (flat ? at.x : at.y) : Math.max(lo, Math.min(lo + len - 2 * inset, flat ? at.x : at.y));
+      const point = flat ? { x: v, y: sd === 'top' ? a.y : a.y + a.height } : { x: sd === 'left' ? a.x : a.x + a.width, y: v };
+      out.push({ point, side: sd, pos: Math.round(((v - (flat ? a.x : a.y)) / len) * 10000) / 10000 });
+    }
+    return out;
+  }
+
+  /**
+   * The card that a level or upright line from one of the starts reaches, when the pointer is on that line (within a few
+   * pixels), out past the start: it is joined there, straight. The card may still be ahead of the pointer (the line is aimed at
+   * it), up to a little way. Of several lines the pointer is on, the nearest. A start on a side of a card goes out that side's
+   * way only; `fs` is the side the end is on now (a start on another side moves the end there).
+   */
+  private rayTarget(starts: RayStart[], p: Point, exclude: readonly string[], fs: Side | null): Target | null {
+    const tol = 10 / this.vp.zoom;
+    const ahead = 160 / this.vp.zoom;
+    let best: { t: Target; off: number } | null = null;
+    for (const st of starts) {
+      const o = st.point;
+      const dirs: Array<{ dx: number; dy: number }> = st.side
+        ? [{ dx: OUTWARD[st.side].x, dy: OUTWARD[st.side].y }]
+        : [{ dx: Math.sign(p.x - o.x) || 1, dy: 0 }, { dx: 0, dy: Math.sign(p.y - o.y) || 1 }];
+      for (const { dx, dy } of dirs) {
+        const level = dy === 0;
+        const off = level ? Math.abs(p.y - o.y) : Math.abs(p.x - o.x);
+        const reach = level ? (p.x - o.x) * dx : (p.y - o.y) * dy; // how far along the line the pointer is
+        if (off > tol || reach <= tol || (best && off >= best.off)) continue;
+        let hit: { n: CanvasNode; d: number } | null = null;
+        for (const n of this.canvas.nodes) {
+          if (n.type === 'group' || exclude.includes(n.id)) continue;
+          const span = level ? [n.y, n.height] : [n.x, n.width];
+          const inset = Math.min(12, span[1]! / 4);
+          const c = level ? o.y : o.x;
+          if (c < span[0]! + inset || c > span[0]! + span[1]! - inset) continue; // the line misses it (or only grazes a corner)
+          const near = level ? (dx > 0 ? n.x - o.x : o.x - (n.x + n.width)) : dy > 0 ? n.y - o.y : o.y - (n.y + n.height);
+          if (near < 0 || near > reach + ahead) continue; // behind the start, or too far on ahead of the pointer
+          if (!hit || near < hit.d) hit = { n, d: near };
+        }
+        if (!hit) continue;
+        const n = hit.n;
+        const side: Side = level ? (dx > 0 ? 'left' : 'right') : dy > 0 ? 'top' : 'bottom';
+        const pos = Math.round((level ? (o.y - n.y) / n.height : (o.x - n.x) / n.width) * 10000) / 10000;
+        const t: Target = { id: n.id, side, toPos: pos, straight: true };
+        if (st.side && fs) {
+          t.fromPos = st.pos;
+          if (st.side !== fs) t.fromSide = st.side;
+        }
+        best = { t, off };
+      }
+    }
+    return best?.t ?? null;
   }
 
   /** The side whose dot for arrows (or the middle of that side) is near the point, if any. */
@@ -881,13 +972,15 @@ export class CanvasView {
     const nodes = this.canvas.nodes.filter((n) => !exclude.includes(n.id) && hit(n));
     const n = [...nodes].reverse().find((x) => x.type !== 'group') ?? nodes[nodes.length - 1];
     if (!n) return null;
+    // the side nearest the point (the side itself, not its middle: along a wide card's bottom it stays the bottom)
+    const dist: Record<Side, number> = {
+      top: Math.abs(p.y - n.y),
+      bottom: Math.abs(p.y - (n.y + n.height)),
+      left: Math.abs(p.x - n.x),
+      right: Math.abs(p.x - (n.x + n.width)),
+    };
     let side: Side = 'left';
-    let best = Infinity;
-    for (const sd of SIDES) {
-      const a = anchor(n, sd);
-      const d = Math.hypot(a.x - p.x, a.y - p.y);
-      if (d < best) { best = d; side = sd; }
-    }
+    for (const sd of SIDES) if (dist[sd] < dist[side]) side = sd;
     return { id: n.id, side };
   }
 
@@ -896,6 +989,7 @@ export class CanvasView {
     const ns = 'http://www.w3.org/2000/svg';
     const r = 7 / this.vp.zoom;
     const frag: SVGElement[] = [];
+    const front: SVGElement[] = [];
     const top: SVGElement[] = [];
     const moving = this.mode.kind === 'reconnect' ? this.mode.edge : null;
     for (const e of this.canvas.edges) {
@@ -981,7 +1075,7 @@ export class CanvasView {
           eg.append(c);
         }
       }
-      frag.push(g);
+      (isFront(e) ? front : frag).push(g);
     }
     // while an arrow is being drawn or moved: where it would join, and the sides to choose from
     const m = this.mode;
@@ -997,8 +1091,8 @@ export class CanvasView {
         // a straight landing may move the end that stays along its side too: draw it from there
         const other = m.end === 'from' ? 'to' : 'from';
         const fn = e ? nodeById(this.canvas, e[`${other}Node`] as string) : undefined;
-        const fs = e?.[`${other}Side`] as Side | undefined;
-        if (fn && fs && m.target?.fromPos !== undefined) fixed = anchorAt(fn, fs, m.target.fromPos ?? null);
+        const fs = m.target?.fromSide ?? (e?.[`${other}Side`] as Side | undefined);
+        if (fn && fs && (m.target?.fromPos !== undefined || m.target?.fromSide)) fixed = anchorAt(fn, fs, m.target?.fromPos ?? null);
       }
       const tgt = m.target ? nodeById(this.canvas, m.target.id) : undefined;
       if (tgt && m.target) {
@@ -1026,7 +1120,9 @@ export class CanvasView {
         }
       }
       if (fixed) {
-        const end = tgt && m.target ? anchorAt(tgt, m.target.side, m.target.toPos ?? null) : m.at;
+        // to the pointer; snapped to where it lands once that is straight, or on a dot
+        const snapped = !!m.target && (m.target.straight || (m.target.toPos === undefined && m.target.fromPos === undefined));
+        const end = tgt && m.target && snapped ? anchorAt(tgt, m.target.side, m.target.toPos ?? null) : m.at;
         const line = d.createElementNS(ns, 'path');
         line.setAttribute('class', 'cv-edge-line cv-edge-draft');
         line.setAttribute('d', `M ${fixed.x} ${fixed.y} L ${end.x} ${end.y}`);
@@ -1034,6 +1130,7 @@ export class CanvasView {
       }
     }
     this.edgeLayer.replaceChildren(...frag);
+    this.frontLayer.replaceChildren(...front);
     this.endSvg.replaceChildren(...top);
   }
 
@@ -1805,7 +1902,7 @@ export class CanvasView {
       this.canvas = moveEdges(moveNodes(m.base, ids, sdx, sdy), edgeIds, sdx, sdy);
       this.render();
     } else if (m.kind === 'resize') {
-      this.canvas = resizeNode(m.base, m.id, resized(m.rect, m.handle, cp.x - m.start.x, cp.y - m.start.y, this.dragGrid));
+      this.canvas = resizeKeepingEnds(m.base, m.id, resized(m.rect, m.handle, cp.x - m.start.x, cp.y - m.start.y, this.dragGrid));
       this.render();
     } else if (m.kind === 'connect') {
       m.at = cp;
@@ -1890,11 +1987,14 @@ export class CanvasView {
         const same = !!e && (m.end === 'from' ? e.fromNode === target.id && e.fromSide === target.side : e.toNode === target.id && e.toSide === target.side);
         // let go on the side it is already on: it takes the place it was dropped at among the arrows there (past a neighbour)
         const at = toCanvasPoint(this.vp, this.pointOf(ev));
-        let next = same ? reorderEnd(this.canvas, m.edge, m.end, target.side === 'top' || target.side === 'bottom' ? at.x : at.y) : reconnectEdge(this.canvas, m.edge, m.end, target.id, target.side);
-        // landed straight (on a card, or by a level or upright line): the places of both ends along their sides
-        if (!same && next !== this.canvas && (target.toPos !== undefined || target.straight)) {
+        // past a neighbour in the row of arrows at that side: it takes that place in the row
+        const reordered = same ? reorderEnd(this.canvas, m.edge, m.end, target.side === 'top' || target.side === 'bottom' ? at.x : at.y) : this.canvas;
+        let next = same ? reordered : reconnectEdge(this.canvas, m.edge, m.end, target.id, target.side);
+        // otherwise it goes where it was let go (straight from the other end, which may move along or to another side for that)
+        if (reordered === this.canvas) {
           const other = m.end === 'from' ? 'to' : 'from';
           const patch: Record<string, unknown> = { [`${m.end}Pos`]: target.toPos ?? undefined, straight: target.straight ? true : undefined };
+          if (target.fromSide) patch[`${other}Side`] = target.fromSide;
           if (target.fromPos !== undefined) patch[`${other}Pos`] = target.fromPos ?? undefined;
           next = updateEdge(next, m.edge, patch);
         }
@@ -2009,8 +2109,11 @@ export class CanvasView {
       if (nodes.length === 1 && nodes[0]!.type === 'text') items.push({ label: 'Insert Image…', run: () => void this.insertImage(nodes[0]!.id) });
       items.push({ label: 'Set Background Image…', run: () => void this.chooseBackgroundImage() });
       if (nodes.some((n) => typeof n.background === 'string' && n.background !== '')) items.push({ label: 'Remove Background Image', run: () => this.setBackgroundImage(null) });
+    }
+    if (nodes.length > 0 || edges.length > 0) {
+      // arrows too: among the arrows, and over the cards (Bring to Front) or beneath them (Send to Back)
       sep();
-      const ids = nodes.map((n) => n.id);
+      const ids = [...nodes.map((n) => n.id), ...edges.map((e) => e.id)];
       items.push(
         { label: 'Bring to Front', run: () => this.commit(bringToFront(this.canvas, ids)) },
         { label: 'Bring Forward', run: () => this.commit(stepOrder(this.canvas, ids, 1)) },
@@ -2185,10 +2288,10 @@ export class CanvasView {
     if (mod && ev.key.toLowerCase() === 'd') { this.duplicate(); return handled(); }
     if (mod && ev.key.toLowerCase() === 'g') { this.groupSelection(); return handled(); }
     // Ctrl+] and Ctrl+[: to the front or back; with Shift (Ctrl+} and Ctrl+{ on most keyboards), one step
-    if (mod && (ev.key === ']' || ev.key === '}') && ev.shiftKey) { this.commit(stepOrder(this.canvas, sel.map((n) => n.id), 1)); return handled(); }
-    if (mod && (ev.key === '[' || ev.key === '{') && ev.shiftKey) { this.commit(stepOrder(this.canvas, sel.map((n) => n.id), -1)); return handled(); }
-    if (mod && ev.key === ']') { this.commit(bringToFront(this.canvas, sel.map((n) => n.id))); return handled(); }
-    if (mod && ev.key === '[') { this.commit(sendToBack(this.canvas, sel.map((n) => n.id))); return handled(); }
+    if (mod && (ev.key === ']' || ev.key === '}') && ev.shiftKey) { this.commit(stepOrder(this.canvas, [...this.selection], 1)); return handled(); }
+    if (mod && (ev.key === '[' || ev.key === '{') && ev.shiftKey) { this.commit(stepOrder(this.canvas, [...this.selection], -1)); return handled(); }
+    if (mod && ev.key === ']') { this.commit(bringToFront(this.canvas, [...this.selection])); return handled(); }
+    if (mod && ev.key === '[') { this.commit(sendToBack(this.canvas, [...this.selection])); return handled(); }
     if (ev.key === 'Enter' && sel.length === 1 && sel[0]?.type === 'text') { this.startEdit(sel[0].id); return handled(); }
     if (ev.key === 'Enter' && sel.length === 1 && sel[0]?.type === 'file') { this.host.openFile(sel[0]); return handled(); }
     const step = ev.shiftKey ? 50 : this.grid > 0 ? this.grid : 10;

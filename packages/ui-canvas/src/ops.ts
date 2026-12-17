@@ -572,15 +572,18 @@ export function addEdge(canvas: Canvas, fromNode: string, toNode: string, opts: 
  * (side by side, or one above the other), both ends are put on a common line, so the arrow is exactly level or upright; the
  * start then moves along its side, which it otherwise keeps the middle of. Otherwise the end is the point of `b`'s side nearest
  * to the line straight on from the start. The places are fractions of the sides (see `posOf`); null is the middle.
+ * `aim` (an arrow's end being dragged): the line goes as near this point as it can (where the pointer is), rather than the start's
+ * middle. `toSide`: land on this side of `b` (the side the end is on already).
  */
-export function straightLanding(a: Rect, fromSide: Side, b: Rect): { fromPos: number | null; toSide: Side; toPos: number | null; straight: boolean } {
+export function straightLanding(a: Rect, fromSide: Side, b: Rect, opts: { aim?: Point; toSide?: Side } = {}): { fromPos: number | null; toSide: Side; toPos: number | null; straight: boolean } {
   const s = anchor(a, fromSide);
   const flat = fromSide === 'left' || fromSide === 'right'; // the start leaves sideways: a level line if it can
   // the side of b that faces the start: across the way the start leaves when it can, else the other way
   const beside = s.x <= b.x ? 'left' : s.x >= b.x + b.width ? 'right' : null;
   const above = s.y <= b.y ? 'top' : s.y >= b.y + b.height ? 'bottom' : null;
   let toSide: Side;
-  if (flat) toSide = beside ?? above ?? (s.x < b.x + b.width / 2 ? 'left' : 'right');
+  if (opts.toSide) toSide = opts.toSide;
+  else if (flat) toSide = beside ?? above ?? (s.x < b.x + b.width / 2 ? 'left' : 'right');
   else toSide = above ?? beside ?? (s.y < b.y + b.height / 2 ? 'top' : 'bottom');
   const level = toSide === 'left' || toSide === 'right'; // the end meets b along its height (the line comes in sideways)
   // a little in from the corners, so the end is plainly on that side
@@ -595,7 +598,7 @@ export function straightLanding(a: Rect, fromSide: Side, b: Rect): { fromPos: nu
   const frac = (r: Rect, v: number): number => (along === 'y' ? (v - r.y) / r.height : (v - r.x) / r.width);
   const mid = (pos: number): number | null => (Math.abs(pos - 0.5) < 1e-6 ? null : Math.round(pos * 10000) / 10000);
   const bRange = range(b, along);
-  const start = along === 'y' ? s.y : s.x;
+  const start = along === 'y' ? (opts.aim ?? s).y : (opts.aim ?? s).x;
   // the start's side runs the same way as b's: the two can share a line where they overlap
   if (flat === level) {
     const aRange = range(a, along);
@@ -625,6 +628,39 @@ export function moveNodes(canvas: Canvas, ids: readonly string[], dx: number, dy
 export function resizeNode(canvas: Canvas, id: string, rect: Rect): Canvas {
   const r = { ...rect, width: Math.max(MIN_SIZE, rect.width), height: Math.max(MIN_SIZE, rect.height) };
   return mapNodes(canvas, (n) => (n.id === id ? { ...n, ...r } : n));
+}
+
+/**
+ * Resize a node as `resizeNode` does, from `base` (the canvas before the resize began). The ends of straight arrows on it stay
+ * where they were while its sides move under them (kept a little in from the corners), so an arrow is not pulled away from where
+ * it meets the card at its other end.
+ */
+export function resizeKeepingEnds(base: Canvas, id: string, rect: Rect): Canvas {
+  let next = resizeNode(base, id, rect);
+  const touching = base.edges.filter((e) => isStraight(e) && (e.fromNode === id || e.toNode === id));
+  if (touching.length === 0) return next;
+  const geo = layoutEdges(base);
+  const n = nodeById(next, id)!;
+  for (const e of touching) {
+    const g = geo.get(e.id);
+    const ends = endsOf(base, e);
+    if (!g || !ends) continue;
+    const patch: Record<string, unknown> = {};
+    for (const k of ['from', 'to'] as const) {
+      const side = ends[k].side;
+      if (ends[k].node?.id !== id || !side) continue;
+      const flat = side === 'top' || side === 'bottom';
+      const len = flat ? n.width : n.height;
+      const lo = flat ? n.x : n.y;
+      const inset = Math.min(12, len / 4);
+      const v = Math.max(lo + inset, Math.min(lo + len - inset, flat ? g[k].x : g[k].y));
+      const pos = Math.round(((v - lo) / len) * 1e6) / 1e6;
+      patch[`${k}Pos`] = Math.abs(pos - 0.5) < 1e-6 ? undefined : pos;
+      if (!e[`${k}Side`]) patch[`${k}Side`] = side; // a place along a side needs the side named
+    }
+    next = updateEdge(next, e.id, patch);
+  }
+  return next;
 }
 
 /** Change fields of a node (its text, colour, label ...). A field set to `undefined` is taken out. */
@@ -676,18 +712,72 @@ export function removeEdges(canvas: Canvas, ids: readonly string[]): Canvas {
 }
 
 /** Draw nodes on top of the others (later in the file is higher). Groups stay beneath: a group is never moved above a non-group. */
+/**
+ * Bring nodes to the front (drawn over all others). Arrows among `ids` go to the front too: over every card (`front: true`) and
+ * last of the arrows there.
+ */
 export function bringToFront(canvas: Canvas, ids: readonly string[]): Canvas {
   const set = new Set(ids);
   const moved = canvas.nodes.filter((n) => set.has(n.id));
-  if (moved.length === 0) return canvas;
-  return { ...canvas, nodes: [...canvas.nodes.filter((n) => !set.has(n.id)), ...moved] };
+  const edges = canvas.edges.filter((e) => set.has(e.id));
+  if (moved.length === 0 && edges.length === 0) return canvas;
+  return {
+    ...canvas,
+    nodes: moved.length ? [...canvas.nodes.filter((n) => !set.has(n.id)), ...moved] : canvas.nodes,
+    edges: edges.length ? [...canvas.edges.filter((e) => !set.has(e.id)), ...edges.map((e) => ({ ...e, front: true }))] : canvas.edges,
+  };
 }
 
+/** Send nodes to the back. Arrows among `ids` go beneath every card (the way they are drawn unless brought to the front), first. */
 export function sendToBack(canvas: Canvas, ids: readonly string[]): Canvas {
   const set = new Set(ids);
   const moved = canvas.nodes.filter((n) => set.has(n.id));
-  if (moved.length === 0) return canvas;
-  return { ...canvas, nodes: [...moved, ...canvas.nodes.filter((n) => !set.has(n.id))] };
+  const edges = canvas.edges.filter((e) => set.has(e.id));
+  if (moved.length === 0 && edges.length === 0) return canvas;
+  const back = (e: CanvasEdge): CanvasEdge => {
+    const { front: _f, ...rest } = e as CanvasEdge & { front?: unknown };
+    return rest as CanvasEdge;
+  };
+  return {
+    ...canvas,
+    nodes: moved.length ? [...moved, ...canvas.nodes.filter((n) => !set.has(n.id))] : canvas.nodes,
+    edges: edges.length ? [...edges.map(back), ...canvas.edges.filter((e) => !set.has(e.id))] : canvas.edges,
+  };
+}
+
+/** An arrow drawn over the cards (brought to the front) rather than beneath them. */
+export const isFront = (e: CanvasEdge): boolean => (e as { front?: unknown }).front === true;
+
+/**
+ * Arrows one step up or down in the order they are drawn. The arrows beneath the cards come first, then the cards, then the
+ * arrows brought over them: an arrow steps past its neighbour, and the last arrow beneath the cards steps over them (and back).
+ */
+function stepEdges(canvas: Canvas, set: ReadonlySet<string>, dir: 1 | -1): Canvas {
+  if (!canvas.edges.some((e) => set.has(e.id))) return canvas;
+  const CARDS = null;
+  const list: Array<CanvasEdge | null> = [...canvas.edges.filter((e) => !isFront(e)), CARDS, ...canvas.edges.filter(isFront)];
+  let changed = false;
+  const order = dir === 1 ? [...list.keys()].reverse() : [...list.keys()];
+  for (const start of order) {
+    const e = list[start];
+    if (!e || !set.has(e.id)) continue;
+    const i = list.indexOf(e);
+    const j = i + dir;
+    if (j < 0 || j >= list.length) continue;
+    const there = list[j];
+    if (there && set.has(there.id)) continue;
+    list[i] = there!;
+    list[j] = e;
+    changed = true;
+  }
+  if (!changed) return canvas;
+  const cut = list.indexOf(CARDS);
+  const edges = list.flatMap((e, i): CanvasEdge[] => {
+    if (!e) return [];
+    const { front: _f, ...rest } = e as CanvasEdge & { front?: unknown };
+    return [i > cut ? ({ ...rest, front: true } as CanvasEdge) : (rest as CanvasEdge)];
+  });
+  return { ...canvas, edges };
 }
 
 /**
@@ -713,7 +803,8 @@ export function stepOrder(canvas: Canvas, ids: readonly string[], dir: 1 | -1): 
     list.splice(j, 0, n);
     changed = true;
   }
-  return changed ? { ...canvas, nodes: list } : canvas;
+  const out = changed ? { ...canvas, nodes: list } : canvas;
+  return stepEdges(out, set, dir);
 }
 
 /**
