@@ -38,6 +38,17 @@ suite('Tab and Shift-Tab in lists', () => {
     expect(ed.text()).toBe('1. a\n\t1. b\n\t2. c\n\t\t1. e\n\t3. d');
   });
 
+  it('nested under an item that has sub-items, it joins their list: their kind of marker, the next number; and back out again', () => {
+    const ed = make('a. A\n   i. Scope\n      1) one\n   ii. Ind‸\n   iii. Next');
+    press(ed, 'Tab');
+    expect(ed.text()).toBe('a. A\n   i. Scope\n      1) one\n      2) Ind\n   ii. Next');
+    press(ed, 'Tab', { shift: true });
+    expect(ed.text()).toBe('a. A\n   i. Scope\n      1) one\n   ii. Ind\n   iii. Next');
+    const b = make('1. a\n   - x\n2. b‸\n3. c');
+    press(b, 'Tab');
+    expect(b.text()).toBe('1. a\n   - x\n   - b\n2. c');
+  });
+
   it('the first item of a tab-indented sub-list does not move in so far it would be code', () => {
     const ed = make('1. a\n\t1. b‸\n\t2. c');
     press(ed, 'Tab');

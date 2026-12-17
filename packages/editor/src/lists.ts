@@ -337,7 +337,8 @@ export function indentListItems(view: EditorView): boolean {
         } else changes.push({ from: ln.from + q, insert: unit });
       }
       // an item that starts a new nested numbered list starts it at 1 (or a, or i)
-      if (k === 0 && step.under && m.item.parent?.name === 'OrderedList' && step.under.lastChild?.name !== 'OrderedList') {
+      const subList = step.under?.lastChild?.name === 'OrderedList' || step.under?.lastChild?.name === 'BulletList';
+      if (k === 0 && step.under && m.item.parent?.name === 'OrderedList' && !subList) {
         const mark = m.item.getChild('ListMark')!;
         const text = doc.sliceString(mark.from, mark.to);
         const mk = parseMarker(text);
@@ -346,6 +347,29 @@ export function indentListItems(view: EditorView): boolean {
           changes.push({ from: mark.from, to: mark.to, insert: first });
           // the rest of the item's own text keeps up with its (now narrower) marker
           for (let n = a + 1; n <= b; n++) pushShift(changes, doc.line(n), first.length - text.length);
+        }
+      }
+      // under an item that has sub-items already: it joins their list, so it takes their kind of marker and goes on from their
+      // last number ("ii." moved under an item whose sub-items are "1)" becomes "2)"; a marker of another kind would start a list
+      // of its own, numbered from the start again)
+      const join = step.under?.lastChild;
+      if (join && (join.name === 'OrderedList' || join.name === 'BulletList')) {
+        const mark = m.item.getChild('ListMark')!;
+        const text = doc.sliceString(mark.from, mark.to);
+        const lastMark = join.lastChild?.getChild('ListMark');
+        const firstMark = join.firstChild?.getChild('ListMark');
+        if (lastMark) {
+          const lastText = doc.sliceString(lastMark.from, lastMark.to);
+          let want = lastText;
+          if (join.name === 'OrderedList') {
+            const hint = firstMark ? parseMarker(doc.sliceString(firstMark.from, firstMark.to))?.kind : undefined;
+            const last = parseMarker(lastText, hint);
+            want = last ? formatMarker(last.kind, last.upper, last.value + 1 + k, last.delim) : lastText;
+          }
+          if (want !== text) {
+            changes.push({ from: mark.from, to: mark.to, insert: want });
+            for (let n = a + 1; n <= b; n++) pushShift(changes, doc.line(n), want.length - text.length);
+          }
         }
       }
     });
@@ -389,13 +413,42 @@ export function outdentListItems(view: EditorView): boolean {
       // the whole list moves back with its first item: the others would otherwise be left nested under it
       for (let next = sibling(m.item, 1); next; next = sibling(next, 1)) b = lineSpan(state, next)[1];
     }
+    // back beside the item it was under, it is one of that item's list: it takes that list's kind of marker and the number after
+    // that item's ("2)" moved out from under "i." becomes "ii."; a marker of another kind would start a list of its own)
+    let widen = 0;
+    if (parent?.name === 'ListItem') {
+      const mark = m.item.getChild('ListMark')!;
+      const pm = parent.getChild('ListMark');
+      const text = doc.sliceString(mark.from, mark.to);
+      let want = text;
+      if (pm) {
+        const pText = doc.sliceString(pm.from, pm.to);
+        if (parent.parent?.name === 'OrderedList') {
+          const fm = parent.parent.firstChild?.getChild('ListMark');
+          const p = parseMarker(pText, fm ? parseMarker(doc.sliceString(fm.from, fm.to))?.kind : undefined);
+          if (p) want = formatMarker(p.kind, p.upper, p.value + 1, p.delim);
+        } else want = pText;
+      }
+      if (want !== text) {
+        changes.push({ from: mark.from, to: mark.to, insert: want });
+        widen = want.length - text.length;
+      }
+    }
     for (let n = a; n <= b; n++) {
       const ln = doc.line(n);
-      // a tab-indented line gives up one tab; a space-indented one gives up as many spaces as the item is nested by
+      // a tab-indented line gives up one tab; a space-indented one gives up as many spaces as the item is nested by (less what a
+      // wider marker needs, below its first line)
       const q = quotePrefix(ln.text);
       const rest = ln.text.slice(q);
-      const k = rest.startsWith('\t') ? 1 : Math.min(delta, /^ */.exec(rest)![0].length);
+      if (rest.startsWith('\t')) {
+        changes.push({ from: ln.from + q, to: ln.from + q + 1 });
+        continue;
+      }
+      if (ln.text.trim() === '') continue;
+      const want = delta - (n > a ? widen : 0);
+      const k = Math.min(want, /^ */.exec(rest)![0].length);
       if (k > 0) changes.push({ from: ln.from + q, to: ln.from + q + k });
+      else if (want < 0) changes.push({ from: ln.from + q, insert: ' '.repeat(-want) });
     }
   }
   if (!any) return false;
