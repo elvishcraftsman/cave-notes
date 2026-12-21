@@ -61,7 +61,7 @@ export const CANVAS_CSS = `
 .cv-group > .cv-shape { background-color: var(--cv-bg, color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 8%, transparent)); border-style: var(--cv-bs, dashed); }
 .cv-group .cv-body { pointer-events: none; padding: 0; overflow: visible; }
 .cv-group-label { position: absolute; left: 0; bottom: 100%; box-sizing: border-box; line-height: 1.4; max-width: 100%; padding: 2px 10px; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 25%, var(--editor-bg, var(--window-bg, #fff))); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; cursor: grab; }
-.cv-group-label:empty { display: none; }
+div.cv-group-label:empty { display: none; }
 .cv-labeling > .cv-body .cv-group-label { visibility: hidden; }
 /* the name of a group, typed in its own tab: the same box and letters, with a caret */
 .cv-group-label-input { z-index: 4; border: 0; outline: none; color: inherit; font: inherit; font-weight: 600; cursor: text; min-width: 4em; max-width: none; box-shadow: inset 0 -2px 0 var(--accent, #3584e4); }

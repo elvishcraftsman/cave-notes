@@ -746,33 +746,56 @@ describe('moving an end to run straight', () => {
     ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="to"]')!, 400, 350);
   };
 
-  it('slid along the side it is on, the end goes where it is let go (and the start comes level with it)', () => {
+  // the arrow leaves a low on its right side (y 380) and goes to the middle of c's bottom
+  const low = (): Canvas => ({ ...three(), edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', fromPos: 0.8, toNode: 'c', toSide: 'bottom' }] });
+  const grabLow = (): void => {
+    view.select(['e']);
+    ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="to"]')!, 100, 100);
+  };
+  const fromKept = { fromNode: 'a', fromSide: 'right', fromPos: 0.8 };
+
+  it('on a card, the end goes to the spot nearest the other end (straight across from it), which stays where it is', () => {
     view.destroy();
-    open(three());
-    grab();
-    ptr('pointermove', view.root, 402, 380);
-    ptr('pointerup', view.root, 402, 380);
-    expect(changes.at(-1)!.edges[0]).toMatchObject({ toNode: 'b', toSide: 'left', toPos: 0.8, fromSide: 'right', fromPos: 0.8, straight: true });
+    open(low());
+    grabLow();
+    ptr('pointermove', view.root, 405, 372);
+    ptr('pointerup', view.root, 405, 372);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ ...fromKept, toNode: 'b', toSide: 'left', toPos: 0.8, straight: true });
   });
 
-  it('dropped on a card right above the start, the arrow goes straight up out of the top', () => {
+  it('nearer the middle of a side, the end goes there, and the other end still stays', () => {
     view.destroy();
-    open(three());
-    grab();
-    ptr('pointermove', view.root, 60, 50);
-    ptr('pointerup', view.root, 60, 50);
-    expect(changes.at(-1)!.edges[0]).toMatchObject({ fromNode: 'a', fromSide: 'top', fromPos: 0.3, toNode: 'c', toSide: 'bottom', toPos: 0.3, straight: true });
+    open(low());
+    grabLow();
+    ptr('pointermove', view.root, 405, 345);
+    ptr('pointerup', view.root, 405, 345);
+    const e = changes.at(-1)!.edges[0]!;
+    expect(e).toMatchObject({ ...fromKept, toNode: 'b', toSide: 'left' });
+    expect(e.toPos).toBeUndefined();
   });
 
-  it('on the upright line from right above the start, the card it reaches is the target before the pointer gets there', () => {
+  it('on a card that is not level with the other end, the nearest spot is as near as the side goes, not straight', () => {
     view.destroy();
-    open(three());
-    grab();
-    // the start is at a's right edge (x 200); right above it, on a's top, is x 188 (kept in from the corner)
-    ptr('pointermove', view.root, 186, 200);
+    open({ ...three(), edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] });
+    view.select(['e']);
+    ptr('pointerdown', parent.querySelector('.cv-edge-end[data-end="to"]')!, 400, 350);
+    // a's right middle is (200, 350); on c the nearest spot is its bottom, kept in from the corner at x 188
+    ptr('pointermove', view.root, 185, 95);
+    ptr('pointerup', view.root, 185, 95);
+    const e = changes.at(-1)!.edges[0]!;
+    expect(e).toMatchObject({ fromNode: 'a', fromSide: 'right', toNode: 'c', toSide: 'bottom', toPos: 0.94 });
+    expect(e.fromPos).toBeUndefined();
+    expect(e.straight).toBeUndefined();
+  });
+
+  it('on the level line out from the other end, the card it reaches is the target before the pointer gets there', () => {
+    view.destroy();
+    open(low());
+    grabLow();
+    ptr('pointermove', view.root, 300, 383);
     expect(parent.querySelectorAll('.cv-hint-on').length).toBeGreaterThan(0);
-    ptr('pointerup', view.root, 186, 200);
-    expect(changes.at(-1)!.edges[0]).toMatchObject({ fromSide: 'top', fromPos: 0.94, toNode: 'c', toSide: 'bottom', toPos: 0.94, straight: true });
+    ptr('pointerup', view.root, 300, 383);
+    expect(changes.at(-1)!.edges[0]).toMatchObject({ ...fromKept, toNode: 'b', toSide: 'left', toPos: 0.8, straight: true });
   });
 
   it('the line drawn while dragging follows the pointer until it snaps', () => {

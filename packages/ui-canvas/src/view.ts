@@ -799,11 +799,10 @@ export class CanvasView {
   }
 
   /**
-   * Where the end of an arrow being moved would join. On a dot: the middle of that side. On a card: where the pointer is, as
-   * straight as it can run from the end that stays, which moves along its side for that, or to another side of its card when
-   * only that side gives a straight line (an end dropped right above a card whose arrow leaves from its right goes up out of its
-   * top). Along the side the end is on already: the place it is let go at. Over nothing: a card that a level or upright line
-   * from the end that stays (or from right above, below or beside it) reaches, with the pointer on that line.
+   * Where the end of an arrow being moved would join. The other end stays where it is (its card, side and place). On a card the
+   * end takes whichever is nearest the pointer of the middles of the card's sides and the spot on the card nearest the end that
+   * stays (straight across from it, when it is level with or right above or below the card). Over nothing: a card that a level
+   * or upright line out from the end that stays reaches, with the pointer on that line.
    */
   private reconnectTarget(p: Point, edgeId: string, end: 'from' | 'to'): Target | null {
     const e = this.canvas.edges.find((x) => x.id === edgeId);
@@ -823,16 +822,32 @@ export class CanvasView {
     const t = this.targetAt(p, exclude);
     if (!t) {
       if (!fixed) return null;
-      if (!a || !fixedSide) return this.rayTarget([{ point: fixed, side: null, pos: null }], p, exclude, null);
-      return this.rayTarget(this.raysFrom(a, fixedSide, fixed), p, exclude, fixedSide);
+      return this.rayTarget([{ point: fixed, side: a ? fixedSide ?? null : null, pos: null }], p, exclude, null);
     }
     const b = nodeById(this.canvas, t.id);
     if (!b) return t;
-    const dot = this.dotNear(b, p);
-    if (dot) return { id: b.id, side: dot };
-    const own = e[`${end}Node`] === b.id && e[`${end}Side`] === t.side ? t.side : undefined;
-    if (!a || !fixedSide) return { id: b.id, side: t.side, toPos: own ? this.placeOn(b, t.side, p) : undefined };
-    return this.landing(a, fixedSide, b, p, own);
+    const choices: Target[] = SIDES.map((sd) => ({ id: b.id, side: sd }));
+    const near = fixed ? this.nearestSpot(b, fixed) : null;
+    if (near && near.toPos !== null) choices.push(near);
+    else if (near) choices.find((c) => c.side === near.side)!.straight = near.straight;
+    const at = (c: Target) => anchorAt(b, c.side, c.toPos ?? null);
+    const best = choices.reduce((x, y) => (Math.hypot(at(y).x - p.x, at(y).y - p.y) < Math.hypot(at(x).x - p.x, at(x).y - p.y) ? y : x));
+    return best.straight ? best : { id: best.id, side: best.side, ...(best.toPos !== undefined ? { toPos: best.toPos } : {}) };
+  }
+
+  /**
+   * The spot on card `b` nearest point `q` (kept a little in from the corners), as a landing: straight when `q` is level with
+   * the card or right above or below it, out past the side it lands on.
+   */
+  private nearestSpot(b: CanvasNode, q: Point): Target | null {
+    const gx = q.x < b.x ? b.x - q.x : q.x > b.x + b.width ? q.x - b.x - b.width : 0;
+    const gy = q.y < b.y ? b.y - q.y : q.y > b.y + b.height ? q.y - b.y - b.height : 0;
+    if (gx === 0 && gy === 0) return null; // inside the card
+    const side: Side = gx > gy ? (q.x < b.x ? 'left' : 'right') : q.y < b.y ? 'top' : 'bottom';
+    const toPos = this.placeOn(b, side, q);
+    const land = anchorAt(b, side, toPos);
+    const straight = side === 'top' || side === 'bottom' ? Math.abs(land.x - q.x) < 1e-6 : Math.abs(land.y - q.y) < 1e-6;
+    return { id: b.id, side, toPos, ...(straight ? { straight: true } : {}) };
   }
 
   /** The place along a side of a card nearest a point, kept a little in from the corners (null: the middle). */
@@ -844,45 +859,6 @@ export class CanvasView {
     const v = Math.max(lo, Math.min(lo + len - 2 * inset, flat ? p.x : p.y));
     const pos = Math.round(((v - (flat ? n.x : n.y)) / len) * 10000) / 10000;
     return Math.abs(pos - 0.5) < 1e-6 ? null : pos;
-  }
-
-  /**
-   * The landing on card `b` of an arrow from side `fs` of card `a`, aimed at `p`: straight from that side if it can be, else
-   * straight from another side of `a` that faces `b`, else from `fs` as near `p` as it can (the start keeping its place).
-   */
-  private landing(a: CanvasNode, fs: Side, b: CanvasNode, p: Point, toSide?: Side): Target {
-    let first: Target | null = null;
-    for (const sd of [fs, ...SIDES.filter((x) => x !== fs)]) {
-      const land = straightLanding(a, sd, b, { aim: p, ...(toSide ? { toSide } : {}) });
-      const t: Target = { id: b.id, side: land.toSide, fromPos: land.fromPos, toPos: land.toPos, straight: land.straight, ...(sd !== fs ? { fromSide: sd } : {}) };
-      if (sd === fs) first = t;
-      if (!land.straight) continue;
-      // it has to leave out of that side and come in from outside the other: not back through either card
-      const s0 = anchorAt(a, sd, land.fromPos);
-      const s1 = anchorAt(b, land.toSide, land.toPos);
-      const dx = s1.x - s0.x;
-      const dy = s1.y - s0.y;
-      if (dx * OUTWARD[sd].x + dy * OUTWARD[sd].y > 0 && dx * OUTWARD[land.toSide].x + dy * OUTWARD[land.toSide].y < 0) return t;
-    }
-    return { ...first!, fromPos: undefined, straight: false };
-  }
-
-  /**
-   * The starts of the level and upright lines from an end on side `fs` of card `a`, at `at`: that point, out its side's way, and
-   * the points right beside it on the other sides of the card (straight above it on the top, and so on), out theirs.
-   */
-  private raysFrom(a: CanvasNode, fs: Side, at: Point): RayStart[] {
-    const out: RayStart[] = [];
-    for (const sd of [fs, ...SIDES.filter((x) => x !== fs)]) {
-      const flat = sd === 'top' || sd === 'bottom';
-      const len = flat ? a.width : a.height;
-      const inset = Math.min(12, len / 4);
-      const lo = (flat ? a.x : a.y) + inset;
-      const v = sd === fs ? (flat ? at.x : at.y) : Math.max(lo, Math.min(lo + len - 2 * inset, flat ? at.x : at.y));
-      const point = flat ? { x: v, y: sd === 'top' ? a.y : a.y + a.height } : { x: sd === 'left' ? a.x : a.x + a.width, y: v };
-      out.push({ point, side: sd, pos: Math.round(((v - (flat ? a.x : a.y)) / len) * 10000) / 10000 });
-    }
-    return out;
   }
 
   /**
