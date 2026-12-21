@@ -188,6 +188,13 @@ export interface RelationMemory {
   remember?: (mode: 'link' | 'skip') => void;
 }
 
+/** Bytes as base64, in pieces (a long argument list would overflow the stack). */
+function toBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 export class Controller {
   // ---- UI state
   readonly settings = signal<Settings>({
@@ -4552,6 +4559,36 @@ export class Controller {
     if (lines.length === 0 || !this.editor) return;
     this.editor.insertText(lines.join('\n'), pos ?? undefined);
     await this.tree.refresh([pageAtStart]).catch(() => undefined);
+    void this.loadChildren();
+  }
+
+  /** Pictures pasted into the text (a screenshot): saved in the page's folder, as a dropped image is, and shown where the cursor was. */
+  async pasteImages(images: File[], from: number, to: number): Promise<void> {
+    if (this.refuseInDocs()) return;
+    const cur = this.current.value;
+    const sess = this.active;
+    if (!cur?.exists || !sess) return;
+    if (sess.single || sess.config) {
+      this.toast('A picture can only be pasted into a page of a workspace, which has a folder to keep it in.');
+      return;
+    }
+    const page = cur.path;
+    const links: string[] = [];
+    for (const [i, f] of images.entries()) {
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/bmp': 'bmp' }[f.type] ?? 'png';
+      const d = new Date();
+      const two = (n: number): string => String(n).padStart(2, '0');
+      const name = `Pasted image ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}${images.length > 1 ? ` ${i + 1}` : ''}.${ext}`;
+      try {
+        const r = await this.ws.saveImage(page, name, toBase64(new Uint8Array(await f.arrayBuffer())));
+        links.push(`![](${this.linkDest(r.rel)})`);
+      } catch (e) {
+        this.toast(explain(e));
+      }
+    }
+    if (links.length === 0 || !this.editor || this.current.value?.path !== page) return;
+    this.editor.replaceRange(from, to, links.join('\n'));
+    await this.tree.refresh([page]).catch(() => undefined);
     void this.loadChildren();
   }
 

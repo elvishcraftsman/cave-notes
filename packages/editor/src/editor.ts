@@ -98,6 +98,8 @@ export interface EditorOptions {
   onLinkMenu?: (link: FollowableLink, event: MouseEvent) => boolean;
   /** Files dropped on the text (`pos`: the document offset under the pointer, or null). */
   onDropFiles?: (files: File[], pos: number | null) => void;
+  /** Pictures pasted with nothing else (a screenshot, an image copied from a program): kept beside the page and shown at the cursor. */
+  onPasteImages?: (images: File[], from: number, to: number) => void;
   /** a page dragged in from the page tree, the search results or the sub-page bar (its path): make a link to it at `pos` */
   onDropPage?: (path: string, pos: number | null, workspace?: string) => void;
   /** a file that is not a note, dragged in from the sub-page bar (its path in the workspace): make a link to it at `pos` */
@@ -198,7 +200,7 @@ function withoutWorkspace(o: EditorOptions): EditorOptions {
   const {
     viewBlock: _viewBlock, embed: _embed, codeRun: _codeRun, onExportTable: _onExportTable, linkStatus: _linkStatus, resolveAsset: _resolveAsset,
     wikilinkCompletions: _wikilinkCompletions, createLinkedPage: _createLinkedPage, schemaAttributes: _schemaAttributes, savedQueryNames: _savedQueryNames,
-    viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onDropPage: _onDropPage, onDropFile: _onDropFile,
+    viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onPasteImages: _onPasteImages, onDropPage: _onDropPage, onDropFile: _onDropFile,
     onRunAutomation: _onRunAutomation, onPreviewSlide: _onPreviewSlide, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
     knownNames: _knownNames,
     ...rest
@@ -420,6 +422,15 @@ export class NoteEditor {
             if (!link || /^[a-z][a-z0-9+.-]+:/i.test(link.target) || link.target.startsWith('//')) return false;
             if (!o.onLinkMenu(link, e)) return false;
             e.preventDefault();
+            return true;
+          },
+          paste: (e, view) => {
+            if (early || !o.onPasteImages || view.state.readOnly) return false;
+            const images = pastedImages(e);
+            if (images.length === 0) return false;
+            e.preventDefault();
+            const { from, to } = view.state.selection.main;
+            o.onPasteImages(images, from, to);
             return true;
           },
           dragover: (e, view) => !early && this.dragOver(e, view),
@@ -966,6 +977,15 @@ export class NoteEditor {
     this.view.focus();
   }
 
+  /** Put text in place of `from`…`to` (as they are now), leave the cursor after it and focus the editor. */
+  replaceRange(from: number, to: number, text: string): void {
+    const len = this.view.state.doc.length;
+    const a = Math.max(0, Math.min(from, len));
+    const b = Math.max(a, Math.min(to, len));
+    this.view.dispatch({ changes: { from: a, to: b, insert: text }, selection: { anchor: a + text.length }, scrollIntoView: true, userEvent: 'input.paste' });
+    this.view.focus();
+  }
+
   /** Put the cursor at the end of a link's target (the page name in `[[…]]`, the path in `[text](…)`) so it can be corrected. */
   cursorIntoLink(link: FollowableLink): void {
     const raw = this.view.state.doc.sliceString(link.from, link.to);
@@ -1134,4 +1154,24 @@ export class NoteEditor {
     this.opts.parent.removeEventListener('drop', this.hostDrop);
     this.view.destroy();
   }
+}
+
+/**
+ * The pictures of a paste that is only pictures: a screenshot, or an image copied in a program or a browser. When there is text
+ * to paste as well (cells from a spreadsheet, which also come as a picture of them; a part of a web page), the text wins.
+ */
+export function pastedImages(e: ClipboardEvent): File[] {
+  const data = e.clipboardData;
+  if (!data) return [];
+  if ((data.getData('text/plain') ?? '').trim() !== '') return [];
+  const html = data.getData('text/html') ?? '';
+  // a browser's copied image comes with HTML that is that one <img>; other HTML is text
+  if (html && html.replace(/<img\b[^>]*>|<\/?(?:meta|html|body|head|span|div|p|br)\b[^>]*>|<!--[^]*?-->|\s+/gi, '') !== '') return [];
+  const files: File[] = [];
+  for (const item of [...data.items]) {
+    if (item.kind !== 'file' || !/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(item.type)) continue;
+    const f = item.getAsFile();
+    if (f) files.push(f);
+  }
+  return files;
 }

@@ -842,3 +842,33 @@ describe('search and replace', () => {
     expect(only.pages.map((p) => p.path)).toEqual(['B.md']);
   });
 });
+
+describe('a pasted picture', () => {
+  let root: string;
+  let svc: WorkspaceService;
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'cave-paste-'));
+    await fs.writeFile(path.join(root, 'Trip.md'), '# Trip\n');
+    svc = new WorkspaceService(() => undefined, { workers: 0, watchDebounceMs: 60, moveGraceMs: 200 });
+    await svc.openWorkspace(root);
+  });
+  afterEach(async () => {
+    await svc.closeWorkspace();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it('is kept in the folder of the page, under a free name', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const b64 = Buffer.from(png).toString('base64');
+    expect(await svc.saveImage('Trip.md', 'Pasted image.png', b64)).toEqual({ path: 'Trip/Pasted image.png', rel: 'Trip/Pasted image.png' });
+    expect(await svc.saveImage('Trip.md', 'Pasted image.png', b64)).toMatchObject({ rel: 'Trip/Pasted image.1.png' });
+    expect(new Uint8Array(await fs.readFile(path.join(root, 'Trip/Pasted image.1.png')))).toEqual(png);
+  });
+
+  it('is only ever a picture, in the page’s own folder', async () => {
+    const r = await svc.saveImage('Trip.md', '../../evil.png', 'AQ==');
+    expect(r.path).toBe('Trip/evil.png');
+    await expect(svc.saveImage('Trip.md', 'run.sh', 'AQ==')).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(svc.saveImage('Trip.md', '.png', 'AQ==')).rejects.toMatchObject({ code: 'INVALID' });
+  });
+});

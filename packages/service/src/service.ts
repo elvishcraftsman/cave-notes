@@ -3141,6 +3141,33 @@ export class WorkspaceService implements WorkerApi {
     return { path: rel, rel: `${posix.basename(folder)}/${name}` };
   }
 
+  async saveImage(page: string, name: string, base64: string): Promise<{ path: string; rel: string }> {
+    const o = this.open;
+    const bytes = Buffer.from(base64, 'base64');
+    if (o.single || o.config) throw Object.assign(new Error('A file opened on its own cannot hold files.'), { code: 'NO_WORKSPACE' });
+    const ext = /\.(png|jpe?g|gif|webp|avif|bmp)$/i.exec(name)?.[0].toLowerCase();
+    // only the name, never a path, and only a picture
+    const stem = name.slice(0, ext ? -ext.length : undefined).replace(/[\/\\\u0000-\u001f:*?"<>|]+/g, ' ').replace(/^[.\s]+|\s+$/g, '').slice(0, 120);
+    if (!ext || !stem) throw Object.assign(new Error(`${name} is not the name of a picture`), { code: 'INVALID' });
+    if (bytes.byteLength > 100 * 1024 * 1024) throw Object.assign(new Error('The picture is larger than 100 MB.'), { code: 'TOO_LARGE' });
+    const p = normalizePagePath(page);
+    const folder = pageFolder(p);
+    await this.confine(folder);
+    await fs.mkdir(this.absDir(folder), { recursive: true });
+    for (let n = 0; ; n++) {
+      const file = `${stem}${n ? `.${n}` : ''}${ext}`;
+      const rel = `${folder}/${file}`;
+      try {
+        await fs.writeFile(this.absDir(rel), bytes, { flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw e;
+      }
+      this.emit('tree:changed', { parents: [p] });
+      return { path: rel, rel: `${posix.basename(folder)}/${file}` };
+    }
+  }
+
   /** Where a page is on disk. A folder without a page of its own (no file) answers with the folder itself. */
   async absolutePath(p: string): Promise<string> {
     // a file that is not a note (a picture, a PDF) has no page path to check: it is simply where it is

@@ -295,6 +295,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       ...(ctl.caps.shell ? { codeRun: { run: (req: Parameters<typeof ctl.runCodeBlock>[0]) => ctl.runCodeBlock(req), stop: () => ctl.stopCodeBlock() } } : {}),
       onLinkMenu: (link, e) => ctl.openLinkMenu(link, e),
       onDropFiles: (files, pos) => void ctl.dropFiles(files, pos),
+      onPasteImages: (images, from, to) => void ctl.pasteImages(images, from, to),
       onDropPage: (path, pos, root) => void ctl.dropPageInEditor(path, pos, root),
       onDropFile: (path, pos, root) => void ctl.dropWorkspaceFileInEditor(path, pos, root),
       ...(ctl.caps.exportDocuments ? { onExportTable: (format: 'csv' | 'xlsx' | 'ods', table: { head: string[]; rows: string[][] }) => void ctl.exportTable(format, table) } : {}),
