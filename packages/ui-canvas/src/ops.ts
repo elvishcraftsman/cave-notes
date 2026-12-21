@@ -855,12 +855,23 @@ const freePoints = (edges: readonly CanvasEdge[]): Rect[] => {
  * Put copied nodes on a canvas with new ids. Without a point they go a little below and to the right of where they were; with
  * one, they are centred on it. On a grid, the copies land on it.
  */
-export function pasteFragment(canvas: Canvas, frag: { nodes: readonly CanvasNode[]; edges: readonly CanvasEdge[] }, opts: { at?: Point; offset?: number; grid?: number; random?: () => number } = {}): { canvas: Canvas; ids: string[] } {
+export function pasteFragment(canvas: Canvas, frag: { nodes: readonly CanvasNode[]; edges: readonly CanvasEdge[] }, opts: { at?: Point; offset?: number; grid?: number; random?: () => number; view?: Rect } = {}): { canvas: Canvas; ids: string[] } {
   const box = boundsOf([...frag.nodes, ...freePoints(frag.edges)]);
   if (!box) return { canvas, ids: [] };
   const grid = opts.grid ?? 0;
   const off = opts.offset ?? 30;
-  const to = opts.at ? { x: opts.at.x - box.width / 2, y: opts.at.y - box.height / 2 } : { x: box.x + off, y: box.y + off };
+  let to = opts.at ? { x: opts.at.x - box.width / 2, y: opts.at.y - box.height / 2 } : { x: box.x + off, y: box.y + off };
+  // a step along from the originals would be out of sight (they are elsewhere, or on another canvas): in the middle of
+  // what is in view instead, each further paste a step along from there
+  const v = opts.view;
+  if (!opts.at && v) {
+    const cx = to.x + box.width / 2;
+    const cy = to.y + box.height / 2;
+    if (cx < v.x || cx > v.x + v.width || cy < v.y || cy > v.y + v.height) {
+      const more = Math.max(0, off - 30);
+      to = { x: v.x + v.width / 2 - box.width / 2 + more, y: v.y + v.height / 2 - box.height / 2 + more };
+    }
+  }
   const dx = snap(to.x, grid) - box.x;
   const dy = snap(to.y, grid) - box.y;
   return insertCopies(canvas, frag.nodes, frag.edges, dx, dy, opts.random);

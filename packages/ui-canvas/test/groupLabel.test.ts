@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { CanvasView } from '../src/view';
+import { CanvasView, plainHost } from '../src';
 
 describe('naming a group', () => {
   let view: CanvasView;
@@ -18,5 +18,24 @@ describe('naming a group', () => {
     expect(input).not.toBeNull();
     expect(getComputedStyle(input).display).not.toBe('none');
     expect(input.value).toBe('Old');
+  });
+
+  it('lies over the arrows behind (one sent to the back runs beneath it) and under those in front and the cards', () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    view = new CanvasView(parent, plainHost(() => {}), {
+      nodes: [
+        { id: 'g', type: 'group', x: 0, y: 0, width: 300, height: 200, label: 'Name' },
+        { id: 'a', type: 'text', text: 'a', x: 20, y: 20, width: 100, height: 60 },
+      ],
+      edges: [],
+    });
+    const z = (sel: string): number => Number(parent.querySelector<HTMLElement>(sel)!.style.zIndex);
+    const label = parent.querySelector('.cv-group-tabs .cv-group-label')!;
+    expect(label.textContent).toBe('Name');
+    expect(z('.cv-group-tabs')).toBeGreaterThan(z('.cv-edges:not(.cv-edges-front):not(.cv-edge-ends)'));
+    expect(z('.cv-group-tabs')).toBeGreaterThan(z('[data-node="g"]'));
+    expect(z('.cv-group-tabs')).toBeLessThan(z('[data-node="a"]'));
+    expect(z('.cv-group-tabs')).toBeLessThan(z('.cv-edges-front'));
   });
 });

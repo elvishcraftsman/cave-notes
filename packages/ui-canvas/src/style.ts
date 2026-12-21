@@ -62,7 +62,9 @@ export const CANVAS_CSS = `
 .cv-group .cv-body { pointer-events: none; padding: 0; overflow: visible; }
 .cv-group-label { position: absolute; left: 0; bottom: 100%; box-sizing: border-box; line-height: 1.4; max-width: 100%; padding: 2px 10px; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--cv-color, rgba(128,128,128,.9)) 25%, var(--editor-bg, var(--window-bg, #fff))); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; cursor: grab; }
 div.cv-group-label:empty { display: none; }
-.cv-labeling > .cv-body .cv-group-label { visibility: hidden; }
+.cv-labeling > .cv-group-label { visibility: hidden; }
+.cv-group-tabs { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.cv-group-tab { position: absolute; height: 0; }
 /* the name of a group, typed in its own tab: the same box and letters, with a caret */
 .cv-group-label-input { z-index: 4; border: 0; outline: none; color: inherit; font: inherit; font-weight: 600; cursor: text; min-width: 4em; max-width: none; box-shadow: inset 0 -2px 0 var(--accent, #3584e4); }
 .cv-handle { position: absolute; width: 10px; height: 10px; border-radius: 3px; background: var(--accent, #3584e4); border: 2px solid var(--editor-bg, #fff); box-sizing: border-box; z-index: 3; }

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Rectangle } from 'electron';
-import { type Envelope, EVENT_NAMES, MAIN_METHODS, type MainApi, type Settings, WORKER_METHODS, type WindowState, type WireError, type WorkerEvents, type WorkspaceInfo } from '../shared/api';
+import { type Envelope, EVENT_NAMES, MAIN_METHODS, type MainApi, type Settings, WORKER_METHODS, type WindowFrame, type WindowState, type WireError, type WorkerEvents, type WorkspaceInfo } from '../shared/api';
 import { cleanStyleSet, exportPage, parseDoc, parseStyleSetsYaml, renderHtml } from '@cave-notes/core-export';
 import { cleanDictionary, cleanNoteTypes, portableSettings, SettingsStore } from './settings';
 import { ignoredWorkspaces, scanForWorkspaces, scanRoots } from './scan';
@@ -94,7 +94,12 @@ interface WinInfo {
   allowClose: boolean;
   /** colour of the title bar (#rrggbb), null for the theme's own */
   header: string | null;
+  /** its size, place and whether it is maximized or full screen, kept for the next start */
+  frame?: WindowFrame;
 }
+
+/** What is kept of a window for the next start: its tabs, and its own size and state. */
+const keptOf = (i: WinInfo): WindowState => ({ tabs: i.state.tabs, activeTab: i.state.activeTab, ...(i.frame ? { frame: i.frame } : {}) });
 const wins = new Map<number, WinInfo>();
 /** A window closed this shortly before the app itself closes still belongs to the session that is ending. */
 const RECENTLY_CLOSED_MS = 30_000;
@@ -1007,7 +1012,7 @@ function persistWindows(atQuit: boolean = quitting): void {
   if (freezeWindowList) return;
   // Never replace the remembered session with "no windows": that is what is left when the last window has just been
   // closed (or the app is quitting), and that session is exactly the one to bring back at the next start.
-  const list = atQuit ? sessionAtQuit() : [...wins.values()].map((i) => ({ tabs: i.state.tabs, activeTab: i.state.activeTab }));
+  const list = atQuit ? sessionAtQuit() : [...wins.values()].map(keptOf);
   if (list.length === 0 || (!atQuit && wins.size === 0)) return;
   log.debug(`remembering ${list.length} window(s): ${list.map((w) => w.tabs.length).join('+')} tab(s)`);
   settings.set({ windows: list });
@@ -1019,8 +1024,8 @@ function persistWindows(atQuit: boolean = quitting): void {
  * Windows closed longer ago were closed on purpose and stay closed.
  */
 function sessionAtQuit(now: number = Date.now()): WindowState[] {
-  const live: WindowState[] = [...wins.values()].map((i) => ({ tabs: i.state.tabs, activeTab: i.state.activeTab }));
-  const list: WindowState[] = live.length > 0 ? live : settings.get().windows.map((w) => ({ tabs: w.tabs, activeTab: w.activeTab }));
+  const live: WindowState[] = [...wins.values()].map(keptOf);
+  const list: WindowState[] = live.length > 0 ? live : settings.get().windows.map((w) => ({ tabs: w.tabs, activeTab: w.activeTab, ...(w.frame ? { frame: w.frame } : {}) }));
   const seen = new Set(list.map((w) => JSON.stringify(w.tabs)));
   const extra = recentlyClosed
     .filter((c) => now - c.at <= RECENTLY_CLOSED_MS)
@@ -2073,13 +2078,25 @@ function buildMenu(): void {
  * Open a window showing `state`'s tabs. `from` is the window it comes from (the new one is placed a little
  * down and to the right of it, and starts at its size); `where` puts it exactly.
  */
+/** Is a good part of the window's title bar on a screen (a screen may be gone since, or set up otherwise)? */
+function onAScreen(f: { x?: number; y?: number; width: number }): boolean {
+  if (f.x === undefined || f.y === undefined) return false;
+  const top = { x: f.x + 40, y: f.y + 10, width: Math.max(1, Math.min(f.width - 80, 200)), height: 20 };
+  return screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return top.x < a.x + a.width && top.x + top.width > a.x && top.y < a.y + a.height && top.y + top.height > a.y;
+  });
+}
+
 function createWindow(state: WindowState, from: BrowserWindow | null = null, where?: Partial<Rectangle>): BrowserWindow {
   const s = settings.get();
   const t = THEMES[s.theme];
   const native = !!process.env.CAVE_NATIVE_FRAME;
   const base = from && !from.isDestroyed() ? from.getBounds() : null;
-  const size = { width: where?.width ?? base?.width ?? s.bounds?.width ?? 1280, height: where?.height ?? base?.height ?? s.bounds?.height ?? 820 };
-  const pos = where?.x !== undefined && where.y !== undefined ? { x: where.x, y: where.y } : base ? { x: base.x + 28, y: base.y + 28 } : {};
+  // a window of the last session comes back with its own size, place and state
+  const own = !from && !where ? state.frame : undefined;
+  const size = { width: where?.width ?? base?.width ?? own?.width ?? s.bounds?.width ?? 1280, height: where?.height ?? base?.height ?? own?.height ?? s.bounds?.height ?? 820 };
+  const pos = where?.x !== undefined && where.y !== undefined ? { x: where.x, y: where.y } : base ? { x: base.x + 28, y: base.y + 28 } : own?.x !== undefined && own.y !== undefined && onAScreen(own) ? { x: own.x, y: own.y } : {};
   const w = new BrowserWindow({
     ...size,
     ...pos,
@@ -2098,7 +2115,7 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
       spellcheck: true,
     },
   });
-  const info: WinInfo = { win: w, state: { tabs: state.tabs.map((x) => ({ ...x })), activeTab: state.activeTab, ...(state.files ? { files: state.files } : {}) }, allowClose: false, header: null };
+  const info: WinInfo = { win: w, state: { tabs: state.tabs.map((x) => ({ ...x })), activeTab: state.activeTab, ...(state.files ? { files: state.files } : {}) }, allowClose: false, header: null, ...(own ? { frame: { ...own } } : {}) };
   const id = w.id;
   wins.set(id, info);
   log.info(`window ${id} created with ${state.tabs.length} tab(s): ${state.tabs.map((t) => t.root).join(', ') || '(none)'}`);
@@ -2141,15 +2158,25 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
     log.warn(`a frame in the window tried to go to ${e.url.slice(0, 200)}: refused`);
   });
 
-  // Remember the size and whether the window was maximized. The size kept is the un-maximized one, so un-maximizing
-  // after a restart goes back to it. A window made from another (a dragged-out tab, a new window) does not start
-  // maximized: it is placed exactly where it was asked to be.
+  // Remember the size and whether the window was maximized or full screen: each window its own (for the next start),
+  // and the last one changed for a new window. The size kept is the un-maximized one, so un-maximizing after a restart
+  // goes back to it. A window made from another (a dragged-out tab, a new window) does not start maximized: it is placed
+  // exactly where it was asked to be.
   const rememberBounds = (): void => {
-    if (w.isDestroyed() || w.isFullScreen()) return;
+    if (w.isDestroyed()) return;
+    const full = w.isFullScreen();
     const maximized = w.isMaximized();
-    const { width, height } = maximized ? w.getNormalBounds() : w.getBounds();
+    const { x, y, width, height } = full || maximized ? w.getNormalBounds() : w.getBounds();
+    if (!width || !height) return;
+    const i = wins.get(id);
+    if (i) {
+      const was = i.frame;
+      i.frame = { width, height, x, y, ...(maximized ? { maximized: true } : {}), ...(full ? { full: true } : {}) };
+      if (JSON.stringify(was) !== JSON.stringify(i.frame) && !quitting && !freezeWindowList) persistWindows();
+    }
+    if (full) return;
     const cur = settings.get();
-    if (width && height && (cur.bounds?.width !== width || cur.bounds?.height !== height || cur.maximized !== maximized)) settings.set({ bounds: { width, height }, maximized });
+    if (cur.bounds?.width !== width || cur.bounds?.height !== height || cur.maximized !== maximized) settings.set({ bounds: { width, height }, maximized });
   };
   let boundsTimer: NodeJS.Timeout | null = null;
   const soon = (): void => {
@@ -2159,8 +2186,12 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
   w.on('resize', soon);
   w.on('maximize', soon);
   w.on('unmaximize', soon);
+  w.on('move', soon);
+  w.on('enter-full-screen', soon);
+  w.on('leave-full-screen', soon);
   w.on('close', rememberBounds);
-  if (s.maximized && !from && !where) w.maximize();
+  if (own ? own.maximized : s.maximized && !from && !where) w.maximize();
+  if (own?.full) w.setFullScreen(true);
 
   // Give the renderer a chance to save before the window goes away.
   w.on('close', (e) => {
@@ -2183,7 +2214,7 @@ function createWindow(state: WindowState, from: BrowserWindow | null = null, whe
     if (goneState && !freezeWindowList) {
       const now = Date.now();
       while (recentlyClosed.length > 0 && now - recentlyClosed[0]!.at > RECENTLY_CLOSED_MS) recentlyClosed.shift();
-      recentlyClosed.push({ state: { tabs: goneState.tabs.map((t) => ({ ...t })), activeTab: goneState.activeTab }, at: now });
+      recentlyClosed.push({ state: { tabs: goneState.tabs.map((t) => ({ ...t })), activeTab: goneState.activeTab, ...(gone?.frame ? { frame: gone.frame } : {}) }, at: now });
     }
     wins.delete(id);
     log.info(`window ${id} closed (${others} left, quitting=${quitting})`);
@@ -2402,7 +2433,7 @@ app.whenReady().then(() => {
   }, 30 * 60 * 1000).unref();
 
   // Every window of the last session comes back. Older versions had one window, whose tabs were kept in the settings.
-  let states: WindowState[] = s0.windows.map((x) => ({ tabs: x.tabs, activeTab: x.activeTab }));
+  let states: WindowState[] = s0.windows.map((x) => ({ tabs: x.tabs, activeTab: x.activeTab, ...(x.frame ? { frame: x.frame } : {}) }));
   if (states.length === 0) {
     const legacy = s0.tabs.length > 0 ? s0.tabs : s0.lastWorkspace ? [{ root: s0.lastWorkspace, path: null }] : [];
     states = [{ tabs: legacy, activeTab: s0.activeTab }];
@@ -2446,7 +2477,8 @@ app.whenReady().then(() => {
   // The list of windows is rewritten once they all exist, not after each one (that would briefly say "one window").
   freezeWindowList = true;
   for (const st of states) {
-    const w = createWindow(st, null, first ? { x: (first.getBounds().x ?? 0) + 28 * wins.size, y: (first.getBounds().y ?? 0) + 28 * wins.size } : undefined);
+    // each comes back as it was; an older session, without that, has the others stepped down from the first
+    const w = createWindow(st, null, first && !st.frame ? { x: (first.getBounds().x ?? 0) + 28 * wins.size, y: (first.getBounds().y ?? 0) + 28 * wins.size } : undefined);
     first ??= w;
   }
   freezeWindowList = false;

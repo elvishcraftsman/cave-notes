@@ -80,7 +80,7 @@ export function plainHost(onChange: (c: Canvas) => void = () => {}): CanvasHost 
   };
 }
 
-interface Rec { el: HTMLElement; shape: HTMLElement; body: HTMLElement; sig: string; mounted: Mounted | null; editing: boolean }
+interface Rec { el: HTMLElement; shape: HTMLElement; body: HTMLElement; sig: string; mounted: Mounted | null; editing: boolean; tab?: HTMLElement }
 
 /** Files a card can show as a picture. */
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
@@ -140,6 +140,8 @@ export class CanvasView {
   private readonly endSvg: SVGSVGElement;
   /** the arrows brought to the front: over every card */
   private readonly frontSvg: SVGSVGElement;
+  /** the layer of the groups' name tabs */
+  private readonly tabs: HTMLElement;
   private readonly frontLayer: SVGGElement;
   private readonly overlay: HTMLElement;
   private readonly toolbar: HTMLElement;
@@ -223,7 +225,10 @@ export class CanvasView {
     this.rubberEl = d.createElement('div');
     this.rubberEl.className = 'cv-rubber';
     this.rubberEl.hidden = true;
-    this.world.append(this.svg, this.frontSvg, this.endSvg);
+    // the name tabs of the groups: over the arrows (that may run through them) and beneath the cards
+    this.tabs = d.createElement('div');
+    this.tabs.className = 'cv-group-tabs';
+    this.world.append(this.svg, this.tabs, this.frontSvg, this.endSvg);
     this.root.append(this.world, this.rubberEl, this.toolbar, this.overlay, this.palette());
     if (opts.zoomBar !== false) this.root.append(this.zoomControls());
     parent.append(this.root);
@@ -563,7 +568,9 @@ export class CanvasView {
     [...groups].sort((a, b) => b.width * b.height - a.width * a.height).forEach((g, i) => zOf.set(g.id, i + 1));
     // the arrows lie above every group and beneath every card: an arrow inside a group (whenever either was made) can be picked
     this.svg.style.zIndex = String(groups.length + 1);
-    let order = groups.length + 1;
+    // the groups' names lie above those arrows: an arrow sent to the back runs beneath them (one in front, over them)
+    this.tabs.style.zIndex = String(groups.length + 2);
+    let order = groups.length + 2;
     for (const n of this.canvas.nodes) if (n.type !== 'group') zOf.set(n.id, ++order);
     this.frontSvg.style.zIndex = String(order + 1);
     this.endSvg.style.zIndex = String(order + 2);
@@ -635,6 +642,7 @@ export class CanvasView {
       if (seen.has(id)) continue;
       rec.mounted?.destroy();
       rec.el.remove();
+      rec.tab?.remove();
       this.els.delete(id);
     }
     this.drawEdges();
@@ -669,25 +677,41 @@ export class CanvasView {
     }
     const sig = this.nodeSig(n) + (n.type === 'file' ? `/${isExpanded(n)}` : '');
     if (sig === rec.sig) {
-      if (n.type === 'group') this.groupLabel(n, rec.body);
+      if (n.type === 'group') this.groupLabel(n, rec);
       return;
     }
     rec.sig = sig;
     rec.body.replaceChildren();
     if (n.type === 'file') this.host.fillFile(rec.body, n, isExpanded(n));
     else if (n.type === 'link') this.host.fillLink(rec.body, n);
-    else this.groupLabel(n, rec.body);
+    else this.groupLabel(n, rec);
   }
 
-  private groupLabel(n: CanvasNode, body: HTMLElement): void {
+  /**
+   * The name of a group, in its tab on top of the group: drawn in the layer of the tabs (over the arrows), at the group's
+   * place and width, with its colour, and picked like the group itself.
+   */
+  private groupLabel(n: CanvasNode, rec: Rec): void {
     if (n.type !== 'group') return;
     const label = typeof n.label === 'string' ? n.label : '';
-    let el = body.querySelector<HTMLElement>('.cv-group-label');
-    if (!el) {
-      el = body.ownerDocument.createElement('div');
+    let tab = rec.tab;
+    if (!tab) {
+      tab = this.world.ownerDocument.createElement('div');
+      tab.dataset.tab = n.id;
+      const el = this.world.ownerDocument.createElement('div');
       el.className = 'cv-group-label';
-      body.replaceChildren(el);
+      tab.append(el);
+      this.tabs.append(tab);
+      rec.tab = tab;
     }
+    tab.className = `cv-group-tab${this.selection.has(n.id) ? ' cv-selected' : ''}${this.labeling === n.id ? ' cv-labeling' : ''}`;
+    tab.style.left = `${n.x}px`;
+    tab.style.top = `${n.y}px`;
+    tab.style.width = `${n.width}px`;
+    const color = rec.el.style.getPropertyValue('--cv-color');
+    if (color) tab.style.setProperty('--cv-color', color);
+    else tab.style.removeProperty('--cv-color');
+    const el = tab.querySelector<HTMLElement>('.cv-group-label')!;
     if (el.textContent !== label) el.textContent = label;
   }
 
@@ -1297,6 +1321,14 @@ export class CanvasView {
     }
   }
 
+  /** The part of the canvas in view. */
+  private inView(): Rect {
+    const s = this.size();
+    const a = toCanvasPoint(this.vp, { x: 0, y: 0 });
+    const b = toCanvasPoint(this.vp, { x: s.width || 800, y: s.height || 600 });
+    return { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
+  }
+
   private centre(): Point {
     const s = this.size();
     return toCanvasPoint(this.vp, { x: s.width / 2 || 400, y: s.height / 2 || 300 });
@@ -1400,7 +1432,7 @@ export class CanvasView {
       // pasting again and again without a place: each copy a step further along
       this.pasteRun = this.pasteRun.json === json ? { json, n: this.pasteRun.n + 1 } : { json, n: 1 };
       const step = this.grid > 0 ? this.grid : 30;
-      const r = pasteFragment(this.canvas, frag, at ? { at, grid: this.grid } : { offset: step * this.pasteRun.n, grid: this.grid });
+      const r = pasteFragment(this.canvas, frag, at ? { at, grid: this.grid } : { offset: step * this.pasteRun.n, grid: this.grid, view: this.inView() });
       if (r.ids.length === 0) return false;
       this.selection = new Set(r.ids);
       this.commit(r.canvas);
@@ -1701,7 +1733,8 @@ export class CanvasView {
     if (!t || !t.closest) return {};
     const handle = t.closest<HTMLElement>('[data-handle]')?.dataset.handle;
     const port = t.closest<HTMLElement>('[data-port]')?.dataset.port as Side | undefined;
-    const node = t.closest<HTMLElement>('[data-node]')?.dataset.node;
+    // a group's name tab (in a layer of its own) picks up its group
+    const node = t.closest<HTMLElement>('[data-node]')?.dataset.node ?? t.closest<HTMLElement>('[data-tab]')?.dataset.tab;
     const edge = t.closest<SVGElement>('[data-edge]')?.dataset.edge;
     const end = t.closest<SVGElement>('[data-end]')?.dataset.end as 'from' | 'to' | undefined;
     return { node, edge, handle, port, end };
@@ -2032,8 +2065,10 @@ export class CanvasView {
   private editGroupLabel(id: string): void {
     const n = nodeById(this.canvas, id);
     if (!n || n.type !== 'group' || this.readOnly) return;
-    const el = this.els.get(id)?.el;
-    if (!el) return;
+    const rec = this.els.get(id);
+    if (!rec) return;
+    this.groupLabel(n, rec);
+    const el = rec.tab!;
     // typed in the group's own name tab, where the name shows
     const input = this.labelInput('cv-group-label cv-group-label-input', typeof n.label === 'string' ? n.label : '', 'Name of the group');
     this.editLabel(id, input, el, (v) => this.commit(updateNode(this.canvas, id, { label: v === '' ? undefined : v })));

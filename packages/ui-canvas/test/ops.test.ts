@@ -210,6 +210,20 @@ describe('geometry', () => {
     expect(r.canvas.edges[1]).toMatchObject({ id: r.ids[0], fromX: 130, fromY: 80, toX: 330, toY: 80 });
   });
 
+  it('pasted with no place, out of sight of the view (copied far off, or from another canvas): in the middle of the view', () => {
+    const frag = { nodes: [{ id: 'a', type: 'text' as const, text: '', x: 5000, y: 4000, width: 100, height: 60 }], edges: [] };
+    const empty: C.Canvas = { nodes: [], edges: [] };
+    const view = { x: -400, y: -300, width: 800, height: 600 };
+    const r = C.pasteFragment(empty, frag, { offset: 30, view, random: seq() });
+    expect(r.canvas.nodes[0]).toMatchObject({ x: -50, y: -30 });
+    // pasted again: a step along from there
+    const r2 = C.pasteFragment(r.canvas, frag, { offset: 60, view, random: seq() });
+    expect(r2.canvas.nodes[1]).toMatchObject({ x: -20, y: 0 });
+    // in sight: a step along from the originals, as before
+    const near = C.pasteFragment(empty, { nodes: [{ ...frag.nodes[0]!, x: 0, y: 0 }], edges: [] }, { offset: 30, view, random: seq() });
+    expect(near.canvas.nodes[0]).toMatchObject({ x: 30, y: 30 });
+  });
+
   it('a free arrow moves, and its ends can be put on a card and taken off again', () => {
     const c: C.Canvas = { nodes: [{ id: 'a', type: 'text', text: '', x: 0, y: 0, width: 100, height: 100 }], edges: [] };
     const r = C.addFreeEdge(c, { x: 200, y: 0 }, { x: 300, y: 0 }, { random: seq() });

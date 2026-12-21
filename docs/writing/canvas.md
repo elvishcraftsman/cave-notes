@@ -52,7 +52,7 @@ There are four kinds of cards.
 | Resize | drag a handle at a corner or side |
 | Snap to a grid | the **⊞** button on the left turns snapping on and off while you move and resize. The grid is the dots of the background: a card you drag or resize lands on the dots or halfway between them. The button remembers how you left it |
 | Duplicate, delete | **Ctrl+D**; **Delete** |
-| Bring to the front, send to the back | right-click ▸ **Bring to Front** / **Bring Forward** / **Send Backward** / **Send to Back** (`Ctrl+]` / `Ctrl+Shift+]` / `Ctrl+Shift+[` / `Ctrl+[`). Cards are drawn in the order of the file, later ones on top. Arrows are drawn beneath the cards and above the groups; **Bring to Front** on an arrow puts it over the cards (a field `front`), **Send to Back** beneath them again, and **Bring Forward** / **Send Backward** step it past one arrow at a time (and over or under the cards from the last one) |
+| Bring to the front, send to the back | right-click ▸ **Bring to Front** / **Bring Forward** / **Send Backward** / **Send to Back** (`Ctrl+]` / `Ctrl+Shift+]` / `Ctrl+Shift+[` / `Ctrl+[`). Cards are drawn in the order of the file, later ones on top. Arrows are drawn beneath the cards and above the groups, but beneath the groups' names; **Bring to Front** on an arrow puts it over the cards and group names (a field `front`), **Send to Back** beneath them again, and **Bring Forward** / **Send Backward** step it past one arrow at a time (and over or under the cards from the last one) |
 
 ### Aligning cards
 

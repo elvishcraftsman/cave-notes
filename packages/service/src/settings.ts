@@ -313,7 +313,14 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
   v.noteExts = nt.exts;
   v.noteCreate = nt.create;
   v.windows = (Array.isArray(v.windows) ? v.windows : [])
-    .map((w) => ({ tabs: goodTabs(w?.tabs), activeTab: Number.isInteger(w?.activeTab) ? w.activeTab : 0 }))
+    .map((w) => {
+      const f = w?.frame;
+      const n = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+      const frame = f && n(f.width) && n(f.height) && f.width > 0 && f.height > 0
+        ? { width: Math.round(f.width), height: Math.round(f.height), ...(n(f.x) && n(f.y) ? { x: Math.round(f.x), y: Math.round(f.y) } : {}), ...(f.maximized === true ? { maximized: true } : {}), ...(f.full === true ? { full: true } : {}) }
+        : null;
+      return { tabs: goodTabs(w?.tabs), activeTab: Number.isInteger(w?.activeTab) ? w.activeTab : 0, ...(frame ? { frame } : {}) };
+    })
     .filter((w) => w.tabs.length > 0);
   return v;
 }

@@ -736,6 +736,18 @@ export interface WindowState {
   files?: string[];
   /** the window was made for a tab just opened or pulled out of another window: it starts the way the workspace says (not a restored session) */
   fresh?: boolean;
+  /** where the window was and how it was shown, so each window comes back as it was */
+  frame?: WindowFrame;
+}
+
+/** A window's size (un-maximized), its place where known, and whether it was maximized or full screen. */
+export interface WindowFrame {
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  maximized?: boolean;
+  full?: boolean;
 }
 
 /** What a folder or file handed to the running app (command line, "open with") opens in. */
