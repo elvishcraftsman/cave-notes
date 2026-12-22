@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_STYLES, cleanStyleSet, countWords, exportPage, parseDoc, renderHtml } from '../src/index';
-import { separateNumberedLists } from '../src/doc';
+import { separateNumberedLists, separateReturnedLines } from '../src/doc';
 
 const SAMPLE = `---
 status: draft
@@ -532,5 +532,35 @@ describe('numbered lists that follow a line of text', () => {
     expect(separateNumberedLists('```\ntext\n3. not a list\n```')).toBe('```\ntext\n3. not a list\n```');
     expect(separateNumberedLists('1. one\n2. two\n3. three')).toBe('1. one\n2. two\n3. three');
     expect(separateNumberedLists('- item\n  more text\n  3. nested')).toBe('- item\n  more text\n  3. nested');
+  });
+});
+
+describe('a line back at an item after a list nested in it', () => {
+  it('is a paragraph of the outer item, not more of the nested one', () => {
+    const blocks = parseDoc('1. one\n   - sub\n   back in one\n');
+    const list = blocks[0]!;
+    if (list.t !== 'list') throw new Error('not a list');
+    const kinds = list.items[0]!.blocks.map((b) => b.t);
+    expect(kinds).toEqual(['para', 'list', 'para']);
+    const sub = list.items[0]!.blocks[1]!;
+    expect(sub.t === 'list' ? sub.items[0]!.blocks.length : 0).toBe(1);
+  });
+  it('leaves lazy lines that are not indented, and code, alone', () => {
+    expect(separateReturnedLines('1. one\n   - sub\nmore')).toBe('1. one\n   - sub\nmore');
+    expect(separateReturnedLines('1. one\n   more')).toBe('1. one\n   more');
+    expect(separateReturnedLines('1. one\n   - sub\n   back')).toBe('1. one\n   - sub\n\n   back');
+    expect(separateReturnedLines('```\n1. one\n   - sub\n   back\n```')).toBe('```\n1. one\n   - sub\n   back\n```');
+  });
+});
+
+describe('a `::: name` line that nothing closes', () => {
+  it('is text, and the list after it keeps its levels', () => {
+    const blocks = parseDoc('1. One\n   ::: slide\n   Jesus\n2. Two\n   a. sub\n');
+    const list = blocks[0]!;
+    if (list.t !== 'list') throw new Error('not a list');
+    expect(list.items).toHaveLength(2);
+    const two = list.items[1]!.blocks;
+    expect(two.map((b) => b.t)).toEqual(['para', 'list']);
+    expect(JSON.stringify(list.items[0])).toContain('::: slide');
   });
 });

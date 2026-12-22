@@ -3,7 +3,7 @@ import { abbreviationsIn } from './abbreviations';
 import { FootnoteDefWidget, FootnoteRefWidget, footnoteDisplay, footnoteScanOf } from './footnotes';
 import { markerWidth } from './listWidth';
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, Facet, StateEffect, type Range } from '@codemirror/state';
+import { countColumn, type EditorState, type Extension, Facet, StateEffect, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 import { blockWidgets } from './blocks';
@@ -209,6 +209,8 @@ export function computeDecorations(
     const n = doc.lineAt(pos).number;
     return sel.some((r) => doc.lineAt(r.from).number <= n && doc.lineAt(r.to).number >= n);
   };
+  /** The lines an item has laid out (see decorateListItem). */
+  const itemLines = new Set<number>();
   const add = (d: Decoration, from: number, to?: number): void => {
     out.push(to === undefined ? d.range(from) : d.range(from, to));
   };
@@ -402,6 +404,7 @@ export function computeDecorations(
 
     wikilinks(range.from, range.to);
     pageBreaks(range.from, range.to);
+    spacesInLists(range.from, range.to);
     abbreviations(range.from, range.to);
   }
 
@@ -437,6 +440,51 @@ export function computeDecorations(
       if (full) hide(ln.from, ln.to);
     }
     run(doc.line(last).to);
+  }
+
+  /** The column the text of an item starts at (a tab counting to the next multiple of 4). */
+  function textColumn(item: SyntaxNode): number | null {
+    const markNode = item.getChild('ListMark');
+    if (!markNode) return null;
+    const ln = doc.lineAt(markNode.from);
+    let e = markNode.to;
+    while (e < ln.to && doc.sliceString(e, e + 1) === ' ') e++;
+    const markCol = countColumn(ln.text.slice(0, markNode.from - ln.from), 4);
+    const len = markNode.to - markNode.from;
+    return e === markNode.to ? markCol + len + 1 : Math.min(markCol + (e - markNode.from), markCol + len + 4);
+  }
+
+  /**
+   * A line of only spaces under a list item (what is left when Backspace takes a marker away, or Enter is pressed on an item's
+   * text) is laid out at the item's text: the item whose text it reaches, the innermost. Typing on it then starts where the
+   * text will stand.
+   */
+  function spacesInLists(from: number, to: number): void {
+    for (let n = doc.lineAt(from).number; n <= doc.lineAt(Math.max(from, to - 1)).number; n++) {
+      if (itemLines.has(n)) continue;
+      const ln = doc.line(n);
+      if (!/^[ \t]+$/.test(ln.text)) continue;
+      const col = countColumn(ln.text, 4);
+      // the line with something on it above (not far)
+      let above: { from: number; text: string } | null = null;
+      for (let k = n - 1; k >= Math.max(1, n - 50) && !above; k--) {
+        const l = doc.line(k);
+        if (l.text.trim() !== '') above = l;
+      }
+      if (!above) continue;
+      const lead = /^[ \t]*/.exec(above.text)![0].length;
+      let item: SyntaxNode | null = null;
+      for (let x: SyntaxNode | null = tree.resolveInner(above.from + lead, 1); x; x = x.parent) {
+        if (x.name !== 'ListItem') continue;
+        const c = textColumn(x);
+        if (c !== null && c <= col) { item = x; break; }
+      }
+      if (!item) continue;
+      let pad = markerWidth(item);
+      for (let p = item.parent; p; p = p.parent) if (p.name === 'ListItem') pad += markerWidth(p);
+      add(Decoration.line({ class: 'cm-li', attributes: { style: `padding-left:${Math.round(pad * 100) / 100}em;` } }), ln.from);
+      add(mark('cm-list-indent'), ln.from, ln.to);
+    }
   }
 
   /** A line of `+++` is a page break (the exports start a new page there): drawn as a dashed rule, plain text on the line being edited. */
@@ -490,8 +538,13 @@ export function computeDecorations(
     const w = widthOf(node);
     const em = (n: number): string => `${Math.round(n * 100) / 100}em`;
     const first = doc.lineAt(markNode.from);
-    const nested = node.getChild('BulletList') ?? node.getChild('OrderedList');
-    const lastNumber = Math.max(first.number, nested ? doc.lineAt(nested.from).number - 1 : doc.lineAt(Math.max(node.from, node.to - 1)).number);
+    // every line of the item but those of the lists nested in it (which their own items lay out): the text after a nested
+    // list, back at the item's own indent, lines up with the item's text again
+    const lastNumber = Math.max(first.number, doc.lineAt(Math.max(node.from, node.to - 1)).number);
+    const inNested = new Set<number>();
+    for (const list of [...node.getChildren('BulletList'), ...node.getChildren('OrderedList')]) {
+      for (let k = doc.lineAt(list.from).number; k <= doc.lineAt(Math.max(list.from, list.to - 1)).number; k++) inNested.add(k);
+    }
     // the column of the item's text: in a code block of the item, the spaces up to it are the list's, the rest the code's own
     const textStart = (() => {
       let e = markNode.to;
@@ -500,6 +553,8 @@ export function computeDecorations(
       return e === markNode.to ? markCol + (markNode.to - markNode.from) + 1 : Math.min(e - first.from, markCol + (markNode.to - markNode.from) + 4);
     })();
     for (let n = first.number; n <= lastNumber; n++) {
+      if (inNested.has(n)) continue;
+      itemLines.add(n);
       const ln = doc.line(n);
       const isFirst = n === first.number;
       const lead = /^[ \t]+/.exec(ln.text)?.[0].length ?? 0;

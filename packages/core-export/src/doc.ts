@@ -180,6 +180,7 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
   // for each open block, whether it is a `::: table` block (whose table's cells of only `<` or `^` join others)
   const tableDivs: boolean[] = [];
   let move: ((line: string) => string) | null = null;
+  const unclosed = unclosedDivs(text);
   const lines = text.split('\n').map((raw, i) => {
     const line = move !== null && divDepth > 0 ? move(raw) : raw;
     const f = /^[ \t]*(`{3,}|~{3,})/.exec(line);
@@ -211,7 +212,7 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
       const levels = tocLevels(line);
       return `${lead}${levels ? `<!--cn-toc ${levels}-->` : '<!--cn-toc-->'}`;
     }
-    const d = fenceOk ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
+    const d = fenceOk && !unclosed.has(i) ? /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line) : null;
     if (d) {
       if (d[2] === '') return `${lead}<!--cn-end-->`;
       let lead2 = lead;
@@ -249,6 +250,33 @@ function shadow(text: string): { text: string; markers: Map<number, Marker> } {
     return m[1]! + String(mk.value === 1 ? 1 : 2).padEnd(len, '1') + m[2]!.slice(-1) + line.slice(m[1]!.length + m[2]!.length);
   });
   return { text: lines.join('\n'), markers };
+}
+
+/**
+ * The lines (0-based) of the `::: name` lines that nothing closes: text, not blocks (as in Pandoc, and as the editor shows
+ * them), so they do not take in the rest of the page. Code blocks are skipped.
+ */
+function unclosedDivs(text: string): Set<number> {
+  const stack: Array<{ len: number; line: number }> = [];
+  let fence: string | null = null;
+  text.split('\n').forEach((line, i) => {
+    const f = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+    if (f) fence = fence === null ? f[1]![0]! : fence === f[1]![0] ? null : fence;
+    if (fence !== null || f) return;
+    const many = /^[ \t]*(:{3,}(?:[ \t]+:{3,})+)[ \t]*$/.exec(line);
+    if (many) {
+      stack.length = Math.max(0, stack.length - many[1]!.split(/[ \t]+/).length);
+      return;
+    }
+    const d = /^[ \t]*(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/.exec(line);
+    if (!d) return;
+    if (d[2] === '') {
+      const at = stack.map((s) => s.len).lastIndexOf(d[1]!.length);
+      if (at >= 0) stack.length = at;
+      else if (stack.length) stack.length -= 1;
+    } else stack.push({ len: d[1]!.length, line: i });
+  });
+  return new Set(stack.map((s) => s.line));
 }
 
 /** Stand-ins for a table cell of only `<` or `^` in a `::: table` block, which joins the cell before it or above it (see `blocks`). */
@@ -717,6 +745,61 @@ export function separateNumberedLists(markdown: string): string {
   return out.join('\n');
 }
 
+/**
+ * A line indented to an item's text right under a line of an item nested in it is back in the outer item (as the editor shows
+ * it), not more of the nested item's paragraph as Markdown's lazy lines would have it: a blank line is put before it.
+ */
+export function separateReturnedLines(markdown: string): string {
+  const lines = markdown.split('\n');
+  const out: string[] = [];
+  let fence: string | null = null;
+  let front = lines[0] !== undefined && /^---[ \t]*$/.test(lines[0]) && lines.slice(1).some((l) => /^(---|\.\.\.)[ \t]*$/.test(l));
+  // the items open at this line: the columns of their markers and of their text
+  const items: Array<{ mark: number; text: number }> = [];
+  const colOf = (lead: string): number => {
+    let c = 0;
+    for (const ch of lead) c = ch === '\t' ? c + 4 - (c % 4) : c + 1;
+    return c;
+  };
+  lines.forEach((line, i) => {
+    if (front) {
+      if (i > 0 && /^(---|\.\.\.)[ \t]*$/.test(line)) front = false;
+      out.push(line);
+      return;
+    }
+    const f = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+    if (f || fence !== null) {
+      if (f && fence === null) fence = f[1]![0]!;
+      else if (f && f[1]![0] === fence) fence = null;
+      out.push(line);
+      return;
+    }
+    if (line.trim() === '') {
+      out.push(line);
+      return;
+    }
+    const lead = /^[ \t]*/.exec(line)![0];
+    const col = colOf(lead);
+    const item = /^([ \t]*)([-*+]|\d{1,9}[.)]|[A-Za-z]{1,8}[.)])([ \t]+)\S/.exec(line);
+    if (item) {
+      while (items.length > 0 && items[items.length - 1]!.text > col) items.pop();
+      const spaces = colOf(item[1]! + item[2]! + item[3]!) - colOf(item[1]! + item[2]!);
+      items.push({ mark: col, text: col + item[2]!.length + Math.min(spaces, 4) });
+      out.push(line);
+      return;
+    }
+    const inner = items[items.length - 1];
+    if (inner && inner.text > col) {
+      while (items.length > 0 && items[items.length - 1]!.text > col) items.pop();
+      const prev = out[out.length - 1];
+      // back at the text of an item further out, right under a line of the nested one
+      if (items.length > 0 && prev !== undefined && prev.trim() !== '') out.push('');
+    }
+    out.push(line);
+  });
+  return out.join('\n');
+}
+
 type HeadingBlock = Extract<Block, { t: 'heading' }>;
 
 /** Every heading of a document, in order, and each table of contents with the heading right above it. */
@@ -786,7 +869,7 @@ export function parseDoc(markdown: string, opts: { splitImages?: boolean; /** pi
     source = source.split('\n').filter((_l, i) => !gone.has(i)).join('\n');
   }
   abbreviations = abbreviationMatcher(opts.whole?.abbreviations ?? own.terms);
-  const clean = separateNumberedLists(source).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  const clean = separateReturnedLines(separateNumberedLists(source)).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
   // a page that begins with a horizontal rule is not front matter: the rule needs a closing fence and a non-blank line after it
   const lead = /^---[ \t]*\n([^\n]*)/.exec(clean);
   const hasFence = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/.test(clean);

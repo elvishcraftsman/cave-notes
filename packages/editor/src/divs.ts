@@ -1,5 +1,6 @@
 import { type Extension, Prec, type Range, StateField, type EditorState, type Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
+import type { SyntaxNode } from '@lezer/common';
 import { Decoration, type DecorationSet, EditorView, keymap, type Command, WidgetType } from '@codemirror/view';
 
 /**
@@ -82,7 +83,7 @@ export function divClasses(spec: string): string[] {
   return out;
 }
 
-const cache = new WeakMap<Text, DivLine[]>();
+const cache = new WeakMap<Text, { lines: DivLine[]; unclosed: ReadonlySet<number> }>();
 
 /** Every line that belongs to a div, outside fenced code. */
 export function divLines(state: EditorState): DivLine[] {
@@ -91,14 +92,36 @@ export function divLines(state: EditorState): DivLine[] {
 
 /** The same, for a document. */
 export function divLinesOf(doc: Text): DivLine[] {
+  return scanned(doc).lines;
+}
+
+/** The lines (1-based) of the opening fences that nothing closes: text, not blocks. */
+export function unclosedFencesOf(doc: Text): ReadonlySet<number> {
+  return scanned(doc).unclosed;
+}
+
+function scanned(doc: Text): { lines: DivLine[]; unclosed: ReadonlySet<number> } {
   let out = cache.get(doc);
   if (!out) cache.set(doc, (out = scan(doc)));
   return out;
 }
 
-function scan(doc: Text): DivLine[] {
+/**
+ * The lines of the page's `::: name` blocks. An opening fence that nothing closes is not a block (it is text, as in Pandoc):
+ * otherwise it would take in the rest of the page, lists and all, and the list commands would read those lists wrongly.
+ */
+function scan(doc: Text): { lines: DivLine[]; unclosed: ReadonlySet<number> } {
+  const unclosed = new Set<number>();
+  for (;;) {
+    const { lines, open } = scanOnce(doc, unclosed);
+    if (open.length === 0) return { lines, unclosed };
+    for (const n of open) unclosed.add(n);
+  }
+}
+
+function scanOnce(doc: Text, unclosed: ReadonlySet<number>): { lines: DivLine[]; open: number[] } {
   const out: DivLine[] = [];
-  const stack: Array<{ len: number; classes: string[] }> = [];
+  const stack: Array<{ len: number; classes: string[]; line: number }> = [];
   let code: string | null = null;
   // the column the text of the last list item starts at (null: not in a list): a fence indented that far is the item's
   let itemCol: number | null = null;
@@ -150,9 +173,9 @@ function scan(doc: Text): DivLine[] {
           stack.length = at;
           continue;
         }
-      } else {
+      } else if (!unclosed.has(n)) {
         if (!stack.length) outer = { fence: lead, item: itemCol, marker: markerCol, itemLine, owned: itemCol !== null && lead > markerCol };
-        stack.push({ len, classes: divClasses(spec) });
+        stack.push({ len, classes: divClasses(spec), line: n });
         out.push({ ...outer,  line: n, kind: 'open', classes: [], cont: false, depth: stack.length, opens: stack[stack.length - 1]!.classes });
         continue;
       }
@@ -163,7 +186,7 @@ function scan(doc: Text): DivLine[] {
       body(n, text.trim() !== '' && !!prev && prev.line === n - 1 && prev.kind === 'body' && above.trim() !== '');
     }
   }
-  return out;
+  return { lines: out, open: stack.map((s) => s.line) };
 }
 
 /** The step between the frames of blocks in blocks, and the room between a frame and the text, in the text's font size. */
@@ -292,11 +315,33 @@ export const divEnter: Command = (view) => {
   return true;
 };
 
+/**
+ * Enter at the end of a `::: name` line that nothing closes yet: the block's closing `:::` goes in under it, with an empty
+ * line between for the cursor, at the fence's indent (so a block typed under a list item is that item's, whole).
+ */
+export const divOpenEnter: Command = (view) => {
+  const { state } = view;
+  if (state.selection.ranges.length !== 1 || !state.selection.main.empty) return false;
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  if (head !== line.to) return false;
+  const f = FENCE.exec(line.text);
+  if (!f || f[3] === '' || !/^:{3,}[ \t]*\S/.test(line.text.trimStart())) return false;
+  if (!unclosedFencesOf(state.doc).has(line.number)) return false;
+  // not in a code block
+  for (let n: SyntaxNode | null = syntaxTree(state).resolveInner(line.from + f[1]!.length, 1); n; n = n.parent) {
+    if (n.name === 'FencedCode' || n.name === 'CodeBlock') return false;
+  }
+  const pad = f[1]!;
+  view.dispatch({ changes: { from: head, insert: `\n${pad}\n${pad}${f[2]}` }, selection: { anchor: head + 1 + pad.length }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+};
+
 /** The fenced blocks: their frames, styles and Enter; with `slidePreview`, a button on each `::: slide` block that previews it. */
 export function divs(opts: { slidePreview?: boolean } = {}): Extension {
   const previews = !!opts.slidePreview;
   return [
-    Prec.highest(keymap.of([{ key: 'Enter', run: divEnter }])),
+    Prec.highest(keymap.of([{ key: 'Enter', run: divOpenEnter }, { key: 'Enter', run: divEnter }])),
     StateField.define<DecorationSet>({
       create: (s) => build(s, previews),
       update: (v, tr) => (tr.docChanged ? build(tr.state, previews) : v),

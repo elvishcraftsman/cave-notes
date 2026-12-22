@@ -90,7 +90,7 @@ In the app: the main menu's **Help** (or `Ctrl+/`, or `F1`) → **Keyboard short
 | `Ctrl+Shift+E` | Export the page |
 | `Ctrl+Shift+L` | Light or dark theme |
 
-**Markdown source.** The button at the top right of a Markdown page (`</>`) shows the page as its source: the Markdown as plain text, coloured but with nothing hidden or drawn, as in a code editor. The button (now a page) goes back. Each page stays in the view you left it in until the app is closed. Long lines wrap by default; this is a setting of its own (**Preferences → Wrap long lines of Markdown source**), separate from the wrapping of code blocks, and while the source is shown `Alt+Z` changes only it.
+**Markdown source.** The button at the top right of a Markdown page (`</>`) shows the page as its source: the Markdown as plain text, coloured but with nothing hidden or drawn, as in a code editor. The button (now a page) goes back. Each page stays in the view you left it in until the app is closed. Switching keeps what can be undone: `Ctrl+Z` goes on back through changes made in either view. Long lines wrap by default; this is a setting of its own (**Preferences → Wrap long lines of Markdown source**), separate from the wrapping of code blocks, and while the source is shown `Alt+Z` changes only it.
 
 **Find bar.** It shows how many matches there are and which one is selected ("3 of 12"); typing jumps to the first match at or after the cursor, and Enter / Shift+Enter step through them. The × or Esc closes it.
 

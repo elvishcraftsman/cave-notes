@@ -1,7 +1,7 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { shadowInput } from './listMarkers';
 import { type Extension, Text } from '@codemirror/state';
-import { divLinesOf } from './divs';
+import { divLinesOf, unclosedFencesOf } from './divs';
 import type { BlockContext, InlineContext, Line, MarkdownConfig } from '@lezer/markdown';
 
 const CLOSING = /^(---|\.\.\.)[ \t]*$/m;
@@ -121,6 +121,30 @@ const NumberedListInterrupts: MarkdownConfig = {
   ],
 };
 
+/**
+ * A line indented to the text of an item, right under a line of an item nested in it, is back in the outer item (a paragraph
+ * of its own there), not more of the nested item's text, as CommonMark's lazy continuation would have it:
+ *
+ *     1. one
+ *        - two
+ *        more of one
+ */
+const BackToItem: MarkdownConfig = {
+  parseBlock: [
+    {
+      name: 'BackToItem',
+      parse: () => false,
+      endLeaf(cx, line) {
+        // the line is lazy (it does not reach the innermost open block) but it does reach an item further out
+        const depth = (line as unknown as { depth: number }).depth;
+        if (depth >= cx.depth || depth < 1) return false;
+        // at that item's text (or a space past it): one indented more is nearer the nested item's, and stays its text
+        return cx.parentType(depth - 1).name === 'ListItem' && line.indent - line.baseIndent <= 1;
+      },
+    },
+  ],
+};
+
 const TABLE_START = /^[^\n]*\|[^\n]*\n[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*(?:\n|$)/;
 
 /**
@@ -169,11 +193,14 @@ interface DivInfo {
   owned: Map<number, number>;
   plain: Set<number>;
   cut: Set<number>;
+  /** the starts of opening fences that nothing closes: text, not fences */
+  text: Set<number>;
 }
 
 function divInfo(text: string): DivInfo {
   const doc = Text.of(text.split('\n'));
-  const info: DivInfo = { owned: new Map(), plain: new Set(), cut: new Set() };
+  const info: DivInfo = { owned: new Map(), plain: new Set(), cut: new Set(), text: new Set() };
+  for (const n of unclosedFencesOf(doc)) info.text.add(doc.line(n).from);
   const presentation = /^---[ \t]*\n(?:[^\n]*\n)*?presentation:[ \t]*(?:true|yes)[ \t]*\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text);
   if (presentation) {
     const after = doc.lineAt(presentation[0].length - (presentation[0].endsWith('\n') ? 1 : 0)).number;
@@ -205,6 +232,7 @@ const DivFence: MarkdownConfig = {
       before: 'HorizontalRule',
       parse(cx: BlockContext, ln: Line): boolean {
         if (ln.indent - ln.baseIndent >= 4 || !FENCE_LINE.test(ln.text.slice(ln.pos))) return false;
+        if (infoOf(cx)?.text.has(lineStartOf(cx))) return false; // an opening fence that nothing closes is text
         const from = cx.lineStart + ln.pos;
         const to = cx.lineStart + ln.text.length;
         cx.nextLine();
@@ -213,7 +241,7 @@ const DivFence: MarkdownConfig = {
       },
       endLeaf(cx, line) {
         const t = line.text.slice(line.pos);
-        if (FENCE_LINE.test(t)) return true;
+        if (FENCE_LINE.test(t)) return !infoOf(cx)?.text.has(lineStartOf(cx));
         // a `---` that cuts a slide is not a heading's underline
         return DASHES.test(t) && !!infoOf(cx)?.cut.has(lineStartOf(cx));
       },
@@ -223,7 +251,7 @@ const DivFence: MarkdownConfig = {
 
 /** GitHub-flavoured Markdown plus frontmatter. */
 export function markdownSupport(): Extension {
-  const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, PageBreak, DivFence], addKeymap: true });
+  const support = markdown({ base: markdownLanguage, extensions: [Frontmatter, SpacedDestination, NumberedListInterrupts, BackToItem, PageBreak, DivFence], addKeymap: true });
   // Lettered and Roman list markers: the parser is shown them as numbers of the same width (see listMarkers.ts).
   const parser = support.language.parser as unknown as { createParse(input: never, ...rest: never[]): unknown };
   const create = parser.createParse.bind(parser) as (...a: unknown[]) => unknown;

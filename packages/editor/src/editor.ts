@@ -1,5 +1,5 @@
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { Compartment, type Extension, EditorState, Facet, Prec, type StateEffect, Transaction } from '@codemirror/state';
 import { drawSelection, EditorView, keymap } from '@codemirror/view';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
@@ -695,15 +695,19 @@ export class NoteEditor {
    * `early`: a Markdown page shown before its workspace is open (see `earlyMode`).
    */
   createState(doc: string, plain = false, readOnly = false, canvas = false, viewFile = false, early = false, source = false): EditorState {
+    return EditorState.create({ doc, extensions: this.stateExtensions(doc, plain, readOnly, canvas, viewFile, early, source) });
+  }
+
+  /** What a state made by `createState` is configured with. */
+  private stateExtensions(doc: string, plain: boolean, readOnly: boolean, canvas: boolean, viewFile: boolean, early: boolean, source: boolean): Extension {
     if (source && !plain && !canvas) {
       this.sourceExtensions ??= this.buildPlainExtensions(true);
-      return EditorState.create({ doc, extensions: readOnly ? [this.sourceExtensions, EditorState.readOnly.of(true)] : this.sourceExtensions });
+      return readOnly ? [this.sourceExtensions, EditorState.readOnly.of(true)] : this.sourceExtensions;
     }
     if (early && !plain && !canvas && !viewFile) {
       this.earlyExtensions ??= this.buildExtensions(true);
       // read-only here is only the moment the workspace takes over: no typing, but it looks the same (no full render, no link clicks)
-      const ext = readOnly ? [this.earlyExtensions, EditorState.readOnly.of(true), EditorView.editable.of(false)] : this.earlyExtensions;
-      return EditorState.create({ doc, extensions: ext });
+      return readOnly ? [this.earlyExtensions, EditorState.readOnly.of(true), EditorView.editable.of(false)] : this.earlyExtensions;
     }
     // a file that is not a canvas (not JSON, say) stays text: drawing on it would overwrite what someone wrote
     const asCanvas = canvas && !!this.opts.canvas && parseCanvas(doc).ok;
@@ -713,7 +717,7 @@ export class NoteEditor {
     if (asCanvas) extra.push(canvasTheme, canvasMode({ host: this.opts.canvas as CanvasEditorHost, readOnly, onSave: this.opts.onSave, ...(this.opts.onCanvas ? { onCanvas: this.opts.onCanvas } : {}) }));
     if (asViewFile) extra.push(viewFileTheme, viewFileMode({ host: this.opts.viewFile as ViewFileEditorHost, readOnly, onSave: this.opts.onSave }));
     if (readOnly) extra.push(this.readOnlyExtensions());
-    return EditorState.create({ doc, extensions: extra.length > 0 ? [base, ...extra] : base });
+    return extra.length > 0 ? [base, ...extra] : base;
   }
 
   /** Is the document on screen shown as a canvas? */
@@ -791,8 +795,15 @@ export class NoteEditor {
    * Show a document in a fresh state; `plain` shows it as plain text, as a settings file is shown. `early`: a Markdown page
    * whose workspace is not open yet, drawn without the parts the workspace draws (see `earlyMode`).
    */
-  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean; early?: boolean; source?: boolean } = {}): void {
-    this.setState(this.createState(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true, opts.source === true));
+  load(text: string, opts: { plain?: boolean; readOnly?: boolean; canvas?: boolean; viewFile?: boolean; early?: boolean; source?: boolean; keepHistory?: boolean } = {}): void {
+    const ext = this.stateExtensions(text, opts.plain === true, opts.readOnly === true, opts.canvas === true, opts.viewFile === true, opts.early === true, opts.source === true);
+    const old = this.view.state;
+    // the same text shown another way (the page and its source): what can be undone goes along, so Undo goes on back past the switch
+    const keep = opts.keepHistory === true && old.field(historyField, false) !== undefined && old.doc.toString() === text;
+    const state = keep
+      ? EditorState.fromJSON({ ...old.toJSON({ history: historyField }), selection: { ranges: [{ anchor: 0, head: 0 }], main: 0 } }, { extensions: ext }, { history: historyField })
+      : EditorState.create({ doc: text, extensions: ext });
+    this.setState(state);
     // footnotes that are out of order are put in order when a page is opened (not before the workspace is open: that would be a change to save)
     const fixes = opts.plain || opts.readOnly || opts.viewFile || opts.early || opts.source ? [] : openingFixes(text);
     if (fixes.length > 0) this.applyChanges(fixes);

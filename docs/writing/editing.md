@@ -23,6 +23,8 @@ Cave Notes saves as you type. `Ctrl+S` saves at once, if you want to be sure.
 
 - `- ` starts a bulleted list, `1. ` a numbered one, `- [ ] ` a task with a checkbox. `I.`, `A.`, `a.` and `i.` start lists numbered with Roman numerals or letters.
 - `Tab` and `Shift+Tab` indent and outdent an item; `Alt+Up` and `Alt+Down` move it, with its sub-items.
+- `Backspace` at the start of an item's text takes its marker away but leaves spaces in its place, so the cursor stays where it was: what you write there is a paragraph (or a block, or a list of its own) in the item above. `Backspace` again steps back a level at a time (to the text of the item further out, then its marker) until the line reaches the left edge.
+- Text after a sub-list that is indented to an item's text belongs to that item again, even straight under the sub-list's last line with no blank line between, and lines up with the item's text. So does a code block or other block there.
 - Numbered lists renumber themselves when you add, move or delete items. A list can start at any number.
 
 ## Typing helpers

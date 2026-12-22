@@ -981,19 +981,76 @@ export function continueLetteredItem(view: EditorView): boolean {
   return true;
 }
 
-const BARE_ITEM_START = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
-
 /**
- * Backspace right after a list marker (and the task box, if there is one) takes the whole marker away, indentation
- * included, so the line goes back to the left edge as an ordinary paragraph.
+ * Backspace at the start of an item's text (right after its marker, and its task box if it has one) takes the marker away but
+ * leaves spaces as wide, so the cursor and the text stay where they are: the line is more of the item above (a paragraph, a
+ * block, a list of its own under it). Backspace in the spaces in front of a line's text in a list then takes them back one
+ * step at a time, to the text of the item further out, its marker, and so on to the left edge.
  */
 const backspaceOutOfItem: Command = (view) => {
   const { state } = view;
   const sel = state.selection.main;
   if (!sel.empty) return false;
   const line = state.doc.lineAt(sel.head);
-  if (!BARE_ITEM_START.test(line.text.slice(0, sel.head - line.from))) return false;
-  view.dispatch({ changes: { from: line.from, to: sel.head, insert: '' }, selection: { anchor: line.from }, userEvent: 'delete.backward' });
+  const at = sel.head - line.from;
+  const tree = parsed(state);
+  const textAt = itemTextStart(state, line.number);
+  if (textAt !== null) {
+    const item = itemOnLine(state, tree, line.number)!;
+    const mark = item.getChild('ListMark')!;
+    const markAt = mark.from - line.from;
+    // at the start of the item's text (or in the spaces between the marker and it)
+    if (at > markAt && at <= textAt && at >= mark.to - line.from) {
+      const lead = line.text.slice(0, markAt);
+      const col = countColumn(line.text.slice(0, textAt), 4);
+      const keep = countColumn(lead, 4);
+      const insert = ' '.repeat(col - keep);
+      view.dispatch({
+        changes: { from: mark.from, to: line.from + textAt, insert },
+        selection: { anchor: mark.from + insert.length }, // where the text starts, as before
+        userEvent: 'delete.backward',
+      });
+      return true;
+    }
+    return false;
+  }
+  // in the spaces in front of a line's text (or of nothing)
+  const before = line.text.slice(0, at);
+  if (at === 0 || !/^[ \t]+$/.test(before)) return false;
+  const col = countColumn(before, 4);
+  // the places to step back to: where the items this line is under have their text and their markers
+  let above: { from: number; text: string } | null = null;
+  for (let k = line.number - 1; k >= Math.max(1, line.number - 200) && !above; k--) {
+    const l = state.doc.line(k);
+    if (l.text.trim() !== '') above = l;
+  }
+  if (!above) return false;
+  const stops: number[] = [];
+  const lead = /^[ \t]*/.exec(above.text)![0].length;
+  for (let x: SyntaxNode | null = tree.resolveInner(above.from + lead, 1); x; x = x.parent) {
+    if (x.name !== 'ListItem') continue;
+    const m = x.getChild('ListMark');
+    if (!m) continue;
+    const ml = state.doc.lineAt(m.from);
+    const markCol = countColumn(ml.text.slice(0, m.from - ml.from), 4);
+    let e = m.to;
+    while (e < ml.to && state.doc.sliceString(e, e + 1) === ' ') e++;
+    const textCol = e === m.to ? markCol + (m.to - m.from) + 1 : Math.min(markCol + (e - m.from), markCol + (m.to - m.from) + 4);
+    stops.push(textCol, markCol);
+  }
+  if (stops.length === 0) return false;
+  const to = Math.max(0, ...stops.filter((c) => c < col));
+  // keep the spaces and tabs up to that column, and spaces for what a tab would overshoot
+  let k = 0;
+  let c = 0;
+  while (k < before.length) {
+    const w = before[k] === '\t' ? 4 - (c % 4) : 1;
+    if (c + w > to) break;
+    c += w;
+    k++;
+  }
+  const insert = ' '.repeat(to - c);
+  view.dispatch({ changes: { from: line.from + k, to: sel.head, insert }, selection: { anchor: line.from + k + insert.length }, userEvent: 'delete.backward' });
   return true;
 };
 

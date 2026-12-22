@@ -69,11 +69,14 @@ describe('frames around styled blocks', () => {
 
   it('finds the slide blocks', async () => {
     const { slideBlockLines } = await import('../src/divs');
-    const doc = EditorState.create({ doc: 'a\n::: slide\n::: left\nx\n:::\n:::\n::: note\n:::\n- i\n  ::: {.slide}\n  # B' }).doc;
+    const doc = EditorState.create({ doc: 'a\n::: slide\n::: left\nx\n:::\n:::\n::: note\n:::\n- i\n  ::: {.slide}\n  # B\n  :::' }).doc;
     expect(slideBlockLines(doc)).toEqual([
       { open: 2, close: 6 },
       { open: 10, close: 12 },
     ]);
+    // one that nothing closes is text (as in Pandoc), not a block that takes in the rest of the page
+    const open = EditorState.create({ doc: 'a\n::: slide\n# B\n- i\n  - ii' }).doc;
+    expect(slideBlockLines(open)).toEqual([]);
   });
 });
 

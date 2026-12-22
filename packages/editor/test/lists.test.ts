@@ -283,20 +283,54 @@ suite('lettered and Roman lists', () => {
 });
 
 suite('Backspace out of a list item', () => {
-  it('takes a task marker and its indentation away, back to the left edge', () => {
-    const ed = make('- a\n  - [ ] ‸');
+  it('takes the marker away but leaves spaces as wide, the cursor where the text starts', () => {
+    const ed = make('a. one\nb. ‸');
     press(ed, 'Backspace');
-    expect(show(ed)).toBe('- a\n‸');
+    expect(show(ed)).toBe('a. one\n   ‸');
   });
-  it('takes a plain bullet away too', () => {
-    const ed = make('- a\n- ‸');
+  it('then steps back to the left edge', () => {
+    const ed = make('a. one\nb. ‸');
     press(ed, 'Backspace');
-    expect(show(ed)).toBe('- a\n‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('a. one\n‸');
+  });
+  it('keeps the text after the cursor, which is now more of the item above', () => {
+    const ed = make('1. one\n2. ‸two');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('1. one\n   ‸two');
+  });
+  it('takes a task marker away the same way, and steps back through each level', () => {
+    const ed = make('- a\n  - b\n  - [ ] ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('- a\n  - b\n        ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('- a\n  - b\n    ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('- a\n  - b\n  ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('- a\n  - b\n‸');
+  });
+  it('works on markers the app made (Enter on an item)', () => {
+    const ed = make('i. one‸');
+    press(ed, 'Enter');
+    expect(show(ed)).toBe('i. one\nii. ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('i. one\n    ‸');
+  });
+  it('in tab-indented lists, steps back a tab at a time', () => {
+    const ed = make('1. a\n\t- b\n\t  ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('1. a\n\t- b\n\t‸');
   });
   it('leaves Backspace alone when there is text before the cursor', () => {
     const ed = make('- ab‸');
     press(ed, 'Backspace');
     expect(show(ed)).toBe('- a‸');
+  });
+  it('leaves Backspace alone in spaces that are not under a list', () => {
+    const ed = make('text\n   ‸');
+    press(ed, 'Backspace');
+    expect(show(ed)).toBe('text\n  ‸');
   });
 });
 
@@ -361,5 +395,38 @@ suite('Enter at the start of an item that has sub-items', () => {
     const ed = make('I. ‸Problem\n   A. one\n   B. two\nII. Discussion\n    A. Scripture\n       1. text\nIII. Last');
     press(ed, 'Enter');
     expect(ed.text()).toBe('I. \nII. Problem\n    A. one\n    B. two\nIII. Discussion\n     A. Scripture\n        1. text\nIV. Last');
+  });
+});
+
+suite('a `::: name` block that nothing closes', () => {
+  const page = '1. One\n   a. apostles\n     ::: slide\n     Jesus\n      i. said\n   b. here\n2. Tradition\n   a. teachings‸\n   b. claims\n      i. Trent';
+  it('is text: the lists after it keep their levels when items move', () => {
+    const ed = make(page);
+    const t = ed.text();
+    ed.view.dispatch({ selection: { anchor: t.indexOf('2. Tradition') + 4 } });
+    press(ed, 'ArrowUp', { alt: true });
+    expect(ed.text()).toBe('1. Tradition\n   a. teachings\n   b. claims\n      i. Trent\n2. One\n   a. apostles\n     ::: slide\n     Jesus\n      i. said\n   b. here');
+  });
+  it('and when one is indented, nothing outside it moves', () => {
+    const ed = make(page);
+    press(ed, 'Tab');
+    expect(ed.text()).toBe('1. One\n   a. apostles\n     ::: slide\n     Jesus\n      i. said\n   b. here\n2. Tradition\n      a. teachings\n      b. claims\n         i. Trent');
+  });
+});
+
+
+suite('a slide typed under an item', () => {
+  const page = '2. Authority\n   e. And then us‸\n   f. Here we are.\n3. Tradition\n   a. Traditions\n   b. Key claims:\n      i. Trent\n   c. The chart';
+  it('never takes in the items after it, while it is typed or once Enter closes it', () => {
+    const ed = make(page);
+    press(ed, 'Enter');
+    press(ed, 'Backspace');
+    for (const ch of '::: slide') {
+      const p = ed.state.selection.main.head;
+      ed.view.dispatch({ changes: { from: p, insert: ch }, selection: { anchor: p + 1 }, userEvent: 'input.type' });
+      expect(ed.text()).toContain('3. Tradition\n   a. Traditions\n   b. Key claims:\n      i. Trent\n   c. The chart');
+    }
+    press(ed, 'Enter');
+    expect(show(ed)).toBe('2. Authority\n   e. And then us\n      ::: slide\n      ‸\n      :::\n   f. Here we are.\n3. Tradition\n   a. Traditions\n   b. Key claims:\n      i. Trent\n   c. The chart');
   });
 });

@@ -624,7 +624,7 @@ export class Controller {
     const at = ed.state.selection.main.head;
     const place = ed.scrollSnapshot();
     // the text as it is now (saved or not: the save that is due still happens), in the other view, at the same place
-    ed.load(text, { source: this.isSourcePage(cur.path), viewFile: this.isViewFilePage(cur.path) });
+    ed.load(text, { source: this.isSourcePage(cur.path), viewFile: this.isViewFilePage(cur.path), keepHistory: true });
     ed.view.dispatch({ selection: { anchor: Math.min(at, ed.state.doc.length) } });
     ed.restoreScroll(place);
     ed.view.focus();
