@@ -72,3 +72,16 @@ test('a wikilink whose name has characters JSON writes as escapes is rewritten i
   await applyPlan(plan, { tree, index });
   assert.equal(JSON.parse(await w.read('Board.canvas')).nodes[0].text, 'x é [[Tea]] 😀 [[Tea]]');
 });
+
+test('links in the properties of a canvas and in its cards are both rewritten, each in its own way', async (t) => {
+  configureNotes({ exts: ['.md', '.canvas'], defaultExt: '.md' });
+  t.after(() => configureNotes({ exts: ['.md'], defaultExt: '.md' }));
+  const { tree, index, w } = await setup(t, { 'Notes/Idea.md': 'No heading.\n', 'Other.md': '# Other\n', 'Board.canvas': `---\norder: 2\nabout: "[[Idea]]"\n---\n${board('Notes/Idea.md')}` });
+  await applyPlan(await planRename({ tree, index, page: 'Notes/Idea.md', newName: 'Concept' }), { tree, index });
+  const text = await w.read('Board.canvas');
+  const header = '---\norder: 2\nabout: "[[Concept]]"\n---\n';
+  assert.equal(text.slice(0, header.length), header);
+  const json = JSON.parse(text.slice(header.length));
+  assert.equal(json.nodes[1].file, 'Notes/Concept.md');
+  assert.equal(json.nodes[0].text, 'keep [[Concept]] as it is');
+});

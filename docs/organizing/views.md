@@ -45,6 +45,7 @@ columns: [title, status, due]
 | `date` | Calendar: the property that places a page on a day. |
 | `cover` | Gallery: a property holding an image path, relative to each page. |
 | `limit` | The most pages to show. Default 200, at most 1000. |
+| `schema` | The kinds of properties for this view only: dropdowns, dates, checkboxes. See [A view with its own property types](#a-view-with-its-own-property-types). |
 | `relationFiles` | `link` or `skip`: what a relation column does with a file that cannot name this page back (see [Editing a relation](saved-queries.md#editing-a-relation)). Without it, you are asked. |
 
 `$this` stands for the page holding the view, and `$parent` for its parent page. `under:$this` lists everything below the current page.
@@ -77,6 +78,35 @@ views:
 - Which tab opens: a view with `open: true` is the one the block opens on every time, and choosing another tab lasts only until the page closes (the page text is never changed by clicking tabs). When no view has the mark, the app remembers the tab you chose on this computer, outside the page, and the block opens on it next time (the first view at first). The first view never needs the mark. Put `open: true` on one view by hand to pin it.
 - A block with no `views:` list is a single view whose settings stand at the top. (The older way of repeating `view:` lines is not valid YAML and is no longer read; the editor says so if it finds it.)
 - At the right of the toolbar are the CSV export, the code button (edit the block as text) and an expander that shows every other control: type (a dropdown), name, grouping, Filter, Properties, Sort, Colors, and **+ View** / **Remove view**. An open pane's button is highlighted and the pane has a close button in its corner.
+
+## A view with its own property types
+
+What kind of property `status` or `group` is usually comes from the [workspace's schema](properties.md#property-types), and holds everywhere. A view can describe its own instead, with a `schema:` written the same way:
+
+    ---
+    schema:
+      group: { type: select, values: ["Early church", "Catholic & Orthodox"] }
+      read: { type: checkbox }
+    views:
+      - name: All
+        type: table
+        query: under:$this
+      - name: By group
+        type: kanban
+        query: under:$this
+        group: group
+    ---
+
+This is the front matter of a [view file](#view-files); in a ```` ```view ```` block it is the same without the `---` lines.
+
+- **Beside `views:`** it is for every view there. Inside one view's item it is for that view, and wins over the shared one.
+- **It wins over the workspace's schema**, in this view only. Another view can have a `group` with other choices, and the workspace needs none.
+- The kinds are `text`, `number`, `date`, `checkbox`, `select` and `multiselect` (the last two need `values:`). `due: date` is short for `due: { type: date }`.
+- It decides how the view shows and edits: the cells, the fields of **+ New**, the filter's choices, the order of groups and the columns of a board (a choice nobody uses yet has a column too), and the Preview pane. Without `columns:`, a view shows the title and the properties of its schema first.
+- The values are still ordinary properties in the pages. A page does not know about the view, so its own header offers no choices, and nothing warns about a value that is not one of them: the view shows such a value as it is. If the workspace's schema describes the same property, its warnings on the page stay. `implies:` works only in the workspace's schema.
+- With a [data file](data-files.md) the names are those of its columns (`release_date` for *Release Date*). The view says so when it describes a column the file does not have.
+
+The **+** at the end of a table's headers asks whether a new property is **only in this view**; that is ticked to begin with when the view has a schema.
 
 ## Working in a view
 
@@ -172,7 +202,16 @@ All of these are settings of a view (written in its YAML), except where a button
 
 ## View files
 
-A view can be a page of its own: a file ending in `.view` (**New → New View…**). Its settings are its front matter, written the same way as inside a view block, with several views under `views:`:
+A view can be a page of its own: a file ending in `.view`. **New → New View…** asks for a name and what the view shows:
+
+- **Pages**: the pages you make under it.
+- **A CSV file from this computer**: choose it or drop it on the dialog. It is copied into the view's folder, unless it is in the workspace already; then that file is used where it is.
+- **A file in this workspace**: any CSV, TSV, JSON or YAML file.
+- **A new CSV file**: write the names of its columns, and fill it in from the view.
+
+To change this later, open the view's controls (the arrow at the end of the toolbar) and click **Rows**. A new view with no pages also offers **Show a CSV file instead…**. Changing it clears the filter, sorting, colours and chosen columns, which belonged to the other rows; neither the pages nor the file is touched. With a data file the view is a table onto that file: see [Data files in views](data-files.md).
+
+Its settings are its front matter, written the same way as inside a view block, with several views under `views:`:
 
     ---
     views:
@@ -183,7 +222,8 @@ A view can be a page of its own: a file ending in `.view` (**New → New View…
 
 - Opened by itself, the view fills the editor area. Its toolbar stays put and the records scroll. **Edit settings** shows the file as text; **Show as a view** goes back.
 - A view file can have children like any page (a folder of the same name). `under:$this` in a view file lists them, which makes the file a small database.
-- Other front matter keys and any text after the front matter belong to the page: properties of its own, and `children:` blocks that give properties to its sub-pages, as on any page. The view's settings (`views:`) are not properties of the page. A view file written as plain YAML, without the `---` lines, is put in this form when it is opened, its settings moved under `views:`.
+- **Add properties**, at the top left, lists the properties of the page itself (`order`, `icon`, `status` …) and adds to them.
+- Other front matter keys and any text after the front matter belong to the page: properties of its own, and `children:` blocks that give properties to its sub-pages, as on any page. The view's settings (`views:` and `schema:`) are not properties of the page. A view file written as plain YAML, without the `---` lines, is put in this form when it is opened, its settings moved under `views:`.
 - `![[Tasks.view]]` embeds it in a page, drawn as the view. There `$this` is the page that holds the embed, so one view file can serve many pages; tab and filter changes made in an embed last only while it is shown. **Open** goes to the file itself.
 
 ## View settings

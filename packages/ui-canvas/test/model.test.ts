@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyCanvas, newId, parseCanvas, serializeCanvas, type Canvas } from '../src';
+import { canvasHeader, emptyCanvas, newId, parseCanvas, serializeCanvas, type Canvas } from '../src';
 
 const OBSIDIAN = `{
 \t"nodes":[
@@ -100,3 +100,15 @@ describe('arrows with a free end', () => {
   });
 });
 
+describe('a canvas with properties', () => {
+  it('is read past its header, which is no part of it', () => {
+    for (const h of ['---\norder: 2\n---\n', '---\r\norder: 2\r\n---\r\n', '---\n---\n']) {
+      const r = parseCanvas(h + OBSIDIAN);
+      expect(r.ok && r.canvas.nodes.length).toBe(4);
+      expect(canvasHeader(h + OBSIDIAN)).toBe(h);
+    }
+    expect(parseCanvas('---\norder: 2\n---\n')).toMatchObject({ ok: true, canvas: { nodes: [], edges: [] } });
+    expect(canvasHeader(OBSIDIAN)).toBe('');
+    expect(parseCanvas('---\norder: 2\n---\nnot json').ok).toBe(false);
+  });
+});

@@ -55,3 +55,19 @@ describe('canvas pages', () => {
     expect((await svc.readPage('Plain.md')).text).toContain('# Plain');
   });
 });
+
+describe('a canvas with properties', () => {
+  it('takes a property, stays a canvas, and can be put in order with other pages', async () => {
+    await svc.createPage(null, 'New.canvas');
+    await svc.createPage(null, 'Alpha.md');
+    await svc.createPage(null, 'Lists.view');
+    expect(await svc.setAttribute('Old.canvas', 'status', 'todo')).toMatchObject({ ok: true });
+    expect((await svc.search('status:todo Grace', {})).results?.map((x: any) => x.path)).toEqual(['Old.canvas']);
+    await svc.reorderPage('Old.canvas', 'Alpha.md');
+    await svc.reorderPage('Lists.view', 'Alpha.md');
+    expect((await svc.listChildren(null)).map((i: any) => i.path)).toEqual(['Old.canvas', 'Lists.view', 'Alpha.md', 'New.canvas']);
+    const text = (await svc.readPage('Old.canvas')).text;
+    expect(text).toMatch(/^---\n[\s\S]*order: \d+[\s\S]*\n---\n\{/);
+    expect(JSON.parse(text.replace(/^---[\s\S]*?\n---\n/, '')).nodes[0].text).toBe('Grace');
+  });
+});

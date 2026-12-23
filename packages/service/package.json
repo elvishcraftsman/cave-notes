@@ -13,6 +13,7 @@
     "./automation": "./src/automation.ts",
     "./app-config": "./src/app-config.ts",
     "./config-folder": "./src/config-folder.ts",
+    "./frontmatter": "./src/frontmatter.ts",
     "./globals": "./src/globals.ts",
     "./relations": "./src/relations.ts",
     "./templates": "./src/templates.ts",

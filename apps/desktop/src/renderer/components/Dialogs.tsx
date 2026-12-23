@@ -17,6 +17,8 @@ import { ALL_WORKSPACE_ICONS, Icon, WorkspaceIcon, isIconName, searchIcons } fro
 const ALL_COUNT = ALL_WORKSPACE_ICONS.length;
 import { stripExt } from '../paths';
 import { SHORTCUTS } from '../../shared/shortcuts';
+import { PagePropsDialog } from './PageProps';
+import { ViewRowsDialog } from '../views/viewRows';
 import { CsvImportDialog } from '../views/csvImport';
 import { OTHER_CREDITS, THESAURUS_CREDITS, WORDNET_NOTICE, type Credit } from '../credits';
 
@@ -128,6 +130,7 @@ function PromptDialog({ ctl, d }: { ctl: Controller; d: Extract<DialogSpec, { ki
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [choice, setChoice] = useState(d.select?.value ?? '');
+  const [ticked, setTicked] = useState(d.tick?.value ?? false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
@@ -136,7 +139,7 @@ function PromptDialog({ ctl, d }: { ctl: Controller; d: Extract<DialogSpec, { ki
   const submit = async (): Promise<void> => {
     if (busy) return;
     setBusy(true);
-    const err = await d.submit(value, d.select ? choice : undefined);
+    const err = await d.submit(value, d.select ? choice : undefined, d.tick ? ticked : undefined);
     setBusy(false);
     if (err) setError(err);
     else if (ctl.dialog.value === d) ctl.dialog.value = null;
@@ -171,6 +174,9 @@ function PromptDialog({ ctl, d }: { ctl: Controller; d: Extract<DialogSpec, { ki
             {d.select.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
+      )}
+      {d.tick && (
+        <label class="dialog-check"><input type="checkbox" checked={ticked} onChange={(e) => setTicked((e.currentTarget as HTMLInputElement).checked)} /> {d.tick.label}</label>
       )}
       {error && <p class="field-error" role="alert">{error}</p>}
       <div class="dialog-actions">
@@ -2534,6 +2540,8 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       return <ImportDialog ctl={ctl} what={d.what} />;
     case 'exported':
       return <ExportedDialog ctl={ctl} file={d.path} />;
+    case 'view-rows':
+      return <ViewRowsDialog ctl={ctl} d={d} />;
     case 'csv-import':
       return <CsvImportDialog ctl={ctl} job={d.job} />;
     case 'globals':
@@ -2552,6 +2560,8 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       return <TransferDialog ctl={ctl} d={d} />;
     case 'export-styles':
       return <ExportStylesDialog ctl={ctl} />;
+    case 'page-props':
+      return <PagePropsDialog key={d.path} ctl={ctl} path={d.path} />;
     case 'page-icon':
       return <PageIconDialog ctl={ctl} path={d.path} />;
   }

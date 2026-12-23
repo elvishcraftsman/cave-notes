@@ -7,7 +7,9 @@
  * links too, but without a place in the text: they are listed and found as backlinks, and a rename leaves them as written.
  */
 import { classifyDestination } from './links.js';
-import { wikiLinksOf } from './parse.js';
+import { parse, wikiLinksOf } from './parse.js';
+
+const HEADER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
 function emptyResult(error = null) {
   return { frontmatter: { present: false, data: {}, error: null, endLine: 0, endOffset: 0 }, title: null, headings: [], links: [], error };
@@ -126,9 +128,17 @@ const lineStartsOf = (text) => {
 
 /** Read a canvas file as the index sees a page. `plain` is the text for search. */
 export function parseCanvasFile(source) {
-  const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  let text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
   const result = emptyResult();
   result.plain = '';
+  // properties stand in a header above the JSON, as on any page; in its place come blanks, so that every place in the file stays right
+  const header = HEADER.exec(text)?.[0];
+  if (header) {
+    const head = parse(header);
+    result.frontmatter = head.frontmatter;
+    result.title = head.title;
+    text = header.replace(/[^\r\n]/g, ' ') + text.slice(header.length);
+  }
   if (text.trim() === '') return result;
   let raw;
   try {

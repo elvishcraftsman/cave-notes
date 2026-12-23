@@ -700,7 +700,7 @@ export class NoteEditor {
 
   /** What a state made by `createState` is configured with. */
   private stateExtensions(doc: string, plain: boolean, readOnly: boolean, canvas: boolean, viewFile: boolean, early: boolean, source: boolean): Extension {
-    if (source && !plain && !canvas) {
+    if (source && !plain) {
       this.sourceExtensions ??= this.buildPlainExtensions(true);
       return readOnly ? [this.sourceExtensions, EditorState.readOnly.of(true)] : this.sourceExtensions;
     }

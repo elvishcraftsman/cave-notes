@@ -1626,6 +1626,31 @@ body { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 .find-hit { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; }
 .find-hit .result-snippet { margin-left: 0; }
 
+/* ---- the properties of a canvas or view file (components/PageProps.tsx) */
+.corner-button.page-props-button { width: auto; padding: 0 8px; gap: 5px; display: inline-flex; align-items: center; white-space: nowrap; font-size: 12px; }
+.page-props { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.page-props th { font-weight: 600; padding: 4px 10px 4px 0; vertical-align: middle; overflow-wrap: anywhere; max-width: 9rem; }
+.page-props td { padding: 4px 0; }
+.page-props td:last-child { width: 28px; text-align: right; }
+.page-props td input:not([type=checkbox]), .page-props td select { width: 100%; box-sizing: border-box; }
+.page-props input:not([type=checkbox]), .page-props select, .page-props-add input { padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--window-fg) 18%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--window-fg) 6%, transparent); color: inherit; font: inherit; font-size: 13px; }
+.page-props-more { color: var(--dim-fg); font-size: 12px; }
+.page-props-add { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
+.page-props-add input { flex: 1 1 0; min-width: 0; }
+
+/* ---- what a view shows: pages or a data file (views/viewRows.tsx) */
+.rows-choice { margin: 4px 0 0; padding: 0; border: 0; min-width: 0; text-align: left; }
+.rows-choice legend { font-size: 12px; color: var(--dim-fg); padding: 0 0 4px; }
+.rows-option { border: 1px solid color-mix(in srgb, var(--window-fg) 12%, transparent); border-radius: var(--radius); margin-bottom: 6px; padding: 8px 12px; }
+.rows-option.on { border-color: var(--accent-color); }
+.rows-option > label { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+.rows-option > label > span { display: flex; flex-direction: column; min-width: 0; }
+.rows-option small { color: var(--dim-fg); font-size: 12px; }
+.rows-more { display: flex; gap: 8px; align-items: center; margin: 8px 0 2px 24px; }
+.rows-more select, .rows-more input { flex: 1 1 auto; min-width: 0; }
+.rows-more button { display: inline-flex; gap: 6px; align-items: center; flex: none; }
+.rows-file { color: var(--dim-fg); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+
 /* ---- the CSV import dialog (views/csvImport.tsx) */
 .csv-intro { text-align: left; }
 /* the column list, options and preview scroll; the buttons stay in sight */

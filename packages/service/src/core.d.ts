@@ -133,6 +133,7 @@ declare module '@cave-notes/core-index' {
     reconcile(): Promise<Record<string, number>>;
     rebuild(): Promise<Record<string, number>>;
     syncFiles(): Promise<void>;
+    listOtherFiles(): Promise<string[]>;
     refresh(paths: string[]): Promise<Record<string, number>>;
     getPage(path: string): { path: string; title: string; isVirtual: boolean; attributes: Record<string, Array<{ type: string; text: string; num: number | null }>>; diagnostics: Array<{ kind: string; message: string }> } | null;
     links(path: string): IndexLink[];
@@ -399,6 +400,10 @@ declare module '@cave-notes/core-index/config' {
   export const PLUGIN_RECORD: string;
   export function folderKind(name: string): string | null;
   export function homeFor(config: Pick<WorkspaceConfig, 'files' | 'owners'>, key: string): string;
+}
+
+declare module '@cave-notes/core-index/view-settings' {
+  export function withoutViewSettings(data: Record<string, unknown>): Record<string, unknown>;
 }
 
 declare module '@cave-notes/core-index/records' {

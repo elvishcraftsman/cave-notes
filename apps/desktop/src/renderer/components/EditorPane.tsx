@@ -13,6 +13,7 @@ import { FloatingMenu, MenuItem, StatusPage } from './Overlays';
 import { parseViewSet, savedViewTemplate } from '@cave-notes/ui-views';
 import { MAX_ZOOM, MIN_ZOOM } from '@cave-notes/ui-canvas';
 import { stripExt } from '../paths';
+import { PagePropsButton } from './PageProps';
 import { ALL_ICON_NAMES, Icon, WorkspaceIcon } from './icons';
 import { narrow } from '../layout';
 
@@ -474,6 +475,7 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
             </button>
           </div>
         )}
+        {showEditor && !!cur?.exists && !ctl.quick.value && <PagePropsButton ctl={ctl} />}
         {showEditor && !!cur?.exists && !ctl.quick.value && !/\.(canvas|view)$/i.test(cur.path) && <JumpButtons ctl={ctl} path={cur.path} source={ctl.sourceView.value} />}
       </div>
       {ctl.pagesLoading.value > 0 && (
@@ -507,8 +509,9 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
             class={`corner-button source-view-button ${ctl.sourceView.value ? 'active' : ''}`}
             title={/\.view$/i.test(cur.path)
               ? (ctl.sourceView.value ? 'Show as a view' : 'Show the view file as text: its settings and properties')
+              : /\.canvas$/i.test(cur.path) ? (ctl.sourceView.value ? 'Show as a canvas' : 'Show the canvas file as text: its properties and its JSON')
               : (ctl.sourceView.value ? 'Show the page (Alt+Z wraps the source’s long lines)' : 'Show the page’s Markdown source')}
-            aria-label={ctl.sourceView.value ? (/\.view$/i.test(cur.path) ? 'Show as a view' : 'Show the page') : (/\.view$/i.test(cur.path) ? 'Show the view file as text' : 'Show the Markdown source')}
+            aria-label={ctl.sourceView.value ? (/\.view$/i.test(cur.path) ? 'Show as a view' : 'Show the page') : (/\.view$/i.test(cur.path) ? 'Show the view file as text' : /\.canvas$/i.test(cur.path) ? 'Show the canvas file as text' : 'Show the Markdown source')}
             aria-pressed={ctl.sourceView.value}
             onClick={() => ctl.toggleSourceView()}
           >

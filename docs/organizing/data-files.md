@@ -14,6 +14,8 @@ source: books.csv
 
 The file stays what it is, one plain file that a spreadsheet or a script can go on using. Nothing is imported and no pages are made. What you change in the view is written into the file, and the view follows when the file changes.
 
+For a view that is a page of its own, **New → New View…** and choose a CSV file: one from this computer, one in the workspace, or a new one (see [View files](views.md#view-files)). In any view, **Rows** in its controls changes between pages and a file.
+
 To put one into a page, type `/` at the start of a line and choose **View of a data file**. The names of the workspace's data files are offered as you type after `source:`.
 
 ## Which files
@@ -81,7 +83,7 @@ In a **computed column**, `this` is the record: `${this.pages / 30}`.
 
 If the file was changed by something else in the meantime, nothing is written over it: the view reads it again and asks you to repeat the change. A file that is not UTF-8 text (an old export from Excel, say) is shown but cannot be edited; save it as *CSV UTF-8* first.
 
-When the workspace's schema says a property is a select and all of a column's values are among its choices, the cell offers those choices.
+When the workspace's schema says a property is a select and all of a column's values are among its choices, the cell offers those choices. A view can also describe the columns itself, whatever they hold and even when the file is still empty: see [A view with its own property types](views.md#a-view-with-its-own-property-types). That is about showing and editing; filters and sorting go by what the file's values are.
 
 ## A data file or pages?
 

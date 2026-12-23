@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
+import { headerEntries, headerText, typedValue } from '../src/frontmatter';
 import { readFileEntry, setFileEntryText, setFrontmatterValue } from '../src/service';
 
 // Cases harden/frontmatter.harden.ts found; kept here so they stay fixed.
@@ -46,4 +47,20 @@ test('files: a file listed under two names loses an attribute from both', () => 
   const out = setFileEntryText('---\nfiles:\n  Trip/map.png:\n    rating: 3\n  map.png:\n    rating: 4\n---\n', NAMES, { rating: null });
   expect(readFileEntry(out, NAMES)).toBeNull();
   expect(out).toBe('---\n---\n');
+});
+
+describe('a header as a list of properties', () => {
+  it('shows each value as one line, or says it takes more', () => {
+    const l = headerEntries('---\norder: 2\ndone: true\nabout: [[Plan]]\ntags: [a, b]\ndue: 2026-12-23\nblank:\nchildren:\n  status: todo\n---\n{}')!;
+    expect(l.map((x) => (x.simple ? headerText(x.value) : null))).toEqual(['2', 'true', '[[Plan]]', '[a, b]', '2026-12-23', '', null]);
+    expect(headerEntries('{}')).toEqual([]);
+    expect(headerEntries('---\n---\n')).toEqual([]);
+    expect(headerEntries('---\na: [1\n---\n')).toBeNull();
+  });
+  it('reads what is typed as YAML would', () => {
+    expect(['2', '-1.5', '007', 'true', 'todo', '[a, b]', '[[Plan]]', ''].map((t) => typedValue(t))).toEqual([2, -1.5, '007', true, 'todo', ['a', 'b'], '[[Plan]]', '']);
+    expect(typedValue('a, b', { type: 'string', list: true })).toEqual(['a', 'b']);
+    expect(typedValue('3', { type: 'string' })).toBe('3');
+    for (const t of ['2', 'todo', '[a, b]', '[[Plan]]', '2026-12-23']) expect(headerText(headerEntries(setFrontmatterValue('{}', 'x', typedValue(t)))![0]!.value)).toBe(t);
+  });
 });

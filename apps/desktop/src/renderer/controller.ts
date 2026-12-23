@@ -5,10 +5,13 @@ import { cleanStem, safeStem } from '@cave-notes/core-tree/paths';
 import type { EditorState } from '@codemirror/state';
 import { CONFLICT_OPEN, mergeDocuments, pickBase, textChanges } from '@cave-notes/core-sync/pure';
 import { BackgroundIndexer } from './background';
-import { type FollowableLink, type FootnoteOrphan, NoteEditor, type OutlineItem, type SpellHost, type ThesaurusHost, findFirstH1, frontmatterPairs } from '@cave-notes/editor';
+import { type FollowableLink, type FootnoteOrphan, NoteEditor, type OutlineItem, type SpellHost, type ThesaurusHost, findFirstH1, frontmatterPairs, textDiff } from '@cave-notes/editor';
 import { SearchSession, setSort, toggleToken, type SessionState } from '@cave-notes/ui-search';
 import { type DropPlan, type DropZone, TreeModel, type TreeAction } from '@cave-notes/ui-tree';
-import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, type Row } from '@cave-notes/ui-views';
+import type { RowsChoice } from './views/viewRows';
+import { withoutViewSettings } from '@cave-notes/core-index/view-settings';
+import { type HeaderEntry, headerEntries, setFrontmatterValue } from '@cave-notes/service/frontmatter';
+import { STARTERS, starterMarkdown, starterPageText, type Starter, PROPERTY_TYPES, addSchemaEntry, schemaDefFor, type PropertyType, expandSaved, newPageContent, newPageDefaults, placementOf, savedViewTemplate, sortRowsBy, splitForeign, withoutSort, viewFileText, type Row } from '@cave-notes/ui-views';
 import YAML from 'yaml';
 import { BUILTIN_STYLES, countWords, needsPaging, tableToCsv, tableToOds, tableToXlsx, imagesInLines, paginate, sheetPrintCss, parseDoc, renderHtml, splitSlides, withoutSlides, hasSlideBlocks, withImageAttrs, type SlideMode, type ImageAttrs, type ImageRef, type DiagramImage, cleanRules, cleanStyleSet, editorCss, namedList, parseStyleSetsYaml, renderSlidesHtml, SLIDE_PT, setSlideLayout, slideCss, themeWarnings, themesFromConfig, type PlacedSlide, type SlideTheme, type StyleSet } from '@cave-notes/core-export';
 import type { DataEdit, DataSource, ReplaceFound, FileItem, PageSource, NoteTypes, WindowState, ApplyResult, AttrValue, AttributeKey, AutomationRuleHit, BacklinkInfo, ConflictMerge, FontKind, FontStyle, HistoryEntry, LinkInfo, LinkPlan, MainApi, PageSuggestion, RelationConflict, RelationPage, RelationResolution, SavedQueries, SearchResult, Settings, TreeItem, ViewData, ViewRow, WorkerApi, WorkerEvents, WorkspaceAppearance, WorkspaceInfo, YamlSection, PluginInfo, PluginAsk, AutomationStatus, UpdateStatus, ImportKind, PluginRequest, PluginPreview, PluginInstallResult, InstalledPluginInfo, PluginSettingsPage, IgnoreFileInfo, IgnoreSuggestion, WindowDefaults } from '../shared/api';
@@ -61,7 +64,7 @@ export type DialogSpec =
   | { kind: 'plugins' }
   | { kind: 'automations' }
   | { kind: 'import'; what: ImportKind }
-  | { kind: 'prompt'; title: string; body?: string; label: string; value: string; confirm: string; /** an extra drop-down under the text box; its choice is the second argument of `submit` */ select?: { label: string; options: Array<{ label: string; value: string }>; value: string }; submit: (value: string, choice?: string) => Promise<string | null> }
+  | { kind: 'prompt'; title: string; body?: string; label: string; value: string; confirm: string; /** an extra drop-down under the text box; its choice is the second argument of `submit` */ select?: { label: string; options: Array<{ label: string; value: string }>; value: string }; /** a tick box; whether it is ticked is the third argument of `submit` */ tick?: { label: string; value: boolean }; submit: (value: string, choice?: string, ticked?: boolean) => Promise<string | null> }
   | { kind: 'confirm'; title: string; body: string; details?: string[]; confirm: string; destructive?: boolean; /** a tick box; `apply` runs when the dialog is confirmed with it ticked */ check?: { label: string; apply: () => void }; resolve: (ok: boolean) => void }
   | { kind: 'plugin-ask'; plugin: PluginInfo | null; title: string; fields: PluginAsk[]; confirm: string; submit: (answers: Record<string, unknown>) => Promise<string | null>; /** the questions worked out again with the answers so far, for labels marked `live` */ refresh?: (answers: Record<string, unknown>) => Promise<PluginAsk[]> }
   | { kind: 'plan'; title: string; plan: LinkPlan; confirm: string; resolve: (ok: boolean) => void; intro?: string }
@@ -75,6 +78,8 @@ export type DialogSpec =
   | { kind: 'export-styles' }
   | { kind: 'exported'; path: string }
   | { kind: 'page-icon'; path: string }
+  | { kind: 'page-props'; path: string }
+  | { kind: 'view-rows'; title: string; body?: string; /** a new view: ask for its name too */ name?: true; /** the data file it shows now, by its path from the top of the workspace */ current: string | null; confirm: string; submit: (name: string, rows: import('./views/viewRows').RowsChoice) => Promise<string | null> }
   | { kind: 'csv-import'; job: import('./views/csvImport').CsvImportJob };
 
 export type NewPageMode = 'top' | 'sibling' | 'nested';
@@ -603,9 +608,9 @@ export class Controller {
     return this.sourcePages.has(path) && this.canShowSource(path);
   }
 
-  /** A page that the code button can show as its text: a Markdown page, or a view file (its settings and properties as text). */
+  /** A page that the code button can show as its text: a Markdown page, a view file (its settings and properties as text) or a canvas (its properties and its JSON). */
   canShowSource(path: string): boolean {
-    return this.isMarkdownPage(path) || (this.isViewFilePage(path) && !this.readOnlyPages);
+    return this.isMarkdownPage(path) || ((this.isViewFilePage(path) || this.isCanvasPage(path)) && !this.readOnlyPages);
   }
 
   /** A Markdown page: not a settings file, canvas, view file or the documentation (what can be shown as its source). */
@@ -624,7 +629,7 @@ export class Controller {
     const at = ed.state.selection.main.head;
     const place = ed.scrollSnapshot();
     // the text as it is now (saved or not: the save that is due still happens), in the other view, at the same place
-    ed.load(text, { source: this.isSourcePage(cur.path), viewFile: this.isViewFilePage(cur.path), keepHistory: true });
+    ed.load(text, { source: this.isSourcePage(cur.path), canvas: this.isCanvasPage(cur.path), viewFile: this.isViewFilePage(cur.path), keepHistory: true });
     ed.view.dispatch({ selection: { anchor: Math.min(at, ed.state.doc.length) } });
     ed.restoreScroll(place);
     ed.view.focus();
@@ -637,24 +642,63 @@ export class Controller {
     if (cur?.exists && this.isViewFilePage(cur.path) && !this.sourcePages.has(cur.path)) this.toggleSourceView();
   }
 
-  /**
-   * Add a property to the open view file: show it as text, with a new line at the end of its front matter (after the view's
-   * settings, where a key of the page's own goes) and the cursor on it.
-   */
-  addViewFileProperty(): void {
-    this.viewFileAsText();
+  // ---- the properties of a page whose editor does not show its header (a canvas, a view file)
+
+  /** Does the page have the properties button at the top of its editor? (A Markdown page has its header in the text.) */
+  hasPropsButton(path: string): boolean {
+    return (this.isCanvasPage(path) || this.isViewFilePage(path)) && !this.readOnlyPages && !this.sourceView.value;
+  }
+
+  /** The properties in the header of the open page, as it is in the editor; null when the header cannot be read. The settings of a view file are none. */
+  pageProperties(): HeaderEntry[] | null {
+    const cur = this.current.value;
     const ed = this.editorRef;
-    if (!ed?.isSource) return;
-    const doc = ed.state.doc;
-    // the closing --- of the front matter (a view file always has one once it has been opened)
-    let close = -1;
-    if (doc.lines > 1 && doc.line(1).text.trimEnd() === '---') {
-      for (let n = 2; n <= doc.lines; n++) if (/^(---|\.\.\.)\s*$/.test(doc.line(n).text)) { close = doc.line(n).from; break; }
+    if (!cur?.exists || !ed) return [];
+    const list = headerEntries(ed.state.doc.sliceString(0, 262144));
+    if (!list || !this.isViewFilePage(cur.path)) return list;
+    const own = withoutViewSettings(Object.fromEntries(list.map((x) => [x.key, x.value])));
+    return list.filter((x) => Object.hasOwn(own, x.key));
+  }
+
+  /**
+   * Set (null: remove) a property in the header of the open page, as an ordinary change of its text: Undo takes it back and it is saved
+   * like any other. Gives what is wrong, or null.
+   */
+  setOwnProperty(path: string, key: string, value: AttrValue | null): string | null {
+    const ed = this.editorRef;
+    if (!ed || this.current.value?.path !== path) return 'The page is not open any more.';
+    if (!/^[A-Za-z_][\w-]*$/.test(key)) return 'Start the name with a letter; then letters, digits, dashes and underscores are fine.';
+    const text = ed.text();
+    if (this.isViewFilePage(path) && value !== null) {
+      const now = Object.fromEntries((headerEntries(text) ?? []).map((x) => [x.key, x.value]));
+      if (!Object.hasOwn(withoutViewSettings({ ...now, [key]: ['schema', 'views', 'view'].includes(key) ? {} : value }), key)) return `“${key}” is a setting of the view. Change it in the view, or edit the file as text.`;
     }
-    if (close < 0) {
-      ed.view.dispatch({ changes: { from: 0, insert: '---\n\n---\n' }, selection: { anchor: 4 }, scrollIntoView: true, userEvent: 'input' });
-    } else {
-      ed.view.dispatch({ changes: { from: close, insert: '\n' }, selection: { anchor: close }, scrollIntoView: true, userEvent: 'input' });
+    let next: string;
+    try {
+      next = setFrontmatterValue(text, key, value);
+    } catch (e) {
+      return explain(e);
+    }
+    // a canvas with no properties left is plain JSON Canvas again, which other programs read
+    if (value === null && this.isCanvasPage(path)) next = next.replace(/^---[ \t]*\r?\n\s*---[ \t]*\r?\n/, '');
+    const changes = textDiff(text, next);
+    if (changes) ed.view.dispatch({ changes, userEvent: 'input' });
+    return null;
+  }
+
+  /** Show the open canvas or view file as text, with the cursor in its header (made if there is none), at the end of it. */
+  pageHeaderAsText(): void {
+    const cur = this.current.value;
+    const ed = this.editorRef;
+    if (!cur?.exists || !ed || !this.canShowSource(cur.path)) return;
+    if (!this.sourcePages.has(cur.path)) this.toggleSourceView();
+    if (!ed.isSource || ed.addAttributes()) return;
+    const doc = ed.state.doc;
+    for (let n = 2; n <= doc.lines; n++) {
+      if (!/^(---|\.\.\.)\s*$/.test(doc.line(n).text)) continue;
+      const at = doc.line(n).from;
+      ed.view.dispatch({ selection: { anchor: Math.max(doc.line(2).from, at - 1) }, scrollIntoView: true });
+      break;
     }
     ed.view.focus();
   }
@@ -5265,8 +5309,7 @@ export class Controller {
   async dataFileNames(): Promise<string[]> {
     const here = this.current.value?.path ?? '';
     const dir = here.includes('/') ? here.slice(0, here.lastIndexOf('/') + 1) : '';
-    const r = await this.ws.search('filetype:csv,tsv,json,jsonl,ndjson,yaml,yml', { limit: 300 }).catch(() => null);
-    const names = (r?.results ?? []).map((x) => x.path).map((p) => (dir && p.startsWith(dir) && !p.slice(dir.length).includes('/') ? p.slice(dir.length) : p));
+    const names = (await this.ws.listDataFiles().catch(() => [] as string[])).map((p) => (dir && p.startsWith(dir) && !p.slice(dir.length).includes('/') ? p.slice(dir.length) : p));
     return names.sort((a, b) => Number(a.includes('/')) - Number(b.includes('/')) || a.localeCompare(b));
   }
 
@@ -5730,17 +5773,27 @@ export class Controller {
     const parent = m === 'top' || !ref ? null : m === 'nested' ? ref : this.tree.parentPath(ref);
     const where = parent ? stripExt(parent).split('/').pop() : this.workspace.value.name;
     this.dialog.value = {
-      kind: 'prompt',
+      kind: 'view-rows',
       title: 'New View',
       body: parent ? `It will be created inside “${where}”.` : 'It will be created at the top level.',
-      label: 'Name',
-      value: '',
+      name: true,
+      current: null,
       confirm: 'Create',
-      submit: async (name) => {
-        const typed = name.trim().replace(/\.view$/i, '');
+      submit: async (name, rows) => {
+        const typed = name.replace(/\.view$/i, '').trim();
         if (!typed) return 'Enter a name.';
         try {
           const created = await this.ws.createPage(parent, `${typed}.view`);
+          // the view exists from here on, so what goes wrong with its file is said beside it (it can be chosen again there)
+          try {
+            const source = await this.dataSourceFor(created, rows, typed);
+            if (source !== null) {
+              const w = await this.ws.writePage(created, viewFileText(source), (await this.ws.readPage(created)).hash);
+              if (!w.ok) this.toast('The view was made, but the file could not be put in it. Choose it under “Rows”.');
+            }
+          } catch (e) {
+            this.toast(explain(e));
+          }
           if (parent) await this.tree.expand(parent);
           await this.tree.refresh([parent]);
           await this.openPage(created, { reveal: true });
@@ -5750,6 +5803,65 @@ export class Controller {
         }
       },
     };
+  }
+
+  /** The data files of the workspace by their path from the top, CSV files first. */
+  async dataFilePaths(): Promise<string[]> {
+    const files = await this.ws.listDataFiles().catch(() => [] as string[]);
+    const sheet = (p: string): number => Number(!/\.(csv|tsv)$/i.test(p));
+    return files.sort((a, b) => sheet(a) - sheet(b) || a.localeCompare(b));
+  }
+
+  /**
+   * The `source:` for a view of `page` that shows what was chosen (null: pages). A file from this computer is copied into the page's
+   * folder, unless it is in the workspace already; a new file is made there.
+   */
+  private async dataSourceFor(page: string, rows: RowsChoice, name: string): Promise<string | null> {
+    if (rows.kind === 'pages') return null;
+    let path: string;
+    if (rows.kind === 'have') path = rows.path;
+    else if (rows.kind === 'new') {
+      const header = rows.columns.map((c) => (/[",;\t|]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',');
+      path = (await this.ws.saveDataFile(page, `${name}.csv`, toBase64(new TextEncoder().encode(`${header}\n`)))).path;
+    } else {
+      const abs = this.deps.pathForFile?.(rows.file) ?? '';
+      const root = this.active?.root ?? '';
+      const inside = root !== '' && abs.startsWith(`${root}/`) ? abs.slice(root.length + 1) : null;
+      if (inside !== null) path = inside;
+      else {
+        if (rows.file.size > 20 * 1024 * 1024) throw new Error('The file is larger than 20 MB, which is the most a view can show.');
+        path = (await this.ws.saveDataFile(page, rows.file.name, toBase64(new Uint8Array(await rows.file.arrayBuffer())))).path;
+      }
+    }
+    // the shortest name that leads to this very file: the plain name goes on working when the view is renamed or moved
+    for (const said of [path.split('/').pop()!, path]) {
+      const r = await this.ws.readDataText(page, said);
+      if (r.ok && r.file === path) return said;
+    }
+    return `/${path}`;
+  }
+
+  /** Ask what a view shows (its sub-pages or a data file); `apply` gets the new `source:`, or null for pages. */
+  chooseViewRows(page: string, source: string | null, apply: (source: string | null) => void): void {
+    const open = (current: string | null): void => {
+      const label = (page.split('/').pop() ?? page).replace(/\.[^.]+$/, '');
+      this.dialog.value = {
+        kind: 'view-rows',
+        title: 'Rows of This View',
+        current,
+        confirm: 'Show',
+        submit: async (_name, rows) => {
+          try {
+            apply(await this.dataSourceFor(page, rows, label));
+            return null;
+          } catch (e) {
+            return explain(e);
+          }
+        },
+      };
+    };
+    if (source === null) open(null);
+    else void this.ws.readDataText(page, source).then((r) => open(r.ok ? r.file : null), () => open(null));
   }
 
   async newPageIn(target: string | null): Promise<void> {
@@ -5906,18 +6018,24 @@ export class Controller {
 
   /**
    * The “+” of a table: a name and a kind of property. Choosing a select asks for its choices next, a formula for the formula. `done` is called
-   * with what to add to the view; the property is declared in the schema first, so it has its type from the start.
+   * with what to add to the view; the property is declared in the schema first, so it has its type from the start. `own` describes it in
+   * the view's own `schema:` instead (an error text, or null); `ownFirst`: that is what is offered first.
    */
-  askNewProperty(taken: string[], done: (r: { name: string; formula: string | null }) => void): void {
+  askNewProperty(taken: string[], done: (r: { name: string; formula: string | null }) => void, own?: (name: string, def: Record<string, unknown>) => string | null, ownFirst = false): void {
+    const declare = async (n: string, type: PropertyType, here: boolean, choices: string[] = []): Promise<string | null> => {
+      const def = schemaDefFor(type, choices);
+      return here && own && def ? own(n, def) : this.declareProperty(n, type, choices);
+    };
     this.dialog.value = {
       kind: 'prompt',
       title: 'New property',
-      body: 'Properties are saved at the top of each page (its front matter); choosing a kind here makes the workspace know what it is.',
+      body: 'Properties are saved at the top of each page (its front matter); choosing a kind here says what it is.',
       label: 'Name',
       value: '',
       confirm: 'Next',
       select: { label: 'Kind', options: PROPERTY_TYPES.map((t) => ({ label: `${t.label}: ${t.hint}`, value: t.id })), value: 'text' },
-      submit: async (name, choice) => {
+      ...(own ? { tick: { label: 'Only in this view (other views keep their own kind for a property of this name)', value: ownFirst } } : {}),
+      submit: async (name, choice, here) => {
         const n = name.trim();
         const type = (choice ?? 'text') as PropertyType;
         if (!n) return 'Enter a name.';
@@ -5939,7 +6057,7 @@ export class Controller {
               submit: async (list) => {
                 const choices = list.split(',').map((x) => x.trim()).filter(Boolean);
                 if (choices.length === 0) return 'Write at least one choice.';
-                const err = await this.declareProperty(n, 'select', choices);
+                const err = await declare(n, 'select', here === true, choices);
                 if (err) return err;
                 done({ name: n, formula: null });
                 return null;
@@ -5948,7 +6066,7 @@ export class Controller {
           }, 0);
           return null;
         }
-        const err = await this.declareProperty(n, type);
+        const err = await declare(n, type, here === true);
         if (err) return err;
         done({ name: n, formula: null });
         return null;
@@ -7051,7 +7169,9 @@ export interface ActiveView {
   columns: string[];
   update: (patch: Record<string, unknown>) => void;
   /** a view of a data file: the file, the order of the records, and its columns (in place of the workspace's properties) */
-  data?: { source: DataSource; sort: string | undefined; keys: AttributeKey[]; file: string };
+  data?: { source: DataSource; sort: string | undefined; file: string };
+  /** what is known about the properties it shows: the workspace's or the file's, with the view's own `schema:` over them */
+  keys: AttributeKey[];
 }
 
 /** The record chosen in a view (see `Controller.record`). */

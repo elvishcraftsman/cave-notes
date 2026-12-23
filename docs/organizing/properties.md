@@ -21,6 +21,8 @@ due: 2026-12-01
 
 In the editor a page with several properties shows only the **first one**, with a small **+2 more** after it, so a long list does not push the text down the screen. Click the line (or the **+ more** label) to open all of them and edit; they fold again when the cursor leaves the block.
 
+**Every kind of page can have them.** A plain-text note has the same header and the same **Add properties** button above its text as a Markdown page. A [canvas](../writing/canvas.md#properties) and a [view file](views.md#view-files) have the button at the top left, beside the zoom buttons; it opens a list of the page's properties, and the header itself can be seen with the code button at the top right.
+
 ## Where properties come from
 
 From weakest to strongest:
@@ -44,6 +46,8 @@ schema:
   tags:     { type: multiselect, values: [home, work, urgent] }
   notes:    { type: text }
 ```
+
+These kinds hold in the whole workspace. To describe a property for one view only, give the view [a schema of its own](views.md#a-view-with-its-own-property-types).
 
 | Type (also written as) | What it holds | In views and queries |
 |---|---|---|

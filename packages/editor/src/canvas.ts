@@ -1,7 +1,7 @@
 import { type ChangeSpec, type Extension, Annotation, Facet } from '@codemirror/state';
 import { type ViewUpdate, EditorView, ViewPlugin } from '@codemirror/view';
 import { redo, undo } from '@codemirror/commands';
-import { CanvasView, parseCanvas, serializeCanvas, type Canvas, type CanvasHost } from '@cave-notes/ui-canvas';
+import { CanvasView, canvasHeader, parseCanvas, serializeCanvas, type Canvas, type CanvasHost } from '@cave-notes/ui-canvas';
 
 /**
  * A `.canvas` file (JSON Canvas, as Obsidian writes it) shown as a canvas instead of as text.
@@ -65,7 +65,8 @@ class CanvasPlugin {
       {
         ...o.host,
         onChange: (next) => {
-          const change = textDiff(view.state.doc.toString(), serializeCanvas(next));
+          const text = view.state.doc.toString();
+          const change = textDiff(text, canvasHeader(text) + serializeCanvas(next));
           if (change) view.dispatch({ changes: change, annotations: fromCanvas.of(true), userEvent: 'input.type.canvas' });
         },
       },

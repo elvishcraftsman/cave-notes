@@ -65,3 +65,30 @@ test('a canvas that is not valid JSON still indexes, as a page with a problem', 
   assert.ok(idx.getPage('Bad.canvas'));
   assert.deepEqual(idx.search('nodes').results, []);
 });
+
+test('a canvas with properties above its JSON is read, ordered, and its links keep their places', async (t) => {
+  configureNotes({ exts: ['.md', '.canvas'], defaultExt: '.md' });
+  t.after(() => configureNotes({ exts: ['.md'], defaultExt: '.md' }));
+  const root = await mkdtemp(path.join(tmpdir(), 'cv-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { parseCanvasFile } = await import('@cave-notes/core-md');
+  for (const eol of ['\n', '\r\n']) {
+    const text = `---\norder: 1\ntitle: The é map\n---\n${CANVAS}`.replace(/\n/g, eol);
+    const r = parseCanvasFile(text);
+    assert.equal(r.error, null);
+    assert.deepEqual(r.frontmatter.data, { order: 1, title: 'The é map' });
+    assert.equal(r.title, 'The é map');
+    assert.match(r.plain, /Grace and/);
+    const file = r.links.find((l) => l.raw === 'Notes/Idea.md');
+    assert.equal(text.slice(file.pathStart, file.pathEnd), 'Notes/Idea.md');
+    assert.equal(file.line, 8);
+  }
+  assert.equal(parseCanvasFile('---\norder: 1\n---\n').error, null); // properties and nothing drawn yet
+  await writeFile(path.join(root, 'A.canvas'), CANVAS);
+  await writeFile(path.join(root, 'B.canvas'), `---\norder: 1\nstatus: todo\n---\n${CANVAS}`);
+  const idx = await openIndex(root, { dbPath: ':memory:' });
+  t.after(() => idx.close());
+  await idx.reconcile();
+  assert.deepEqual((await idx.tree.listChildren(null)).map((i) => i.path), ['B.canvas', 'A.canvas']);
+  assert.deepEqual(idx.search('status:todo').results.map((x) => x.path), ['B.canvas']);
+});

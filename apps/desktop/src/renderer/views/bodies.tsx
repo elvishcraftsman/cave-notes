@@ -1,7 +1,7 @@
 import { ColumnMenu } from './ColumnMenu';
 import type { AttributeKey, RelationDef } from '../../shared/api';
 import {
-  attrsOf, summarize, setComputedColumn, updateViewSource, calendarMonth, colorValue, dayOf, formatAttr, clipTitle, groupRows, initialMonth, pickColumns, viewColumns, relationAliases, shiftMonth, sortRows, valuesOf,
+  attrsOf, summarize, addViewSchemaEntry, setComputedColumn, updateViewSource, calendarMonth, colorValue, dayOf, formatAttr, clipTitle, groupRows, initialMonth, pickColumns, viewColumns, relationAliases, shiftMonth, sortRows, valuesOf,
   type Row, type ViewConfig,
 } from '@cave-notes/ui-views';
 import type { JSX } from 'preact';
@@ -289,11 +289,13 @@ export function TableBody({ ctl, config, rows, keys, update, edit, selection, qu
   // the menu of a column header, and the “+” that adds a property
   const [colMenu, setColMenu] = useState<{ column: string; x: number; y: number } | null>(null);
   const addFormula = (): void => ctl.askFormulaColumn((name, expr) => edit((src, i) => setComputedColumn(src, i, name, expr)));
-  const addProperty = (): void =>
+  const addProperty = (): void => {
+    let own: Record<string, unknown> | null = null; // described in the view's own schema, not the workspace's
     ctl.askNewProperty(cols, ({ name, formula }) => {
       if (formula !== null) edit((src, i) => (config.columns ? updateViewSource(setComputedColumn(src, i, name, formula), i, { columns: [...cols, name] }) : setComputedColumn(src, i, name, formula)));
-      else update({ columns: [...cols, name] });
-    });
+      else edit((src, i) => updateViewSource(own ? addViewSchemaEntry(src, name, own) ?? src : src, i, { columns: [...cols, name] }));
+    }, (_name, def) => { own = def; return null; }, (config.schema?.length ?? 0) > 0);
+  };
   const dropCol = (target: string): void => {
     if (!dragCol || dragCol === target) return setDragCol(null);
     const list = cols.filter((c) => c !== dragCol);

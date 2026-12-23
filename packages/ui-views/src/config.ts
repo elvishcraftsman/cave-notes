@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import { mergeViewSchema, readViewSchema, type ViewPropertyDef } from './viewSchema';
 
 export const VIEW_TYPES = ['table', 'list', 'gallery', 'kanban', 'calendar'] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
@@ -65,6 +66,8 @@ export interface ViewConfig {
   noDuplicateWarning?: boolean;
   /** a relation column that names a page or file which cannot name this page back: `link` links it from this side only, `skip` leaves it out. Unset: ask */
   relationFiles?: 'link' | 'skip';
+  /** the kinds of properties this view describes itself (`schema:` of the view, over the one beside `views:`) */
+  schema?: ViewPropertyDef[];
 }
 
 /** `when` is query text (with `$now`, `$this` ...); `color` a name from COLOR_NAMES or #rrggbb */
@@ -275,20 +278,33 @@ export function parseViewSet(source: string): { ok: true; set: ViewSet } | { ok:
   }
   const seq = viewsSeq(doc);
   const views: ViewConfig[] = [];
+  // `schema:` beside `views:` is for all of them; a view can have one of its own, which wins
+  const problems: string[] = [];
+  const schemaOf = (node: unknown): ViewPropertyDef[] => {
+    const raw = YAML.isMap(node) ? node.get('schema', true) : undefined;
+    const r = readViewSchema(YAML.isNode(raw) ? raw.toJS(doc) : raw);
+    problems.push(...r.problems);
+    return r.defs;
+  };
+  const shared = schemaOf(doc.contents);
+  const push = (config: ViewConfig, own: ViewPropertyDef[]): void => {
+    const schema = mergeViewSchema(shared, own);
+    views.push(schema.length > 0 ? { ...config, schema } : config);
+  };
   if (seq) {
     if (seq.items.length === 0) return { ok: false, error: '"views:" needs at least one item, starting with "- ".' };
     for (const [i, item] of seq.items.entries()) {
       const r = readViewObject(YAML.isNode(item) ? item.toJS(doc) : item);
       if (!r.ok) return { ok: false, error: `View ${i + 1}: ${r.error}` };
-      views.push(r.config);
+      push(r.config, schemaOf(item));
     }
   } else {
     const r = readViewObject(doc.toJS() as unknown);
     if (!r.ok) return r;
-    views.push(r.config);
+    push(r.config, []);
   }
   // `!Name` takes the query of the view of that name, then adds its own filters
-  const warnings: string[] = [];
+  const warnings: string[] = [...problems];
   const byName = new Map<string, number>();
   views.forEach((v, i) => {
     if (v.title && !byName.has(v.title.toLowerCase())) byName.set(v.title.toLowerCase(), i);
@@ -610,4 +626,29 @@ export function addSchemaEntry(text: string, name: string, def: Record<string, u
   node.flow = true;
   map.set(name, node);
   return doc.toString({ lineWidth: 0, flowCollectionPadding: true }).trimEnd();
+}
+
+/**
+ * Declare a property in the `schema:` of a view block or view file, beside its `views:` (made when there is none), so that every
+ * view there knows it. Null when the text cannot be read or the name is described there already.
+ */
+export function addViewSchemaEntry(source: string, name: string, def: Record<string, unknown>): string | null {
+  const doc = YAML.parseDocument(protectShortcodes(source));
+  if (doc.errors.length > 0 || !YAML.isMap(doc.contents)) return null;
+  const top = doc.contents as YAML.YAMLMap;
+  const have = top.get('schema', true) as unknown;
+  if (have !== undefined && !YAML.isMap(have) && !(YAML.isScalar(have) && have.value === null)) return null;
+  const schema = YAML.isMap(have) ? (have as YAML.YAMLMap) : new YAML.YAMLMap();
+  if (!YAML.isMap(have)) top.set('schema', schema);
+  if (schema.items.some((p) => String((p.key as { value?: unknown })?.value ?? p.key).toLowerCase() === name.toLowerCase())) return null;
+  const node = doc.createNode(def) as YAML.YAMLMap;
+  node.flow = true;
+  schema.set(name, node);
+  return dump(doc);
+}
+
+/** View `index` showing the records of a data file (`source`), or its sub-pages again (null). What was about the other kind of rows goes. */
+export function setViewRows(source: string, index: number, file: string | null): string {
+  const gone = { query: null, columns: null, newFields: null, records: null, titleColumn: null, sort: null, colors: null, relationFiles: null };
+  return updateViewSource(source, index, file === null ? { ...gone, source: null, query: 'under:$this' } : { ...gone, source: file });
 }

@@ -64,6 +64,24 @@ const viewAttrs = new Set(['sort', 'group', 'date', 'cover', 'columns', 'newFiel
 const KEY_LINE = /^(\s*)(- +)?([A-Za-z_][\w.-]*)?$/;
 const VALUE_LINE = /^(\s*)(?:- +)?([A-Za-z_][\w.-]*)(\s*:)[ \t]*(.*)$/;
 
+/** The kinds a property can have, inside a `schema:`. */
+const SCHEMA_TYPES = ['text', 'number', 'date', 'checkbox', 'select', 'multiselect'];
+
+/** Whether a line stands under a `schema:` line of the same block (which starts at `from`). */
+function inSchema(state: EditorState, pos: number, from: number): boolean {
+  const indentOf = (s: string): number => /^\s*(?:- +)?/.exec(s)![0].length;
+  let n = state.doc.lineAt(pos).number;
+  const first = state.doc.lineAt(from).number;
+  let indent = indentOf(state.doc.line(n).text);
+  for (n--; n >= first; n--) {
+    const text = state.doc.line(n).text;
+    if (text.trim() === '' || indentOf(text) >= indent) continue;
+    indent = indentOf(text);
+    if (/^\s*(?:- +)?schema\s*:/.test(text)) return true;
+  }
+  return false;
+}
+
 function attrOption(a: SchemaHint, suffix = ''): Completion {
   return { label: a.key, apply: a.key + suffix, type: 'property', detail: a.declared ? (a.schemaType ?? a.type) : `${a.pages ?? 0} pages`, info: a.declared ? schemaTip(a) : undefined, boost: a.declared ? 1 : 0 };
 }
@@ -103,6 +121,7 @@ export function yamlCompletionSource(host: YamlCompleteHost) {
     if (!v) return null;
     const key = v[2]!;
     const value = v[4]!;
+    if (key === 'type' && inSchema(ctx.state, ctx.pos, at.from)) return { from: ctx.pos - value.length, options: SCHEMA_TYPES.map((c) => ({ label: c, type: 'enum' })), validFor: /^\w*$/ };
     if (at.kind === 'frontmatter') {
       const reservedList = reservedValues[key] ?? reservedValues[Object.keys(reservedValues).find((x) => x.toLowerCase() === key.toLowerCase()) ?? ''];
       const a = attrs.find((x) => x.key.toLowerCase() === key.toLowerCase());

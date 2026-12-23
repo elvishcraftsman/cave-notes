@@ -38,6 +38,8 @@ describe('completion in frontmatter and view blocks', () => {
   it('completes the settings and values of a view block', () => {
     const fence = (inner: string): string => `\`\`\`view\n${inner}\n\`\`\`\n`;
     expect(at(fence('ty|'))).toContain('type');
+    expect(at(fence('schema:\n  group:\n    type: |'))).toContain('multiselect');
+    expect(at(fence('schema:\n  due: { type: date }\ntype: |'))).toContain('kanban');
     expect(at(fence('type: |'))).toContain('kanban');
     expect(at(fence('sort: |'))).toEqual(expect.arrayContaining(['status', 'due']));
     expect(at(fence('query: !|'))).toEqual(['Open tasks', 'Reading']);

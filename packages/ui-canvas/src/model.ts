@@ -76,12 +76,21 @@ export type ParseResult = { ok: true; canvas: Canvas; problems: string[] } | { o
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+const HEADER = /^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+
+/**
+ * The properties of the page, written between `---` lines above the JSON as on any page ('' when there are none). They are no
+ * part of the drawing: `parseCanvas` passes over them, and whoever writes a canvas back puts them in front again.
+ */
+export const canvasHeader = (text: string): string => HEADER.exec(text)?.[0] ?? '';
+
 /**
  * Read a canvas. An empty file is an empty canvas (a new `.canvas` starts as nothing). Text that is not JSON, or JSON that is
  * not an object, is an error: the app then shows it as plain text rather than risk overwriting it. Entries that cannot be
  * drawn (a node with no position, an edge to a node that does not exist) are kept in the file and listed in `problems`.
  */
-export function parseCanvas(text: string): ParseResult {
+export function parseCanvas(source: string): ParseResult {
+  const text = source.slice(canvasHeader(source).length);
   if (text.trim() === '') return { ok: true, canvas: emptyCanvas(), problems: [] };
   let raw: unknown;
   try {

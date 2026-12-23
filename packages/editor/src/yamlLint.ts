@@ -202,8 +202,14 @@ function viewsOf(all: Entry[]): ViewEntries[] {
   const views: ViewEntries[] = [];
   let itemDash = -1;
   let itemCol = -1;
+  let inViews = false;
   for (const e of all) {
-    if (e.key === 'views' && e.indent === 0) continue;
+    // what stands beside `views:` (a `schema:` for all of them) has names of its own: none of them is a setting of a view
+    if (e.indent === 0 && !e.dash) {
+      inViews = e.key === 'views';
+      continue;
+    }
+    if (!inViews) continue;
     if (e.dash && (itemDash < 0 || e.indent <= itemDash)) {
       itemDash = e.indent;
       itemCol = e.keyFrom;

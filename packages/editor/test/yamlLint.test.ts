@@ -86,3 +86,14 @@ describe('names the app knows', () => {
     expect(lint('presentation: sometimes')[0]!.message).toContain('true or false');
   });
 });
+
+describe('a schema in a view', () => {
+  const v = (body: string): string[] => lintView(body).map((p) => p.message);
+  it('is a setting, and the names in it are not taken for settings of a view', () => {
+    const schema = 'schema:\n  group:\n    type: select\n    values: [a, b]\n';
+    expect(v(`${schema}views:\n  - name: A\n    type: table\n    query: under:$this\n`)).toEqual([]);
+    expect(v(`views:\n  - name: A\n    query: under:$this\n${schema}`)).toEqual([]);
+    expect(v(`type: table\nquery: under:$this\n${schema}`)).toEqual([]);
+    expect(v(`${schema}views:\n  - name: A\n    typo: table\n`)).toHaveLength(1);
+  });
+});

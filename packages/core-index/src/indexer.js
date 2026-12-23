@@ -1,5 +1,6 @@
 import { fs, path, sha1, utf8Text } from '@cave-notes/platform';
 import { openTree, pageName, pageFolder, normalizePagePath, ancestors, noteExtensions, extOf } from '@cave-notes/core-tree';
+import { withoutViewSettings } from './view-settings.js';
 import { parse as mdParse, parseCanvasFile, setPageExtensions, splitWorkspaceTarget } from '@cave-notes/core-md';
 import { openDatabase } from './db.js';
 import { mergeSection } from './global-tag.js';
@@ -316,8 +317,9 @@ export async function openIndex(rootDir, options = {}) {
     q.setMeta.run('globals_hash', globalsHash);
   }
   // view files indexed before their settings were kept out of their properties are read again (once)
-  if (!fresh && !q.getMeta.get('view_settings_apart')) db.prepare("UPDATE pages SET mtime_ms = 0, hash = '' WHERE lower(path) LIKE '%.view'").run();
-  q.setMeta.run('view_settings_apart', '1');
+  // (and canvases from before they could have a header, which made one unreadable)
+  if (!fresh && q.getMeta.get('view_settings_apart')?.value !== '3') db.prepare("UPDATE pages SET mtime_ms = 0, hash = '' WHERE lower(path) LIKE '%.view' OR lower(path) LIKE '%.canvas'").run();
+  q.setMeta.run('view_settings_apart', '3');
 
   // ------------------------------------------------------------------ tree
   const tree =
@@ -1379,6 +1381,8 @@ export async function openIndex(rootDir, options = {}) {
       return reloadSchema();
     },
     syncFiles,
+    /** the files that are not notes, as they are on disk now (the index lists new ones only after a full scan) */
+    listOtherFiles: walkNonNotes,
     setSchema,
     get schema() {
       return schema;
@@ -1420,18 +1424,4 @@ export async function openIndex(rootDir, options = {}) {
     orderOf: (p) => q.orderOf.get(p)?.o ?? undefined,
     close,
   };
-}
-
-/** The settings a view file keeps in its front matter (`views:`, or the keys of a single view written there directly). */
-const VIEW_SETTINGS = ['type', 'query', 'source', 'records', 'titleColumn', 'title', 'name', 'columns', 'sort', 'group', 'groupDir', 'limit', 'pageSize', 'date', 'cover', 'hideTitle', 'colors', 'computed', 'formats', 'footer', 'freeze', 'wrap', 'newFields', 'relationFiles', 'noDuplicateWarning', 'open'];
-
-/** A view file's front matter without its view settings: what is left are the page's own properties. */
-export function withoutViewSettings(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return data ?? {};
-  const out = { ...data };
-  const single = !('views' in out) && !('view' in out) && ('query' in out || 'source' in out);
-  delete out.views;
-  delete out.view;
-  if (single) for (const k of VIEW_SETTINGS) delete out[k];
-  return out;
 }

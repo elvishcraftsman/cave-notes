@@ -6,7 +6,7 @@ order: 10
 
 A canvas is a page you arrange on a surface instead of writing down a column: cards of text, pages, pictures and web links, put where you like, with arrows between them and groups around them. Use one to map out an argument, plan a project, lay out a chapter, sketch how ideas in your pages relate, or gather what you need for a task on one screen.
 
-A canvas is a plain **`.canvas` file** in [JSON Canvas](https://jsoncanvas.org) format, the one Obsidian uses, so a canvas made there opens here, and the other way round.
+A canvas is a plain **`.canvas` file** in [JSON Canvas](https://jsoncanvas.org) format, the one Obsidian uses, so a canvas made there opens here, and the other way round (unless it has [properties](#properties)).
 
 ## Getting started
 
@@ -111,6 +111,25 @@ With a canvas open, the right sidebar's first tab is **Objects** (instead of Out
 | Label, colour, arrowheads | of an arrow |
 
 With several cards selected, a change applies to all of them; a property they do not share shows *(mixed)*. In view mode the properties are shown but cannot be changed. The text of cards is drawn in the interface's sans-serif font.
+
+## Properties
+
+A canvas can have [properties](../organizing/properties.md) like any page: `order` to choose its place in the page tree, `icon`, `status`, anything you like. **Add properties**, beside the zoom buttons, lists them in a small window: change a value, take one away, or add one by its name and value. A property the workspace's schema describes gets its choices, date picker or checkbox. After that the button says how many there are. Dragging a canvas to another place in the page tree sets its `order` too.
+
+They are written above the drawing, between `---` lines, as on any page:
+
+    ---
+    order: 2
+    status: draft
+    ---
+    {
+    	"nodes":[ … ],
+    	"edges":[ … ]
+    }
+
+The code button at the top right shows the file as text, for what does not fit on one line (a [`children:` block](../organizing/inheritance.md), say). Properties are found by queries and shown in views, sub-pages can get them from the canvas, and drawing on the canvas leaves them alone.
+
+**Other programs:** JSON Canvas has no place for properties, so Obsidian does not open a canvas that has some. Remove the last property and the file is plain JSON Canvas again.
 
 ## View mode
 

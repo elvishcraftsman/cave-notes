@@ -176,8 +176,9 @@ async function tryPlan({ tree, index, move, step = () => {}, attempt = 1 }) {
     if (isCanvas) {
       // file cards by their path; wikilinks in text cards as in any page, the new text then escaped to sit inside a JSON string
       const files = canvasEdits({ text, parsed, mapPath });
-      const wikis = forText({ ...parsed, links: parsed.links.filter((l) => l.syntax === 'wiki') });
-      edits = [...files.edits, ...wikis.edits.map((e) => ({ ...e, newText: jsonEscape(e.newText) }))].sort((p, q) => p.start - q.start);
+      const inHeader = frontmatterOf(text).length;
+      const wikis = forText({ ...parsed, links: [...parsed.links.filter((l) => l.syntax === 'wiki'), ...frontmatterLinks(text)] });
+      edits = [...files.edits, ...wikis.edits.map((e) => (e.start < inHeader ? e : { ...e, newText: jsonEscape(e.newText) }))].sort((p, q) => p.start - q.start);
       w = [...files.warnings, ...wikis.warnings];
     } else ({ edits, warnings: w } = forText({ ...parsed, links: [...parsed.links, ...frontmatterLinks(text)] }));
     step(`plan: ${X}: edits computed (${ms(tf)} ms so far)`);

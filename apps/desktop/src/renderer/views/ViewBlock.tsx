@@ -1,5 +1,5 @@
 import type { ViewBlockApi, ViewBlockHost, ViewFileEditorHost } from '@cave-notes/editor';
-import { BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, duplicateViewInSource, fieldsFor, helpForData, ownQueryOf, type FieldInfo, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, viewFileWithFrontmatter, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
+import { schemaWithoutColumn, setViewRows, withViewSchema, BUILTIN, BUILTIN_COLUMNS, VIEW_TYPES, addViewToSource, applyFix, explainEmpty, helpForQueryNote, helpForViewError, clausesOf, duplicateViewInSource, fieldsFor, helpForData, ownQueryOf, type FieldInfo, parseViewSet, pickColumns, viewColumns, withComputed, relationAliases, removeViewFromSource, resolveQuery, shortcodeOf, toCsv, updateViewSource, viewFileConfig, viewFileWithFrontmatter, withViewFileConfig, type Row, type ViewConfig, type ViewType } from '@cave-notes/ui-views';
 import { type JSX, render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AttributeKey, DataColumnInfo, DataSource } from '../../shared/api';
@@ -85,7 +85,10 @@ interface Data {
 }
 
 /** The columns of a file as filters name them: each by the key a filter writes, shown under its own name. */
-const dataFields = (columns: DataColumnInfo[]): FieldInfo[] => columns.map((c) => ({ key: c.key, label: c.name, type: c.type, ...(c.list ? { list: true } : {}), ...(c.values ? { values: c.values } : {}) }));
+const dataFields = (columns: DataColumnInfo[], keys: AttributeKey[]): FieldInfo[] => columns.map((c) => {
+  const k = keys.find((x) => x.key === c.name);
+  return { key: c.key, label: c.name, type: c.type, ...(c.list ? { list: true } : {}), ...(k?.values ? { values: k.values } : {}) };
+});
 
 /**
  * A view's settings with the names in them made the file's own (`release_date` is “Release Date”). Without `columns` all of the
@@ -169,7 +172,9 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
   // the names of a file's columns may be written as a filter writes them (`release_date`): the view works with the file's own names
   const config = useMemo(() => (written && file ? withFileColumns(written, file) : written), [written, file]);
   const pageKeys = ctl.facetKeys.value;
-  const keys = useMemo<AttributeKey[]>(() => (written?.source ? (file?.columns ?? []).map((c) => ({ key: c.name, type: c.type, pages: 0, ...(c.list ? { list: true } : {}), ...(c.values ? { values: c.values } : {}), ...(c.fixed || file?.readOnly ? { fixed: c.fixed ?? file!.readOnly! } : {}) })) : pageKeys), [written?.source, file, pageKeys]);
+  // what the workspace (or the file) knows about properties, with the kinds this view describes itself on top
+  const schema = written?.schema;
+  const keys = useMemo<AttributeKey[]>(() => withViewSchema((written?.source ? (file?.columns ?? []).map((c) => ({ key: c.name, type: c.type, pages: 0, ...(c.list ? { list: true } : {}), ...(c.values ? { values: c.values } : {}), ...(c.fixed || file?.readOnly ? { fixed: c.fixed ?? file!.readOnly! } : {}) })) : pageKeys), schema, !!written?.source), [written?.source, file, pageKeys, schema]);
   const savedMap = useMemo(() => new Map(saved.queries.map((x) => [x.name.toLowerCase(), x.query])), [saved]);
   // tables, lists and galleries come in pages; boards and calendars need everything at once
   const paged = !!config && (config.type === 'table' || config.type === 'list' || config.type === 'gallery');
@@ -276,8 +281,9 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
     pageSize,
     config,
     columns: columnsNow,
+    keys,
     update: (patch) => api.updateSource(updateViewSource(source, idx, patch as never)),
-    ...(dataSource ? { data: { source: dataSource, sort: groupSort, keys, file: file?.path ?? '' } } : {}),
+    ...(dataSource ? { data: { source: dataSource, sort: groupSort, file: file?.path ?? '' } } : {}),
   } : null);
   // the first view drawn on a page is the active one until another is clicked; a view file's always is
   useEffect(() => {
@@ -439,6 +445,12 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
       {content}
     </button>
   );
+  /** Change what the rows are: pages, or the records of a data file. */
+  const chooseRows = (): void => {
+    const from = self ?? page;
+    if (from) ctl.chooseViewRows(from, written!.source ?? null, (next) => { setPanel(null); api.updateSource(setViewRows(source, idx, next)); });
+  };
+  const strays = isData && file ? schemaWithoutColumn(file.columns.map((c) => c.name), schema) : [];
   const views = set!.views;
   const controlsOpen = expanded || panel !== null; // the controls row shows while it is expanded or a settings pane is open
   // the chosen tab is remembered on this computer (never written into the page); a view tagged `open: true` always wins when the page opens
@@ -541,11 +553,6 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         <input ref={fileInput} type="file" accept=".csv,text/csv" hidden data-import-csv onChange={(e) => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; (e.currentTarget as HTMLInputElement).value = ''; if (f) void importCsv(f); }} />
         {!api.readOnly && !isData && <button class="icon-button small vb-csv" title="Import records from a CSV file" aria-label="Import from CSV" onClick={() => fileInput.current?.click()}><Icon name="upload" size={13} /></button>}
         <button class="icon-button small vb-csv" title="Export all rows as CSV" aria-label="Export as CSV" data-export-csv onClick={() => void exportCsv()}><Icon name="download" size={13} /></button>
-        {fill && !api.readOnly && (
-          <button class="icon-button small vb-add-props" title="Add properties to this view file (they go in its front matter, beside the view's settings)" aria-label="Add properties" data-add-properties onClick={() => ctl.addViewFileProperty()}>
-            <Icon name="tag" size={13} />
-          </button>
-        )}
         <button class="icon-button small" title="Edit settings as text" aria-label="Edit view settings" onClick={() => api.edit()}>
           <Icon name="code" size={13} />
         </button>
@@ -601,6 +608,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
               {panelButton('colors', <>Colors{config.colors?.length ? ` · ${config.colors.length}` : ''}</>)}
             </div>
             <span class="vb-spacer" />
+            {!api.readOnly && page && <button class="pill-button small" data-view-rows title="Show pages, or the records of a CSV or other data file" onClick={chooseRows}>Rows: {isData ? (file?.path ?? written!.source!).split('/').pop() : 'pages'}…</button>}
             <button class="pill-button small" data-add-view title="Add another view of these pages as a tab" onClick={addView}>+ View</button>
             <button class="pill-button small" data-duplicate-view title="Copy this view, with all its settings, as a new tab" onClick={() => { api.updateSource(duplicateViewInSource(source, idx)); setActiveIdx(idx + 1); }}>Duplicate view</button>
             {views.length > 1 && (
@@ -613,7 +621,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
 
       {panel === 'filter' && (
         <PanelBox onClose={() => setPanel(null)} id="filter" label="filters">
-          <FilterBuilder noun={isData ? 'record' : 'page'} query={builderQuery} fields={isData ? dataFields(file?.columns ?? []) : fieldsFor(keys)} onChange={setBuilderQuery} loadValues={async (k) => isData ? file?.columns.find((c) => c.key === k)?.seen ?? [] : (await ctl.facetValues(k, '')).map((v) => v.value)} count={async (q) => {
+          <FilterBuilder noun={isData ? 'record' : 'page'} query={builderQuery} fields={isData ? dataFields(file?.columns ?? [], keys) : fieldsFor(keys)} onChange={setBuilderQuery} loadValues={async (k) => isData ? file?.columns.find((c) => c.key === k)?.seen ?? [] : (await ctl.facetValues(k, '')).map((v) => v.value)} count={async (q) => {
             const resolved = resolveQuery({ query: q }, { page, saved: savedMap, ...(self !== undefined ? { self } : {}) });
             if (resolved.trim() === '') return null;
             try {
@@ -694,6 +702,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
           })()}
         </p>
       )}
+      {strays.length > 0 && <p class="vb-note warn" data-schema-strays>{file!.path.split('/').pop()} has no column called {strays.map((s) => `“${s}”`).join(' or ')}, which this view’s schema describes.</p>}
       {file?.readOnly && <p class="vb-note">{file.readOnly}</p>}
       {!isData && !ctl.indexFresh.value && query.trim() !== '' && (
         <p class="vb-note vb-stale" role="status" data-stale>
@@ -704,7 +713,8 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
         <div class="vb-empty" data-file-error role="alert">
           <p class="vb-empty-msg">{data.fileError}</p>
           <div class="vb-empty-actions">
-            <button type="button" class="pill-button small suggested" onClick={() => api.edit()}>Edit settings</button>
+            {!api.readOnly && page && <button type="button" class="pill-button small suggested" data-choose-file onClick={chooseRows}>Choose a file…</button>}
+            <button type="button" class="pill-button small" onClick={() => api.edit()}>Edit settings</button>
             <button type="button" class="pill-button small" data-learn onClick={() => void ctl.openDocumentation(helpForData.page, helpForData.heading)}>Learn more</button>
           </div>
         </div>
@@ -718,6 +728,7 @@ export function ViewBlock({ ctl, source, api, self, fill }: { ctl: Controller; s
       ) : data.rows.length === 0 && !data.loading && !data.failure ? (
         <EmptyView
           explanation={explainEmpty(builderQuery, keys.map((k) => k.key), { canAdd: config.type !== 'calendar' })}
+          {...(fill && !api.readOnly && page ? { onUseFile: chooseRows } : {})}
           onFix={(f) => {
             if (f.kind === 'add-page') setAdding(true);
             else if (f.kind === 'edit-filters') setPanel('filter');

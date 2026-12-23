@@ -145,3 +145,20 @@ describe('a data file in a view', () => {
     expect(await svc.readDataText('Lists/Books.md', 'd.json')).toMatchObject({ ok: true, file: 'd.json' });
   });
 });
+
+describe('a data file put in for a view', () => {
+  const b64 = (t: string): string => Buffer.from(t).toString('base64');
+  it('goes into the folder of the page, under a free name, and only if a view can show it', async () => {
+    const page = await svc.createPage(null, 'Reading.view', '---\nviews:\n  - source: list.csv\nschema:\n  status: { type: select, values: [a, b] }\n---\n');
+    expect(await svc.saveDataFile(page, 'list.csv', b64('title,group\n'))).toEqual({ path: 'Reading/list.csv', rel: 'Reading/list.csv' });
+    expect(await svc.saveDataFile(page, '../../list.csv', b64('x\n'))).toMatchObject({ path: 'Reading/list.1.csv' });
+    await expect(svc.saveDataFile(page, 'run.sh', b64('x'))).rejects.toMatchObject({ code: 'INVALID' });
+    // listed at once, though the index looks for such files only now and then
+    expect((await svc.listDataFiles()).sort()).toEqual(['Lists/books.csv', 'Reading/list.1.csv', 'Reading/list.csv']);
+    const s: DataSource = { page, source: 'list.csv' };
+    expect(await svc.addDataRecord(s, { title: 'One', group: 'Catholic & Orthodox' })).toMatchObject({ ok: true });
+    expect(await read('Reading/list.csv')).toBe('title,group\nOne,Catholic & Orthodox\n');
+    // the schema of a view file is not a property of the page
+    expect((await svc.attributeKeys()).map((k) => k.key).filter((k) => k.startsWith('schema'))).toEqual([]);
+  });
+});

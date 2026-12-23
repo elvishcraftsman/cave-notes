@@ -671,6 +671,8 @@ export interface WorkerApi {
   queryData(source: DataSource, query: string, opts?: DataQueryOptions): Promise<DataView | { ok: false; error: string }>;
   /** Change one value of a record (`row`: the `path` of its row; `column` null: the one that names it); null empties it. Only that value changes in the file. */
   setDataCell(row: string, column: string | null, value: AttrValue | null): Promise<DataEdit>;
+  /** The files a view can show as records (CSV, JSON, YAML …), by their path from the top of the workspace, as they are on disk now. */
+  listDataFiles(): Promise<string[]>;
   addDataRecord(source: DataSource, values: Record<string, AttrValue | null>): Promise<DataEdit>;
   deleteDataRecord(row: string): Promise<DataEdit>;
   /** Undo and redo: put `text` back when the file still says `expected`. */
@@ -718,6 +720,8 @@ export interface WorkerApi {
   importFile(page: string, srcAbs: string): Promise<{ path: string; rel: string }>;
   /** Save a picture that has no file yet (one pasted from the clipboard) in the folder of a page, under `name` (`.1`, `.2` … when taken), its bytes in base64 (which crosses to the worker as it is). `rel` is the path to write in a link in that page. */
   saveImage(page: string, name: string, base64: string): Promise<{ path: string; rel: string }>;
+  /** Put a data file (CSV, TSV, JSON, YAML) into the folder of a page, for a view to show. */
+  saveDataFile(page: string, name: string, base64: string): Promise<{ path: string; rel: string }>;
   /** `rel` (as `importFile` gives it) when the file already is in the folder of the page, where an import would put it; else null. Nothing needs copying then. */
   fileInPage(page: string, srcAbs: string): Promise<string | null>;
   /**
@@ -1258,8 +1262,8 @@ export const MAIN_METHODS = [
 export const WORKER_METHODS = [
   'openWorkspace', 'closeWorkspace', 'evaluateColumn', 'prioritizePages', 'listChildren', 'listFiles', 'filePath', 'getNoteTypes', 'setNoteTypes', 'applyAppNoteTypes', 'setFirstDay', 'syncFolder', 'duplicatePage', 'pageSource', 'copyPageIn', 'pageNameTaken', 'attributeSources', 'templatesFor', 'ensureConfigFolder', 'templateText', 'resolveEmbed', 'evaluateExpression', 'saveEmbed', 'globalsPending', 'globalsOffer', 'globalsDecide', 'globalsEnable', 'createPageNumbered', 'getWorkspaceYaml', 'setWorkspaceYaml', 'getExportStyles', 'setExportStyles', 'rescan', 'reloadIgnore', 'refreshIndex', 'treeAnchor', 'reorderPage', 'getAppearance', 'setAppearance', 'readPage', 'writePage', 'createPage', 'promoteVirtual',
   'planMove', 'applyPlan', 'undoLast', 'lastMove', 'deleteInfo', 'afterDelete', 'pageInfo', 'links', 'backlinks',
-  'resolveLink', 'suggestPages', 'findPagePaths', 'getInheritedExportStyles', 'search', 'replaceFind', 'replaceApply', 'attributeKeys', 'attributeValues', 'queryView', 'queryData', 'setDataCell', 'addDataRecord', 'deleteDataRecord', 'restoreData', 'evaluateData', 'readDataText', 'savedQueries', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'templateAttributes', 'editRelation', 'relationCandidates', 'setPageTitle', 'stats', 'getState', 'setState',
-  'absolutePath', 'importFile', 'saveImage', 'fileInPage', 'importExternal', 'setSyncOptions', 'mergeConflictCopies', 'historyList', 'historyRead', 'snapshot', 'historyTexts',
+  'resolveLink', 'suggestPages', 'findPagePaths', 'getInheritedExportStyles', 'search', 'replaceFind', 'replaceApply', 'attributeKeys', 'attributeValues', 'queryView', 'queryData', 'listDataFiles', 'setDataCell', 'addDataRecord', 'deleteDataRecord', 'restoreData', 'evaluateData', 'readDataText', 'savedQueries', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'templateAttributes', 'editRelation', 'relationCandidates', 'setPageTitle', 'stats', 'getState', 'setState',
+  'absolutePath', 'importFile', 'saveImage', 'saveDataFile', 'fileInPage', 'importExternal', 'setSyncOptions', 'mergeConflictCopies', 'historyList', 'historyRead', 'snapshot', 'historyTexts',
   'automationStatus', 'automationSetOff', 'automationRulesFor', 'automationLog', 'automationRun', 'automationButton', 'automationButtonAsk', 'automationRulesResult', 'automationPlugins', 'uninstallPlugin', 'restoreDefaultPlugins', 'pluginPreview', 'pluginInstall', 'pluginsInstalled', 'pluginSettings', 'setPluginSettings', 'pluginRemove', 'automationPluginAsk', 'automationPlugin', 'automationReload',
 ] as const satisfies ReadonlyArray<keyof WorkerApi>;
 

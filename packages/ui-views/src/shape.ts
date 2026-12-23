@@ -141,8 +141,13 @@ export function pickColumns(configured: string[] | undefined, rows: Row[], max =
 }
 
 /** The columns a view shows: `pickColumns`, without the title when the view hides titles. */
-export function viewColumns(config: { columns?: string[]; hideTitle?: boolean; computed?: Array<{ name: string }> }, rows: Row[], max = 4, aliases?: Map<string, string>): string[] {
+export function viewColumns(config: { columns?: string[]; hideTitle?: boolean; computed?: Array<{ name: string }>; schema?: Array<{ key: string }> }, rows: Row[], max = 4, aliases?: Map<string, string>): string[] {
   let cols = pickColumns(config.columns, rows, max, aliases);
+  // the properties the view describes itself are the ones it is about: they come first, whether or not a page has them yet
+  if (!config.columns && config.schema?.length) {
+    const own = config.schema.map((d) => cols.find((c) => c.toLowerCase() === d.key.toLowerCase()) ?? d.key);
+    cols = ['title', ...own, ...cols.filter((c) => c !== 'title' && !own.includes(c))];
+  }
   // computed columns come after the others unless `columns` puts them somewhere (it names them like any column)
   if (!config.columns) cols = [...cols, ...(config.computed ?? []).map((c) => c.name).filter((n) => !cols.some((c) => c.toLowerCase() === n.toLowerCase()))];
   return config.hideTitle ? cols.filter((c) => c !== 'title') : cols;

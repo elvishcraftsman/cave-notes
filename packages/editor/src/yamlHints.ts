@@ -86,6 +86,7 @@ export const RESERVED_VIEW: Record<string, string> = {
   when: 'A colour rule\u2019s condition: a query (with $now, $this \u2026) that a page must match.',
   color: 'A colour rule\u2019s colour: a name (red, orange, yellow, green, blue, purple, brown, gray) or #rrggbb.',
   colors: 'Colour rules: the first whose query matches a page colours its row.',
+  schema: 'The kinds of properties for this view only, like group: { type: select, values: [a, b] }. Beside views: it is for all of them. The workspace\u2019s own schema is for everything else.',
   relationFiles: 'link or skip: what a relation column does with a page or file that cannot name this page back (a file that is not a note). link links it from this side only; skip leaves it out. Without it you are asked.',
   open: 'true makes this the view shown first, when a block has several.',
   noDuplicateWarning: 'true creates a page whose name is taken without asking first (its file gets .1, .2 \u2026).',

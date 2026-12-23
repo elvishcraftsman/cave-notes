@@ -103,7 +103,7 @@ export function PreviewPane({ ctl }: { ctl: Controller }): JSX.Element {
           )}
         </div>}
       </div>
-      <RecordProps ctl={ctl} config={rec.view.config} row={row} order={rec.view.columns} keys={data?.keys ?? ctl.facetKeys.value} update={rec.view.update as never} />
+      <RecordProps ctl={ctl} config={rec.view.config} row={row} order={rec.view.columns} keys={rec.view.keys} update={rec.view.update as never} />
       {!data && <PageText ctl={ctl} row={row} />}
     </div>
   );

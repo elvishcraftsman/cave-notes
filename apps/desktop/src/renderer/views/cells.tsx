@@ -45,7 +45,11 @@ export function EditableCell({ ctl, row, k, keys }: { ctl: Controller; row: Row;
       </select>
     );
   }
-  if (info?.values?.length && info.list) return <MultiSelect label={k} values={info.values} chosen={texts} onChange={(v) => save(v.length ? v : null)} />;
+  if (info?.values?.length && info.list) {
+    // a CSV file has one text for several choices: “home, work”
+    const chosen = row.record && texts.length === 1 && !info.values.includes(texts[0]!) ? texts[0]!.split(',').map((x) => x.trim()).filter(Boolean) : texts;
+    return <MultiSelect label={k} values={info.values} chosen={chosen} onChange={(v) => save(v.length ? v : null)} />;
+  }
   if (type === 'date' && !info?.list) return <DateEdit value={shown === undefined ? (dayOf(row, k) ?? '') : String(shown ?? '')} onChange={(v) => save(v || null)} />;
   return <TextEdit value={texts.join(', ')} number={type === 'number' && !info?.list} list={!!info?.list} onCommit={(v) => ctl.toast(v)} save={save} />;
 }

@@ -21,7 +21,8 @@ import { embeddedText, replaceEmbedded } from '@cave-notes/core-md';
 import { parseAutomations } from '@cave-notes/core-automation';
 import { describe as describeOffer, inheritedFor, pendingFor, publishOffer, readConsent, readOffers, writeConsent } from './globals';
 import { DataFiles } from './data-files';
-import { DataError } from '@cave-notes/core-data';
+import { FRONTMATTER, setFrontmatterValue, spelledAsInDoc, withEol } from './frontmatter';
+import { DataError, isDataFile } from '@cave-notes/core-data';
 import { FormulaRun, recomputeFormulas, valueText } from './formulas';
 import { AutomationRunner, defaultDeviceName, type AutomationDeps } from './automation';
 import { cleanWindow } from './settings';
@@ -74,7 +75,7 @@ export interface ServiceOptions {
 const READ_ONLY_METHODS = new Set([
   'setNoteTypes', 'duplicatePage', 'copyPageIn', 'createPageNumbered', 'setWorkspaceYaml', 'setExportStyles', 'reorderPage', 'setAppearance',
   'writePage', 'createPage', 'promoteVirtual', 'planMove', 'applyPlan', 'undoLast', 'afterDelete', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'editRelation',
-  'setPageTitle', 'importFile', 'importExternal', 'saveEmbed', 'snapshot', 'mergeConflictCopies', 'ensureConfigFolder',
+  'setPageTitle', 'importFile', 'saveDataFile', 'importExternal', 'saveEmbed', 'snapshot', 'mergeConflictCopies', 'ensureConfigFolder',
   // replacing across pages writes them; deleting starts here (the app then moves the files to the trash)
   'replaceApply', 'deleteInfo',
 ]);
@@ -411,6 +412,12 @@ export class WorkspaceService implements WorkerApi {
 
   async setDataCell(row: string, column: string | null, value: AttrValue | null): Promise<DataEdit> {
     return this.dataFiles.setCell(row, column, value);
+  }
+
+  async listDataFiles(): Promise<string[]> {
+    const o = this.open;
+    if (o.single || o.config) return [];
+    return (await o.index.listOtherFiles()).filter(isDataFile);
   }
 
   async addDataRecord(source: DataSource, values: Record<string, AttrValue | null>): Promise<DataEdit> {
@@ -3168,6 +3175,34 @@ export class WorkspaceService implements WorkerApi {
     }
   }
 
+  /** Put a data file (a CSV, say) into the folder of a page, for a view to show. A name that is taken gets `.1`, `.2` …. */
+  async saveDataFile(page: string, name: string, base64: string): Promise<{ path: string; rel: string }> {
+    const o = this.open;
+    if (o.single || o.config) throw Object.assign(new Error('A file opened on its own cannot hold files.'), { code: 'NO_WORKSPACE' });
+    const bytes = Buffer.from(base64, 'base64');
+    const ext = /\.(csv|tsv|jsonl?|ndjson|ya?ml)$/i.exec(name)?.[0].toLowerCase();
+    // only the name, never a path, and only a file that can be shown as records
+    const stem = name.slice(0, ext ? -ext.length : undefined).replace(/[\/\\\u0000-\u001f:*?"<>|]+/g, ' ').replace(/^[.\s]+|\s+$/g, '').slice(0, 120);
+    if (!ext || !stem) throw Object.assign(new Error(`${name} cannot be shown in a view. Use a CSV, TSV, JSON or YAML file.`), { code: 'INVALID' });
+    if (bytes.byteLength > 20 * 1024 * 1024) throw Object.assign(new Error('The file is larger than 20 MB, which is the most a view can show.'), { code: 'TOO_LARGE' });
+    const p = normalizePagePath(page);
+    const folder = pageFolder(p);
+    await this.confine(folder);
+    await fs.mkdir(this.absDir(folder), { recursive: true });
+    for (let n = 0; ; n++) {
+      const file = `${stem}${n ? `.${n}` : ''}${ext}`;
+      const rel = `${folder}/${file}`;
+      try {
+        await fs.writeFile(this.absDir(rel), bytes, { flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw e;
+      }
+      this.emit('tree:changed', { parents: [p] });
+      return { path: rel, rel: `${posix.basename(folder)}/${file}` };
+    }
+  }
+
   /** Where a page is on disk. A folder without a page of its own (no file) answers with the folder itself. */
   async absolutePath(p: string): Promise<string> {
     // a file that is not a note (a picture, a PDF) has no page path to check: it is simply where it is
@@ -3189,71 +3224,6 @@ export function toWireError(e: unknown): WireError {
     ...(err?.name ? { name: err.name } : {}),
     ...(err?.details !== undefined ? { details: JSON.parse(JSON.stringify(err.details ?? null, (_k, v) => (typeof v === 'object' && v instanceof Error ? v.message : v))) } : {}),
   };
-}
-
-const FRONTMATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
-
-/** Set or remove one frontmatter key, leaving the rest of the file (comments, order, body) as it was. */
-export function setFrontmatterValue(text: string, key: string, value: AttrValue | null): string {
-  const bad = (): never => {
-    throw Object.assign(new Error('The frontmatter of this page could not be read, so it was not changed.'), { code: 'BAD_FRONTMATTER' });
-  };
-  const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const m = FRONTMATTER.exec(text);
-  if (!m) {
-    if (value === null) return text;
-    const doc = new YAML.Document({});
-    doc.setIn(key.split('.'), value);
-    return `---${eol}${withEol(doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n+$/, ''), eol)}${eol}---${eol}${text}`;
-  }
-  const doc = YAML.parseDocument(m[1] ?? '');
-  if (doc.errors.length > 0) return bad();
-  if (!YAML.isMap(doc.contents)) {
-    if ((m[1] ?? '').trim() === '') doc.contents = doc.createNode({}) as never;
-    else return bad();
-  }
-  const path = spelledAsInDoc(doc, key.split('.'));
-  if (value === null) {
-    // removing what is not there (also `a.b` where there is no `a`) leaves the page as it is
-    let there = false;
-    try {
-      there = doc.hasIn(path);
-    } catch {
-      there = false;
-    }
-    if (!there) return text;
-    doc.deleteIn(path);
-  } else {
-    try {
-      doc.setIn(path, value);
-    } catch {
-      throw Object.assign(new Error(`“${key}” cannot be set: ${path.slice(0, -1).join('.')} holds a value, not properties.`), { code: 'BAD_PROPERTY' });
-    }
-  }
-  const body = withEol(doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\n+$/, ''), eol);
-  return `---${eol}${body ? body + eol : ''}---${eol}${text.slice(m[0].length)}`;
-}
-
-/** YAML is written with \n; a page that uses \r\n keeps \r\n in its header too. */
-const withEol = (yaml: string, eol: string): string => (eol === '\n' ? yaml : yaml.replace(/\r?\n/g, eol));
-
-/**
- * Property names are not case-sensitive in Cave Notes: setting `status` on a page that says `Status: todo` changes that
- * line instead of adding a second `status:` beside it. Each part of the path takes the spelling the page already uses.
- */
-function spelledAsInDoc(doc: YAML.Document, path: string[]): string[] {
-  const out: string[] = [];
-  let node: unknown = doc.contents;
-  for (const part of path) {
-    let name = part;
-    if (YAML.isMap(node) && !node.has(part)) {
-      const hit = node.items.find((it) => YAML.isScalar(it.key) && String(it.key.value).toLowerCase() === part.toLowerCase());
-      if (hit) name = String((hit.key as YAML.Scalar).value);
-    }
-    out.push(name);
-    node = YAML.isMap(node) ? node.get(name, true) : undefined;
-  }
-  return out;
 }
 
 /** The names a page may use for a file in its `files:` block, most readable first. */
@@ -3357,3 +3327,5 @@ export function orderPlugins(list: PluginInfo[]): PluginInfo[] {
   const shipped = list.filter((p) => p.origin === 'default').sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
   return [...own, ...offered, ...shipped];
 }
+
+export { setFrontmatterValue };
