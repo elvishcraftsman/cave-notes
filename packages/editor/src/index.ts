@@ -22,7 +22,7 @@ export { formatMarker, fromAlpha, fromRoman, parseMarker, toAlpha, toRoman } fro
 export { closeFormatMenu, formatMenu, showFormatMenu, misspeltAt, synonymsAt, wordAround, type SpellHost, type SpellTarget, type SynonymTarget, type ThesaurusHost } from './formatMenu';
 export { isViewportSelection, selectAll, selectAllAsHtml, selectAllAsText, isHtmlSelection, type HtmlRenderer } from './selectAll';
 export { yamlTokens, type YamlToken, type YamlTokenClass } from './yamlHighlight';
-export { insertItems, slashCompletionSource, slashExtras } from './slashMenu';
+export { insertItems, slashCompletionSource, slashExtras, startEmbed } from './slashMenu';
 export { lintFrontmatter, lintView, nearestName, type FrontmatterHost, type LintProblem } from './yamlLint';
 export { yamlCompletionSource, yamlContextAt, type YamlCompleteHost } from './yamlComplete';
 export { refreshHints, schemaTip, type SchemaHint } from './yamlHints';

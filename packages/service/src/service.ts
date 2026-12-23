@@ -21,6 +21,7 @@ import { embeddedText, replaceEmbedded } from '@cave-notes/core-md';
 import { parseAutomations } from '@cave-notes/core-automation';
 import { describe as describeOffer, inheritedFor, pendingFor, publishOffer, readConsent, readOffers, writeConsent } from './globals';
 import { DataFiles } from './data-files';
+import { SNIPPETS_DIR, findSnippet, listSnippets, snippetStem, type SnippetInfo } from './snippets';
 import { FRONTMATTER, setFrontmatterValue, spelledAsInDoc, withEol } from './frontmatter';
 import { DataError, isDataFile } from '@cave-notes/core-data';
 import { FormulaRun, recomputeFormulas, valueText } from './formulas';
@@ -75,7 +76,7 @@ export interface ServiceOptions {
 const READ_ONLY_METHODS = new Set([
   'setNoteTypes', 'duplicatePage', 'copyPageIn', 'createPageNumbered', 'setWorkspaceYaml', 'setExportStyles', 'reorderPage', 'setAppearance',
   'writePage', 'createPage', 'promoteVirtual', 'planMove', 'applyPlan', 'undoLast', 'afterDelete', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'editRelation',
-  'setPageTitle', 'importFile', 'saveDataFile', 'importExternal', 'saveEmbed', 'snapshot', 'mergeConflictCopies', 'ensureConfigFolder',
+  'setPageTitle', 'importFile', 'saveDataFile', 'createSnippet', 'importExternal', 'saveEmbed', 'snapshot', 'mergeConflictCopies', 'ensureConfigFolder',
   // replacing across pages writes them; deleting starts here (the app then moves the files to the trash)
   'replaceApply', 'deleteInfo',
 ]);
@@ -198,6 +199,29 @@ export class WorkspaceService implements WorkerApi {
     };
     if (!inside(rootReal, p) || (!o.config && inside(path.join(rootReal, '.cave-notes'), p))) {
       throw Object.assign(new Error(`${rel} leads outside the workspace's pages (through a link), so it is left alone`), { code: 'OUTSIDE' });
+    }
+  }
+
+  /**
+   * A file of the workspace's `.cave-notes` folder (a snippet, a template) must really be there: not reached through a link
+   * that leads out of it.
+   */
+  private async confineConfig(rel: string): Promise<void> {
+    const rootReal = await fs.realpath(this.open.root).catch(() => path.resolve(this.open.root));
+    let p = this.abs(rel);
+    for (;;) {
+      try {
+        p = await fs.realpath(p);
+        break;
+      } catch {
+        const up = path.dirname(p);
+        if (up === p) return;
+        p = up;
+      }
+    }
+    const r = path.relative(path.join(rootReal, '.cave-notes'), p);
+    if (p !== rootReal && (r.startsWith('..') || path.isAbsolute(r))) {
+      throw Object.assign(new Error(`${rel} leads outside the workspace's settings folder (through a link), so it is left alone`), { code: 'OUTSIDE' });
     }
   }
 
@@ -1942,14 +1966,44 @@ export class WorkspaceService implements WorkerApi {
     const o = this.open;
     const here = normalizePagePath(from);
     if (named) {
+      // a snippet first, then a template of that name
+      const s = await findSnippet(o.root, target);
+      if (s) return { abs: this.abs(s.rel), rel: null };
       const t = await findTemplate(o.root, parentPage(here), target, this.appTemplates);
-      if (!t) return { error: `There is no block called “${target}” here.` };
+      if (!t) return { error: `There is no snippet called “${target}”.` };
       return { abs: t.abs ?? this.abs(t.rel), rel: t.abs || t.rel.startsWith('.cave-notes/') ? null : t.rel };
     }
     const r = await this.resolveLink({ syntax: 'wiki', target }, here);
     if (r.kind === 'page' && r.status === 'ok') return { abs: this.abs(r.path), rel: r.path };
     if (r.kind === 'page' && r.status === 'ambiguous') return { error: `“${target}” could mean several pages.` };
     return { error: `There is no page called “${target}”.` };
+  }
+
+  /** The snippets of the workspace (`.cave-notes/snippets/`), by name, each with the start of its text. */
+  async listSnippets(): Promise<SnippetInfo[]> {
+    const o = this.open;
+    if (o.single || o.config) return [];
+    return listSnippets(o.root);
+  }
+
+  /** Make a snippet called `name` holding `text`. Gives the name it got (as its file can carry it). */
+  async createSnippet(name: string, text: string): Promise<{ name: string }> {
+    const o = this.open;
+    if (o.single || o.config) throw Object.assign(new Error('A file opened on its own has no snippets.'), { code: 'NO_WORKSPACE' });
+    const stem = snippetStem(name);
+    if (!stem) throw Object.assign(new Error('Enter a name.'), { code: 'INVALID' });
+    if (await findSnippet(o.root, stem)) throw Object.assign(new Error(`There is a snippet called “${stem}” already.`), { code: 'EXISTS' });
+    const rel = `${SNIPPETS_DIR}/${stem}.md`;
+    await this.confineConfig(rel);
+    await fs.mkdir(this.abs(SNIPPETS_DIR), { recursive: true });
+    const body = text.replace(/\s+$/, '');
+    try {
+      await fs.writeFile(this.abs(rel), body ? `${body}\n` : '', { flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw Object.assign(new Error(`There is a snippet called “${stem}” already.`), { code: 'EXISTS' });
+      throw e;
+    }
+    return { name: stem };
   }
 
   /** The text an embed `![[target#heading]]` placed on page `from` shows (and where it comes from). */
@@ -1986,9 +2040,17 @@ export class WorkspaceService implements WorkerApi {
     }
     try {
       await fs.access(src.abs);
-      await this.confine(path.relative(this.open.root, src.abs).split(path.sep).join('/'));
     } catch {
       return { ok: false, error: 'That file is no longer there.' };
+    }
+    // a snippet or template of the workspace is in its settings folder; one of the app is in the app's own folder
+    const inWs = path.relative(this.open.root, src.abs);
+    if (!inWs.startsWith('..') && !path.isAbsolute(inWs)) {
+      try {
+        await this.confineConfig(inWs.split(path.sep).join('/'));
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
     }
     await fs.writeFile(src.abs, next);
     return { ok: true };

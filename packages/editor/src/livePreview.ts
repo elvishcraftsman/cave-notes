@@ -47,6 +47,26 @@ const NO_ABBREVIATIONS = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'Fron
 
 // ---------------------------------------------------------------- widgets
 
+/** The small “H2” after a heading that is an item of a list: it is drawn about the size of the text, so its level shows. */
+class HeadingTagWidget extends WidgetType {
+  constructor(readonly level: number) {
+    super();
+  }
+  override eq(o: HeadingTagWidget): boolean {
+    return o.level === this.level;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'cm-list-heading-tag';
+    el.textContent = `H${this.level}`;
+    el.setAttribute('aria-label', `heading level ${this.level}`);
+    return el;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
 class BulletWidget extends WidgetType {
   constructor(readonly glyph = '\u2022') {
     super();
@@ -252,9 +272,21 @@ export function computeDecorations(
         // ---- headings
         if (/^ATXHeading[1-6]$/.test(name)) {
           const level = name.slice(-1);
+          const m = node.getChild('HeaderMark');
+          // a heading that is an item of a list (`4. # The sufficiency of Scripture`) stays in line with the list: the size goes
+          // on its text, not on the line (whose indent is in em), and a small tag says what level it is
+          if (node.parent?.name === 'ListItem') {
+            lines(from, to, 'cm-list-heading');
+            const textFrom = m ? Math.min(m.to + 1, to) : from;
+            if (to > textFrom) add(mark(`cm-list-heading-text cm-lh${level}`), textFrom, to);
+            if (m && !activeLine(from)) {
+              hide(m.from, Math.min(m.to + 1, doc.lineAt(m.from).to));
+              add(Decoration.widget({ widget: new HeadingTagWidget(Number(level)), side: 1 }), to);
+            }
+            return;
+          }
           lines(from, to, `cm-heading cm-h${level}`);
           headingText(from, to);
-          const m = node.getChild('HeaderMark');
           if (m && !activeLine(from)) hide(m.from, Math.min(m.to + 1, doc.lineAt(m.from).to));
           return;
         }

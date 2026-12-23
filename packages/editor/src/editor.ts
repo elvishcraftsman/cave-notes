@@ -168,6 +168,8 @@ export interface EditorOptions {
   thesaurus?: ThesaurusHost;
   /** Saved queries offered in the selection menu's "Insert database view" drop-down. */
   savedViews?: () => Array<{ label: string; template: string }>;
+  /** “Make a snippet…” in the right-click menu when text is selected: the app asks for its name and keeps it. */
+  onMakeSnippet?: (view: EditorView) => void;
   /** Hierarchical list styles (see ListConfig); can be changed later with setListOptions. */
   lists?: Partial<ListConfig>;
 }
@@ -200,7 +202,7 @@ function withoutWorkspace(o: EditorOptions): EditorOptions {
   const {
     viewBlock: _viewBlock, embed: _embed, codeRun: _codeRun, onExportTable: _onExportTable, linkStatus: _linkStatus, resolveAsset: _resolveAsset,
     wikilinkCompletions: _wikilinkCompletions, createLinkedPage: _createLinkedPage, schemaAttributes: _schemaAttributes, savedQueryNames: _savedQueryNames,
-    viewProblem: _viewProblem, savedViews: _savedViews, slashItems: _slashItems, onDropFiles: _onDropFiles, onPasteImages: _onPasteImages, onDropPage: _onDropPage, onDropFile: _onDropFile,
+    viewProblem: _viewProblem, savedViews: _savedViews, onMakeSnippet: _onMakeSnippet, slashItems: _slashItems, onDropFiles: _onDropFiles, onPasteImages: _onPasteImages, onDropPage: _onDropPage, onDropFile: _onDropFile,
     onRunAutomation: _onRunAutomation, onPreviewSlide: _onPreviewSlide, onOpenLink: _onOpenLink, onLinkMenu: _onLinkMenu, onFootnoteOrphan: _onFootnoteOrphan, renderHtml: _renderHtml,
     knownNames: _knownNames,
     ...rest
@@ -437,7 +439,7 @@ export class NoteEditor {
           drop: (e, view) => !early && this.dropped(e, view),
         }),
       ),
-      o.formatMenu === false ? [] : formatMenu({ onSelection: o.selectionMenu !== false, ...(o.spell ? { spell: o.spell } : {}), ...(o.thesaurus ? { thesaurus: o.thesaurus } : {}), ...(o.savedViews ? { savedViews: o.savedViews } : {}) }),
+      o.formatMenu === false ? [] : formatMenu({ onSelection: o.selectionMenu !== false, ...(o.spell ? { spell: o.spell } : {}), ...(o.thesaurus ? { thesaurus: o.thesaurus } : {}), ...(o.savedViews ? { savedViews: o.savedViews } : {}), ...(o.onMakeSnippet ? { makeSnippet: o.onMakeSnippet } : {}) }),
       selectAll(o.renderHtml),
       fenceAutoClose(),
       footnotes(o.onFootnoteOrphan),

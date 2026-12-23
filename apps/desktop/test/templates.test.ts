@@ -93,3 +93,26 @@ describe('template names written as links', () => {
     expect(out).toContain('Body');
   });
 });
+
+describe('snippets', () => {
+  it('are made, listed, shown by name before a template of that name, and edited where they are shown', async () => {
+    expect(await svc.listSnippets()).toEqual([]);
+    expect(await svc.createSnippet('  Sign-off: me/you ', 'With thanks,\n\n**The team**\n\n')).toEqual({ name: 'Sign-off me you' });
+    expect(await fs.readFile(path.join(root, '.cave-notes/snippets/Sign-off me you.md'), 'utf8')).toBe('With thanks,\n\n**The team**\n');
+    await expect(svc.createSnippet('sign-off me you', 'x')).rejects.toMatchObject({ code: 'EXISTS' });
+    await expect(svc.createSnippet(' / ', 'x')).rejects.toMatchObject({ code: 'INVALID' });
+    expect(await svc.listSnippets()).toEqual([{ name: 'Sign-off me you', rel: '.cave-notes/snippets/Sign-off me you.md', preview: 'With thanks, **The team**' }]);
+    expect(await svc.resolveEmbed('Other.md', 'sign-off me you', null, true)).toMatchObject({ ok: true, text: 'With thanks,\n\n**The team**' });
+    // a snippet wins over a template of the same name; the template is still found when there is none
+    await svc.createSnippet('Meeting', 'The snippet');
+    expect(await svc.resolveEmbed('Other.md', 'Meeting', null, true)).toMatchObject({ ok: true, text: 'The snippet' });
+    expect(await svc.saveEmbed('Other.md', 'Meeting', null, true, 'Changed')).toEqual({ ok: true });
+    expect(await fs.readFile(path.join(root, '.cave-notes/snippets/Meeting.md'), 'utf8')).toBe('Changed\n');
+    expect(await fs.readFile(path.join(root, '.cave-notes/templates/Meeting.md'), 'utf8')).toBe('# {{title}}\n\nAgenda\n');
+    // a template block can be edited where it is shown too
+    expect(await svc.saveEmbed('Other.md', 'Task', null, true, 'x')).toMatchObject({ ok: false });
+    await fs.rm(path.join(root, '.cave-notes/snippets/Meeting.md'));
+    expect(await svc.saveEmbed('Projects/A.md', 'Meeting', null, true, 'New agenda\n')).toEqual({ ok: true });
+    expect(await fs.readFile(path.join(root, '.cave-notes/templates/Meeting.md'), 'utf8')).toBe('New agenda\n');
+  });
+});

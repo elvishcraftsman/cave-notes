@@ -2,11 +2,11 @@
 order: 8
 ---
 
-# Templates and dynamic blocks
+# Templates, snippets and dynamic blocks
 
 For links, buttons, query links and footnotes see [Links, embeds and footnotes](../writing/linking.md).
 
-Two things share one idea: write something once, use it in many places.
+Three things share one idea: write something once, use it in many places.
 
 ## Dynamic blocks: `![[…]]`
 
@@ -16,12 +16,30 @@ A one-line call that shows content kept somewhere else. It works on a line of it
 |---|---|
 | `![[Page]]` | the whole page, without its properties |
 | `![[Page#Heading]]` | the text under that heading, up to the next heading of the same or a higher level |
-| `![[@name]]` | a template block called *name* (see below) |
-| `![[@name#Heading]]` | only the part of that block under a heading |
+| `![[@name]]` | the [snippet](#snippets) called *name*, or else the template of that name |
+| `![[@name#Heading]]` | only the part of it under a heading |
 
 The call is read-only on the page. **Hover it and click Edit** to change the source: a text box opens, **Save** writes the source (so every page that shows it changes), **Cancel** or Esc leaves it alone. Put the cursor in the call itself to see and change it as text. Calls inside code are left alone. A call that cannot be filled (no such page, no such heading) shows a warning with the reason.
 
 A ` ```view ` block in the text it shows is drawn as a query view, not as code, and `$this` in it (and in `[[?query]]`) is **the page the text is inserted in**, never the page it comes from. Changes you make to such a view's settings last only while it is shown; the source is not touched. In the same way `${this.name}` in the text is a property of the page the text is inserted in (see [Values from properties](../writing/linking.md#values-from-properties-)), so one shared block shows each page's own value.
+
+## Snippets
+
+A snippet is a piece of text you use in many pages: a sign-off, a disclaimer, a list of contacts, a standard paragraph. It is kept once, and every page that shows it shows the same text; change it once and they all change.
+
+**Inserting one.** Type `/` at the start of a line and choose **Snippet**. A window lists the workspace's snippets with the start of each; type to narrow the list.
+
+- **Insert** (Enter) shows the snippet itself: `![[@sign-off]]` is written in the page and drawn as the snippet's text. Hover it and click **Edit** to change the snippet, for every page.
+- **Insert as Copy** (Alt+Enter) puts the snippet's text in the page as it is now, as ordinary text to change on this page only. It no longer follows the snippet.
+- **A Page or Section…** shows a page instead, or the part of it under one heading: it starts `![[` and offers the pages (add `#Heading` after the name for one section).
+
+You can also type `![[@` anywhere: the snippets are offered first, then templates.
+
+**Making one.** Select some text, right-click it and choose **Make a Snippet…**: give it a name, and the text is kept as a snippet and shown where it was. Or choose **New Snippet…** in the Snippet window and write its text there.
+
+**Where they are kept.** Each snippet is one Markdown file in the workspace's settings folder, `.cave-notes/snippets/`, named after the snippet (`sign-off.md`), so they sync with the workspace like everything else in it. You can open the folder with **Open Workspace Config Folder** (see below) to rename, change or delete them; a file you put there yourself is a snippet too. A snippet can hold several parts under headings, each shown on its own with `![[@name#Heading]]`.
+
+A snippet with the same name as a template wins: `![[@name]]` shows the snippet.
 
 ## Templates
 

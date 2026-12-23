@@ -586,6 +586,25 @@ export function showFormatMenu(view: EditorView, x: number, y: number, spelling?
     menu.prepend(block);
   }
 
+  // selected text can become a snippet: kept once, shown where it was (and anywhere else) by its name
+  if (!dock && !opts.selectOnly && makeSnippetHost && !view.state.selection.main.empty) {
+    const host = makeSnippetHost;
+    const block = document.createElement('div');
+    block.className = 'cm-format-lint cm-format-snippet';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cm-format-btn cm-format-lintrow';
+    b.textContent = 'Make a Snippet…';
+    b.title = 'Keep the selected text as a snippet, to show it in other pages too';
+    keepFocus(b);
+    b.addEventListener('click', () => {
+      closeFormatMenu();
+      host(view);
+    });
+    block.append(b);
+    menu.append(block);
+  }
+
   // developer mode (the app sets data-developer-mode on <html>): a last row that opens the developer tools on what was right-clicked
   if (!dock && opts.inspectAt && document.documentElement.dataset.developerMode === 'true') {
     const at = opts.inspectAt;
@@ -745,6 +764,7 @@ export function showFormatMenu(view: EditorView, x: number, y: number, spelling?
 }
 
 let savedViewsHost: (() => Array<{ label: string; template: string }>) | null = null;
+let makeSnippetHost: ((view: EditorView) => void) | null = null;
 
 /** One thing the menu can do, for the slash menu: the same items, by name. */
 export interface FormatItem {
@@ -787,6 +807,8 @@ export interface FormatMenuOptions {
   thesaurus?: ThesaurusHost;
   /** The workspace's saved queries: the drop-down beside "Insert database view" offers a view of each. `template` is the block's text. */
   savedViews?: () => Array<{ label: string; template: string }>;
+  /** “Make a snippet…”, offered when text is selected. */
+  makeSnippet?: (view: EditorView) => void;
 }
 
 /**
@@ -798,6 +820,7 @@ let dockHeight = 0;
 
 export function formatMenu(options: FormatMenuOptions = {}): Extension {
   savedViewsHost = options.savedViews ?? null;
+  makeSnippetHost = options.makeSnippet ?? null;
   /** what the last pointer in the editor was: 'mouse', 'pen' or 'touch' */
   let lastPointer = 'mouse';
   let settle: ReturnType<typeof setTimeout> | undefined;

@@ -34,17 +34,25 @@ describe('template blocks after ![[@', () => {
     expect(check.map((t) => t.label)).toEqual(['@checklist', '@Weekly check']);
     expect(check[1]!.detail).toBe('template, Projects');
   });
+  it('offers the snippets first, and a snippet hides a template of the same name', async () => {
+    const ctl = make({}, {
+      templatesFor: () => Promise.resolve({ templates: [{ name: 'Meeting notes', where: 'workspace' }, { name: 'Sign-off', where: '' }], default: null }),
+      listSnippets: () => Promise.resolve([{ name: 'Sign-off', rel: '.cave-notes/snippets/Sign-off.md', preview: 'With thanks' }, { name: 'Address', rel: '.cave-notes/snippets/Address.md', preview: '' }]),
+    });
+    const all = await ctl.templateSuggestions('');
+    expect(all.map((t) => [t.label, t.detail])).toEqual([['@Address', 'snippet'], ['@Sign-off', 'snippet: With thanks'], ['@Meeting notes', 'template, workspace']]);
+  });
 });
 
 describe('what the app adds to the slash menu', () => {
   it('pictures and starter pages on the desktop', () => {
     const labels = make({}, {}, { ...DESKTOP_CAPABILITIES }).slashMenuItems().map((i) => i.label);
-    expect(labels[0]).toBe('Embed an image');
-    expect(labels.length).toBeGreaterThan(1);
+    expect(labels.slice(0, 2)).toEqual(['Snippet', 'Embed an image']);
+    expect(labels.length).toBeGreaterThan(2);
   });
 
-  it('neither on a phone, which has no file dialog and keeps the menu short', () => {
+  it('only snippets on a phone, which has no file dialog and keeps the menu short', () => {
     const phone = Object.fromEntries(Object.keys(DESKTOP_CAPABILITIES).map((k) => [k, false]));
-    expect(make({}, {}, { ...phone, softKeyboard: true }).slashMenuItems()).toEqual([]);
+    expect(make({}, {}, { ...phone, softKeyboard: true }).slashMenuItems().map((i) => i.label)).toEqual(['Snippet']);
   });
 });

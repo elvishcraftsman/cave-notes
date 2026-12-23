@@ -79,6 +79,7 @@ export type DialogSpec =
   | { kind: 'exported'; path: string }
   | { kind: 'page-icon'; path: string }
   | { kind: 'page-props'; path: string }
+  | { kind: 'snippet'; /** the editor it goes into, and the text it takes the place of (empty: the cursor) */ view: import('@codemirror/view').EditorView; from: number; to: number; /** the text of a new snippet, to begin with */ text: string; /** start with “New snippet” (from selected text) instead of the list */ startNew: boolean }
   | { kind: 'view-rows'; title: string; body?: string; /** a new view: ask for its name too */ name?: true; /** the data file it shows now, by its path from the top of the workspace */ current: string | null; confirm: string; submit: (name: string, rows: import('./views/viewRows').RowsChoice) => Promise<string | null> }
   | { kind: 'csv-import'; job: import('./views/csvImport').CsvImportJob };
 
@@ -6081,6 +6082,7 @@ export class Controller {
    */
   slashMenuItems(): Array<{ label: string; detail: string; run: (view: import('@codemirror/view').EditorView) => void }> {
     return [
+      { label: 'Snippet', detail: 'text kept once, shown in many pages', run: (view: import('@codemirror/view').EditorView) => this.pickSnippet(view) },
       ...(this.caps.systemFileActions ? [{ label: 'Embed an image', detail: 'from a file', run: (view: import('@codemirror/view').EditorView) => void this.embedImages(view) }] : []),
       ...(this.caps.softKeyboard ? [] : this.starterItems()),
     ];
@@ -6124,13 +6126,69 @@ export class Controller {
     void this.loadChildren();
   }
 
-  /** The template blocks `![[@…` offers: the templates of the open page, by name, those starting with (or holding) what is typed first. */
+  /**
+   * What `![[@…` offers: the workspace's snippets, then the templates of the open page (a snippet wins by name), those starting
+   * with (or holding) what is typed first.
+   */
   async templateSuggestions(typed: string): Promise<Array<{ label: string; detail: string }>> {
-    const r = await this.ws.templatesFor(this.current.value?.path ?? null).catch(() => ({ templates: [] as Array<{ name: string; where: string }> }));
+    const [r, found] = await Promise.all([
+      this.ws.templatesFor(this.current.value?.path ?? null).catch(() => ({ templates: [] as Array<{ name: string; where: string }> })),
+      this.ws.listSnippets().catch(() => [] as Array<{ name: string; preview: string }>),
+    ]);
+    const snippets = Array.isArray(found) ? found : [];
     const q = typed.trim().toLowerCase();
-    const hits = r.templates.filter((t) => t.name.toLowerCase().includes(q));
-    hits.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
-    return hits.slice(0, 30).map((t) => ({ label: `@${t.name}`, detail: t.where ? `template, ${t.where}` : 'template' }));
+    const taken = new Set(snippets.map((x) => x.name.toLowerCase()));
+    const all = [
+      ...snippets.map((x) => ({ name: x.name, detail: x.preview ? `snippet: ${x.preview.slice(0, 60)}` : 'snippet', rank: 0 })),
+      ...r.templates.filter((t) => !taken.has(t.name.toLowerCase())).map((t) => ({ name: t.name, detail: t.where ? `template, ${t.where}` : 'template', rank: 1 })),
+    ];
+    const hits = all.filter((t) => t.name.toLowerCase().includes(q));
+    hits.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) || a.rank - b.rank || a.name.localeCompare(b.name));
+    return hits.slice(0, 30).map((t) => ({ label: `@${t.name}`, detail: t.detail }));
+  }
+
+  // ---- snippets: text kept once in `.cave-notes/snippets/`, shown in pages with `![[@name]]`
+
+  /** The `/` menu's Snippet: choose one to insert (or make one) where the cursor is. */
+  pickSnippet(view: import('@codemirror/view').EditorView): void {
+    const sel = view.state.selection.main;
+    this.dialog.value = { kind: 'snippet', view, from: sel.from, to: sel.to, text: view.state.sliceDoc(sel.from, sel.to), startNew: false };
+  }
+
+  /** “Make a Snippet…” on selected text: it is kept as a snippet and shown where it was. */
+  makeSnippetFrom(view: import('@codemirror/view').EditorView): void {
+    const sel = view.state.selection.main;
+    if (sel.empty) return this.pickSnippet(view);
+    this.dialog.value = { kind: 'snippet', view, from: sel.from, to: sel.to, text: view.state.sliceDoc(sel.from, sel.to), startNew: true };
+  }
+
+  /**
+   * Put a snippet in the text in place of `from`–`to`: shown from where it is kept (`![[@name]]`, the default) or, `copy`, its
+   * text as it is now, to change here without changing the snippet. Gives what went wrong, or null.
+   */
+  async putSnippet(view: import('@codemirror/view').EditorView, from: number, to: number, name: string, copy: boolean): Promise<string | null> {
+    let insert = `![[@${name}]]`;
+    if (copy) {
+      const r = await this.ws.resolveEmbed(this.current.value?.path ?? '', name, null, true).catch((e: unknown) => ({ ok: false as const, error: explain(e) }));
+      if (!r.ok) return r.error;
+      insert = r.text;
+    }
+    const end = view.state.doc.length;
+    const a = Math.min(from, end);
+    const b = Math.min(Math.max(to, a), end);
+    view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor: a + insert.length }, scrollIntoView: true, userEvent: 'input' });
+    view.focus();
+    return null;
+  }
+
+  /** Make a snippet and show it in place of `from`–`to`. */
+  async makeSnippet(view: import('@codemirror/view').EditorView, from: number, to: number, name: string, text: string): Promise<string | null> {
+    try {
+      const made = await this.ws.createSnippet(name, text);
+      return await this.putSnippet(view, from, to, made.name, false);
+    } catch (e) {
+      return explain(e);
+    }
   }
 
   starterItems(): Array<{ label: string; detail: string; run: (view: import('@codemirror/view').EditorView) => void }> {

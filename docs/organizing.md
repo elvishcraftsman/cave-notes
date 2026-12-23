@@ -15,6 +15,6 @@ Read them in this order the first time:
 5. [Queries](organizing/queries.md): the text that says which pages a view or a search finds
 6. [Saved queries and relations](organizing/saved-queries.md): named queries, and properties that link pages to each other
 7. [Formulas and expressions](organizing/formulas.md): sums, counts and other values worked out from pages
-8. [Templates and dynamic blocks](organizing/templates.md): starting pages from templates, and text shared between pages
+8. [Templates, snippets and dynamic blocks](organizing/templates.md): starting pages from templates, and text shared between pages
 
 Every reserved property is listed in [Reserved properties](reference/reserved-properties.md).

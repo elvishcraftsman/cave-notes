@@ -11,7 +11,7 @@ export interface OutlineItem {
   line: number;
   /** "list" for a numbered-list item (only when asked for); a heading has no `kind` */
   kind?: 'list';
-  /** the item's number as written ("3."), for a list item */
+  /** the item's number as written ("3."), for a list item, and for a heading that is an item of a list (`4. # Title`) */
   marker?: string;
 }
 
@@ -56,7 +56,9 @@ export function extractOutline(state: EditorState, options: OutlineOptions = {})
       if (ref.name === 'Frontmatter' || ref.name === 'FencedCode' || ref.name === 'CodeBlock') return false;
       if (options.orderedLists && ref.name === 'ListItem' && ref.node.parent?.name === 'OrderedList') {
         const mark = ref.node.getChild('ListMark');
-        if (mark) {
+        // an item that is a heading (`4. # Title`) is listed once, as the heading
+        const isHeadingItem = [1, 2, 3, 4, 5, 6].some((n) => ref.node.getChild(`ATXHeading${n}`));
+        if (mark && !isHeadingItem) {
           let depth = 0;
           for (let p: typeof ref.node | null = ref.node.parent; p; p = p.parent) if (p.name === 'ListItem') depth++;
           const line = doc.lineAt(mark.from);
@@ -85,6 +87,20 @@ export function extractOutline(state: EditorState, options: OutlineOptions = {})
         slug = `${base}-${n}`;
       }
       seen.set(slug, 0);
+      // a heading that is an item of a list sits at the depth of its item, under the heading the list is under; it does not
+      // change where the headings after the list are
+      let depth = 0;
+      let item: typeof ref.node | null = null;
+      for (let p: typeof ref.node | null = ref.node.parent; p; p = p.parent) {
+        if (p.name !== 'ListItem') continue;
+        depth++;
+        item ??= p;
+      }
+      if (item) {
+        const m = item.getChild('ListMark');
+        out.push({ level: headingLevel + depth, text, slug, from: doc.lineAt(ref.from).from, line: doc.lineAt(ref.from).number, ...(m ? { marker: doc.sliceString(m.from, m.to) } : {}) });
+        return false;
+      }
       headingLevel = level;
       out.push({ level, text, slug, from: doc.lineAt(ref.from).from, line: doc.lineAt(ref.from).number });
       return false;

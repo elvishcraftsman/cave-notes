@@ -17,7 +17,7 @@ Cave Notes saves as you type. `Ctrl+S` saves at once, if you want to be sure.
 - **Keys:** `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+Shift+X` strike-through, `Ctrl+.` superscript, `Ctrl+Shift+.` subscript, `Ctrl+K` a link.
 - **The formatting menu:** select some text, or right-click, for a menu of text styles, headings, lists, quotes, links and comments. What is already applied is highlighted, and choosing it again takes it away.
 - **Superscript and subscript** (x² and x₂ in the menu) are written as the HTML tags Markdown allows in text: `E = mc<sup>2</sup>`, `H<sub>2</sub>O`. The page shows them raised and lowered, and exports to Word, OpenDocument, PDF and HTML keep them. Choosing one on text that has the other switches it. For a numbered note at the foot of the page, use a footnote instead (the page icon, `Ctrl+Alt+F`), which numbers itself.
-- **The slash menu:** type `/` at the start of a line for the same choices, plus things to insert: a table, a database view, a link or an embed, a picture, a diagram, a divider, a page break and a slide.
+- **The slash menu:** type `/` at the start of a line for the same choices, plus things to insert: a table, a database view, a link or an embed, a [snippet](../organizing/templates.md#snippets), a picture, a diagram, a divider, a page break and a slide.
 
 ## Lists
 
@@ -26,6 +26,7 @@ Cave Notes saves as you type. `Ctrl+S` saves at once, if you want to be sure.
 - `Backspace` at the start of an item's text takes its marker away but leaves spaces in its place, so the cursor stays where it was: what you write there is a paragraph (or a block, or a list of its own) in the item above. `Backspace` again steps back a level at a time (to the text of the item further out, then its marker) until the line reaches the left edge.
 - Text after a sub-list that is indented to an item's text belongs to that item again, even straight under the sub-list's last line with no blank line between, and lines up with the item's text. So does a code block or other block there.
 - Numbered lists renumber themselves when you add, move or delete items. A list can start at any number.
+- **A heading as an item:** `4. # The sufficiency of Scripture` is an item of the list and a heading at once. It stays in line with the list and only a little larger than the text, set apart by bold type in the accent colour and a small **H1** tag (the `#` shows instead while the cursor is on the line). It is in the outline at the depth of its item, with its number, and can be linked to like any heading (`[[Page#The sufficiency of Scripture]]`). Enter, Tab and the rest work as on any item. Exports draw it the same way: the item's own numbered line, in bold and the headings' colour, and still a heading of the document's outline.
 
 ## Typing helpers
 

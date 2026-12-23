@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { Block, Inline, ListKind } from './doc';
 import { diagramName, fitDiagram, fromBase64 } from './diagrams';
-import { hasHeaderFooter, headerFooterDiffers, hfTokens, PAGE_CM, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
+import { LIST_HEADING_SCALE, hasHeaderFooter, headerFooterDiffers, hfTokens, PAGE_CM, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
 
 const esc = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const pt = (n: number): string => `${n}pt`;
@@ -137,6 +137,11 @@ export async function renderOdt(blocks: Block[], style: StyleSet, opts: { title?
       const para = idx === x.items.length - 1 && it.blocks.length === 1 && depth === 0 ? 'ListLast' : 'ListItem';
       toks.push({ k: 'item', start: idx === 0 && x.ordered && x.start !== 1 ? ` text:start-value="${x.start}"` : '' });
       if (first && first.t === 'para') toks.push({ k: 'x', s: `<text:p text:style-name="${para}">${box}${inl(first.inlines)}</text:p>` });
+      // a heading as the item's text (`4. # Title`): the item's own line, still a heading of the outline (see LIST_HEADING_SCALE)
+      else if (first && first.t === 'heading') {
+        const text = first.id ? `<text:bookmark-start text:name="${first.id}"/>${inl(first.inlines)}<text:bookmark-end text:name="${first.id}"/>` : inl(first.inlines);
+        toks.push({ k: 'x', s: `<text:h text:style-name="${para}" text:outline-level="${first.level}">${box}<text:span text:style-name="LH${first.level}">${text}</text:span></text:h>` });
+      }
       else toks.push({ k: 'x', s: `<text:p text:style-name="ListItem">${box}</text:p>` }, ...(first ? blockToks([first], quote, depth) : []));
       toks.push(...blockToks(rest, quote, depth), { k: 'end' });
     });
@@ -298,6 +303,7 @@ ${par('Rule', 'Body', 'fo:border-bottom="0.75pt solid #999999" fo:margin-bottom=
 <text:notes-configuration text:note-class="footnote" text:citation-style-name="Footnote_20_Symbol" text:citation-body-style-name="Footnote_20_anchor" style:num-format="1" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>
 <text:notes-configuration text:note-class="endnote" text:citation-style-name="Endnote_20_Symbol" text:citation-body-style-name="Endnote_20_anchor" style:num-format="1" text:start-value="0"/>
 <style:style style:name="Dim" style:family="text"><style:text-properties fo:font-style="italic" fo:color="#777777"/></style:style>
+${style.headings.map((t, i) => `<style:style style:name="LH${i + 1}" style:family="text"><style:text-properties style:font-name="${esc(t.font)}" fo:font-size="${pt(b.sizePt * LIST_HEADING_SCALE[i]!)}" fo:font-weight="bold" fo:font-style="${t.italic ? 'italic' : 'normal'}" fo:color="${t.color}"/></style:style>`).join('')}
 ${listStyles.join('')}
 </office:styles>
 <office:automatic-styles>${pageLayout}</office:automatic-styles>

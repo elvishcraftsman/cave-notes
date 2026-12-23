@@ -632,6 +632,10 @@ export interface WorkerApi {
   /** the templates usable for sub-pages of `parent` (null = top level) and the default one */
   /** make `.cave-notes` with its templates folder and any missing settings file (stubs that are only comments); answers its path */
   ensureConfigFolder(): Promise<string>;
+  /** The snippets of the workspace (`.cave-notes/snippets/`): text kept once, shown with `![[@name]]`. */
+  listSnippets(): Promise<Array<{ name: string; rel: string; preview: string }>>;
+  /** Make a snippet; gives the name it got. */
+  createSnippet(name: string, text: string): Promise<{ name: string }>;
   templatesFor(parent: string | null): Promise<{ templates: Array<{ name: string; where: string }>; default: string | null }>;
   /** what `page` would contain if made from the template; nothing is written */
   templateText(page: string, name: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>;
@@ -1260,7 +1264,7 @@ export const MAIN_METHODS = [
 ] as const satisfies ReadonlyArray<keyof MainApi>;
 
 export const WORKER_METHODS = [
-  'openWorkspace', 'closeWorkspace', 'evaluateColumn', 'prioritizePages', 'listChildren', 'listFiles', 'filePath', 'getNoteTypes', 'setNoteTypes', 'applyAppNoteTypes', 'setFirstDay', 'syncFolder', 'duplicatePage', 'pageSource', 'copyPageIn', 'pageNameTaken', 'attributeSources', 'templatesFor', 'ensureConfigFolder', 'templateText', 'resolveEmbed', 'evaluateExpression', 'saveEmbed', 'globalsPending', 'globalsOffer', 'globalsDecide', 'globalsEnable', 'createPageNumbered', 'getWorkspaceYaml', 'setWorkspaceYaml', 'getExportStyles', 'setExportStyles', 'rescan', 'reloadIgnore', 'refreshIndex', 'treeAnchor', 'reorderPage', 'getAppearance', 'setAppearance', 'readPage', 'writePage', 'createPage', 'promoteVirtual',
+  'openWorkspace', 'closeWorkspace', 'evaluateColumn', 'prioritizePages', 'listChildren', 'listFiles', 'filePath', 'getNoteTypes', 'setNoteTypes', 'applyAppNoteTypes', 'setFirstDay', 'syncFolder', 'duplicatePage', 'pageSource', 'copyPageIn', 'pageNameTaken', 'attributeSources', 'listSnippets', 'createSnippet', 'templatesFor', 'ensureConfigFolder', 'templateText', 'resolveEmbed', 'evaluateExpression', 'saveEmbed', 'globalsPending', 'globalsOffer', 'globalsDecide', 'globalsEnable', 'createPageNumbered', 'getWorkspaceYaml', 'setWorkspaceYaml', 'getExportStyles', 'setExportStyles', 'rescan', 'reloadIgnore', 'refreshIndex', 'treeAnchor', 'reorderPage', 'getAppearance', 'setAppearance', 'readPage', 'writePage', 'createPage', 'promoteVirtual',
   'planMove', 'applyPlan', 'undoLast', 'lastMove', 'deleteInfo', 'afterDelete', 'pageInfo', 'links', 'backlinks',
   'resolveLink', 'suggestPages', 'findPagePaths', 'getInheritedExportStyles', 'search', 'replaceFind', 'replaceApply', 'attributeKeys', 'attributeValues', 'queryView', 'queryData', 'listDataFiles', 'setDataCell', 'addDataRecord', 'deleteDataRecord', 'restoreData', 'evaluateData', 'readDataText', 'savedQueries', 'saveQuery', 'setAttribute', 'setFileAttributes', 'moveFile', 'mergeTemplateInto', 'templateAttributes', 'editRelation', 'relationCandidates', 'setPageTitle', 'stats', 'getState', 'setState',
   'absolutePath', 'importFile', 'saveImage', 'saveDataFile', 'fileInPage', 'importExternal', 'setSyncOptions', 'mergeConflictCopies', 'historyList', 'historyRead', 'snapshot', 'historyTexts',

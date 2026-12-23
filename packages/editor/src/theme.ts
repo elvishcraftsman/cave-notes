@@ -43,6 +43,12 @@ export const noteTheme = EditorView.theme({
   '.cm-h4': { fontSize: '1.1em' },
   '.cm-h5': { fontSize: '1em' },
   '.cm-h6': { fontSize: '1em', color: 'var(--dim-fg)' },
+  // a heading that is a list item: marked out by weight, colour and a tag, barely larger, so the list stays one list
+  '.cm-list-heading-text': { fontWeight: '700', color: 'var(--accent-color)', fontFamily: 'var(--heading-font, inherit)' },
+  '.cm-lh1': { fontSize: '1.2em' },
+  '.cm-lh2': { fontSize: '1.12em' },
+  '.cm-lh3': { fontSize: '1.06em' },
+  '.cm-list-heading-tag': { display: 'inline-block', marginLeft: '0.6em', padding: '0 0.35em', fontSize: '0.68em', fontWeight: '600', lineHeight: '1.5', verticalAlign: 'middle', color: 'var(--dim-fg)', border: '1px solid color-mix(in srgb, var(--dim-fg) 45%, transparent)', borderRadius: '4px', textIndent: '0', userSelect: 'none' },
 
   '.cm-strong': { fontWeight: '700' },
   '.cm-em': { fontStyle: 'italic' },
@@ -285,6 +291,7 @@ export const formatMenuCss = `
 .cm-format-group { display: flex; align-items: center; gap: 1px; }
 .cm-format-lint { display: flex; flex-direction: column; align-items: stretch; border-bottom: 1px solid var(--border); margin-bottom: 4px; padding-bottom: 2px; }
 .cm-format-lintrow { justify-content: flex-start; padding: 0 8px; font-size: 13px; width: auto; }
+.cm-format-snippet { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 2px; }
 .cm-format-inspect { align-self: stretch; justify-content: flex-start; margin-top: 2px; border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; padding: 0 8px; font-size: 13px; opacity: .85; }
 .cm-format-divider { align-self: stretch; width: 1px; margin: 4px 4px; background: var(--border); }
 .cm-format-split { display: flex; align-items: center; }

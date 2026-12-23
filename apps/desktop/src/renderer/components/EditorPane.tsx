@@ -321,8 +321,9 @@ export function EditorPane({ ctl }: { ctl: Controller }): JSX.Element {
       onBlur: () => ctl.onEditorBlur(),
       spell: ctl.spellHost,
       thesaurus: ctl.thesaurusHost,
+      onMakeSnippet: (view) => ctl.makeSnippetFrom(view),
       savedViews: () => ctl.saved.value.queries.map((x) => ({ label: x.title ?? x.name, template: savedViewTemplate(x.name) })),
-      // `[[@…` names a template block (`![[@name]]`); anything else, a page
+      // `[[@…` names a snippet or template block (`![[@name]]`); anything else, a page
       wikilinkCompletions: async (q) => (q.startsWith('@') ? ctl.templateSuggestions(q.slice(1)) : (await ctl.suggest(q)).map((s) => ({ label: s.label, detail: stripExt(s.path) }))),
       fixCapitals: ctl.settings.value.fixCapitals,
       createLinkedPage: (name) => void ctl.createLinkedPage(name),

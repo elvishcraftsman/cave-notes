@@ -114,3 +114,12 @@ export function slashCompletionSource() {
     return { from: slash + 1, options, validFor: /^[\w .-]*$/ };
   };
 }
+
+/** Put `![[]]` in place of `from`–`to`, the cursor inside, and offer the pages (to show a page, or a section of one, there). */
+export function startEmbed(view: EditorView, from: number, to: number): void {
+  const end = view.state.doc.length;
+  const a = Math.min(from, end);
+  view.dispatch({ changes: { from: a, to: Math.min(Math.max(to, a), end), insert: '![[]]' }, selection: { anchor: a + 3 }, scrollIntoView: true, userEvent: 'input' });
+  view.focus();
+  startCompletion(view);
+}

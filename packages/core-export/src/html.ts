@@ -3,7 +3,7 @@ import { namedDecls, namedList } from './named';
 import type { Block, Inline, ListKind } from './doc';
 import { collectComments } from './critic';
 import { pagedCss } from './paginate';
-import { PAGE_CM, hasHeaderFooter, hfTokens, type HeaderFooter, type StyleSet } from './styles';
+import { LIST_HEADING_SCALE, PAGE_CM, hasHeaderFooter, hfTokens, type HeaderFooter, type StyleSet } from './styles';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const family = (f: string): string => `'${f.replace(/'/g, '')}', ${/mono|consol|courier/i.test(f) ? 'monospace' : /times|georgia|serif|garamond|palatino/i.test(f) ? 'serif' : 'sans-serif'}`;
@@ -139,6 +139,8 @@ export function styleCss(s: StyleSet, title = ''): string {
   const hs = s.headings
     .map((t, i) => `h${i + 1}{font-family:${family(t.font)};font-size:${t.sizePt}pt;font-weight:${t.bold ? 700 : 400};font-style:${t.italic ? 'italic' : 'normal'};color:${t.color};margin:${t.before}pt 0 ${t.after}pt;line-height:${t.lineHeight};page-break-after:avoid}`)
     .join('\n');
+  // a heading that is the text of a list item stays a line of the list (see LIST_HEADING_SCALE)
+  const listHs = s.headings.map((t, i) => `li>h${i + 1}:first-child{font-size:${+(s.body.sizePt * LIST_HEADING_SCALE[i]!).toFixed(2)}pt;font-weight:700;margin:0 0 ${Math.min(s.body.paragraphAfter, 3)}pt;line-height:${s.body.lineHeight}}`).join('\n');
   return `@page{size:${w}cm ${h}cm;margin:${s.page.marginCm}cm}${pageBoxesCss(s, title)}
 html{background:#fff}
 body{margin:0;font-family:${family(s.body.font)};font-size:${s.body.sizePt}pt;line-height:${s.body.lineHeight};color:${s.body.color};text-align:${s.body.justify ? 'justify' : 'left'}}
@@ -146,6 +148,7 @@ p{margin:0 0 ${s.body.paragraphAfter}pt}
 p.ind{text-indent:${s.body.firstLineIndentCm}cm}
 ${Object.entries(namedList(s)).map(([k, v]) => `.cn-${k}>p{${namedDecls(v)}}`).join('\n')}
 ${hs}
+${listHs}
 a{color:${s.link.color};text-decoration:${s.link.underline ? 'underline' : 'none'}}
 code{font-family:${family(s.code.font)};font-size:${s.code.sizePt}pt}
 pre{margin:0 0 ${s.body.paragraphAfter}pt;padding:6pt 8pt;background:${s.code.background};color:${s.code.color};white-space:pre-wrap;line-height:1.3;page-break-inside:avoid}

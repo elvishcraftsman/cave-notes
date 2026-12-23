@@ -175,7 +175,7 @@ export function Outline({ ctl }: { ctl: Controller }): JSX.Element {
                 <span class="outline-marker">{it.marker}</span> {it.text}
               </span>
             ) : (
-              <span class={`outline-text level-${Math.min(it.level, 4)}`}>{it.text || '(empty heading)'}</span>
+              <span class={`outline-text level-${Math.min(it.level, 4)}`}>{it.marker && <span class="outline-marker">{it.marker}</span>}{it.marker ? ' ' : ''}{it.text || '(empty heading)'}</span>
             )}
           </button>
         </li>

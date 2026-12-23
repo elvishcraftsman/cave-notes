@@ -4,7 +4,7 @@ import {
 } from 'docx';
 import type { Block, Inline, ListKind } from './doc';
 import { diagramName, fitDiagram, fromBase64 } from './diagrams';
-import { PAGE_CM, hasHeaderFooter, headerFooterDiffers, hfTokens, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
+import { LIST_HEADING_SCALE, PAGE_CM, hasHeaderFooter, headerFooterDiffers, hfTokens, resolveNamed, type HeaderFooter, type HeaderFooterText, type NamedStyle, type StyleSet } from './styles';
 
 const twip = (cm: number): number => Math.round((cm / 2.54) * 1440);
 const hex = (c: string): string => c.replace('#', '').toUpperCase();
@@ -202,6 +202,18 @@ export async function renderDocx(blocks: Block[], style: StyleSet, opts: { title
                 alignment: body.justify ? AlignmentType.JUSTIFIED : AlignmentType.LEFT,
                 numbering: { reference: ref, level: Math.min(level, LEVELS - 1) },
                 children: [...(box ? [new TextRun({ text: box })] : []), ...runs(first.inlines)],
+              }));
+            } else if (first && first.t === 'heading') {
+              // a heading as the item's text (`4. # Title`): the item's own numbered line, set apart by weight and colour, and still
+              // a heading for Word's navigation pane and contents
+              const h = style.headings[first.level - 1]!;
+              out.push(new Paragraph({
+                spacing: spacing(lastItem && item.blocks.length === 1 ? body.paragraphAfter : Math.min(body.paragraphAfter, 3)),
+                alignment: AlignmentType.LEFT,
+                keepNext: true,
+                outlineLevel: first.level - 1,
+                numbering: { reference: ref, level: Math.min(level, LEVELS - 1) },
+                children: [...(box ? [new TextRun({ text: box })] : []), ...runs(first.inlines, { size: Math.round(body.sizePt * LIST_HEADING_SCALE[first.level - 1]! * 2), font: h.font, color: hex(h.color), bold: true, italics: h.italic })],
               }));
             } else out.push(new Paragraph({ numbering: { reference: ref, level: Math.min(level, LEVELS - 1) }, children: [new TextRun({ text: box })] }), ...(first ? convert([first], { ...ctx, list: ctx.list, hang: level + 1 }) : []));
             // blocks after the first belong to the item: indented to its text, without a marker of their own

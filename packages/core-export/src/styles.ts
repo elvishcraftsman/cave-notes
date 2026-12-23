@@ -287,3 +287,9 @@ export function cleanStyleSet(raw: unknown, base: StyleSet = BUILTIN_STYLES[0]!)
 
 /** Page size in cm (width, height). */
 export const PAGE_CM: Record<StyleSet['page']['size'], [number, number]> = { A4: [21, 29.7], Letter: [21.59, 27.94], A5: [14.8, 21] };
+
+/**
+ * How much larger than the body a heading is when it is the text of a list item (`4. # Title`), by level: it stays one of the
+ * list's lines, set apart by its weight and colour (as in the editor) rather than by its size.
+ */
+export const LIST_HEADING_SCALE = [1.2, 1.12, 1.06, 1, 1, 1];

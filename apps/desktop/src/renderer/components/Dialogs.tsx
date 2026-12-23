@@ -18,6 +18,7 @@ const ALL_COUNT = ALL_WORKSPACE_ICONS.length;
 import { stripExt } from '../paths';
 import { SHORTCUTS } from '../../shared/shortcuts';
 import { PagePropsDialog } from './PageProps';
+import { SnippetDialog } from './Snippets';
 import { ViewRowsDialog } from '../views/viewRows';
 import { CsvImportDialog } from '../views/csvImport';
 import { OTHER_CREDITS, THESAURUS_CREDITS, WORDNET_NOTICE, type Credit } from '../credits';
@@ -2560,6 +2561,8 @@ export function DialogHost({ ctl }: { ctl: Controller }): JSX.Element | null {
       return <TransferDialog ctl={ctl} d={d} />;
     case 'export-styles':
       return <ExportStylesDialog ctl={ctl} />;
+    case 'snippet':
+      return <SnippetDialog ctl={ctl} d={d} />;
     case 'page-props':
       return <PagePropsDialog key={d.path} ctl={ctl} path={d.path} />;
     case 'page-icon':
