@@ -21,6 +21,10 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
   const rows = tree.rows;
   const selected = tree.selected;
   const ref = useRef<HTMLDivElement>(null);
+  // the rows' own box: the tree has padding above it, so heights are measured from here, not from the tree's edge
+  const rowsRef = useRef<HTMLDivElement>(null);
+  /** How far down the rows the pointer is, in pixels. */
+  const rowY = (e: DragEvent): number => e.clientY - (rowsRef.current ?? ref.current!).getBoundingClientRect().top;
   const dragSrc = useRef<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(600);
@@ -92,7 +96,7 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
     const src = dragSrc.current;
     const el = ref.current;
     if (!src || !el) return null;
-    const y = e.clientY - el.getBoundingClientRect().top + el.scrollTop;
+    const y = rowY(e);
     const i = Math.floor(y / ROW_H);
     const row = rows[i];
     if (!row) {
@@ -102,15 +106,17 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
     const f = (y - i * ROW_H) / ROW_H;
     const zone: DropZone = f < 0.27 ? 'before' : f > 0.73 ? 'after' : 'into';
     const plan = tree.resolveDrop(src, row.path, zone);
-    return plan ? { plan, zone, index: i, end: false } : null;
+    if (plan) return { plan, zone, index: i, end: false };
+    // the edge of a row next to where the page already is would change nothing: the row itself is meant
+    const into = zone === 'into' ? null : tree.resolveDrop(src, row.path, 'into');
+    return into ? { plan: into, zone: 'into', index: i, end: false } : null;
   };
 
   // files from outside the app: dropped on a row they go inside that page, below the rows at the top level
   const [extRow, setExtRow] = useState<number | null>(null);
   const isExternal = (e: DragEvent): boolean => !dragSrc.current && !!e.dataTransfer?.types.includes('Files');
   const extTarget = (e: DragEvent): { index: number; parent: string | null } => {
-    const el = ref.current!;
-    const i = Math.floor((e.clientY - el.getBoundingClientRect().top + el.scrollTop) / ROW_H);
+    const i = Math.floor(rowY(e) / ROW_H);
     const row = rows[i];
     return row ? { index: i, parent: row.path } : { index: -1, parent: null };
   };
@@ -202,7 +208,7 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
           </button>
         </div>
       )}
-      <div class="tree-spacer" style={{ height: `${rows.length * ROW_H}px` }}>
+      <div class="tree-spacer" ref={rowsRef} style={{ height: `${rows.length * ROW_H}px` }}>
         {visible.map((row, k) => {
           const i = start + k;
           const nested = (row as TreeRow & { workspaceRoot?: string }).workspaceRoot;
