@@ -272,7 +272,11 @@ export function openTree(rootDir, options = {}) {
 
   /** Remove a page's folder if it is empty and the page file exists. */
   async function pruneIfEmpty(pagePath) {
-    if ((await status(pagePath)) !== 'page') return;
+    // the parent page may have another extension than the child that left (a canvas under a .md page)
+    const stem = pagePath.slice(0, pagePath.length - extOf(pagePath).length);
+    let hasPage = false;
+    for (const ext of [extOf(pagePath), ...noteExtensions()]) if ((hasPage = (await status(stem + ext)) === 'page')) break;
+    if (!hasPage) return;
     const folder = abs(pageFolder(pagePath));
     try {
       if ((await fs.readdir(folder)).length === 0) await fs.rmdir(folder);

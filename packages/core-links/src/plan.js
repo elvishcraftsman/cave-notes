@@ -47,7 +47,8 @@ export async function planMove({ tree, index, from, newParent = null, newName, r
   const t0 = performance.now();
   const ms = (t) => Math.round(performance.now() - t);
   step(`plan: from=${from} newParent=${newParent ?? '(top level)'}${newName === undefined ? '' : ` newName=${newName}`} reconcile=${reconcile}`);
-  const move = await tree.planMove(from, newParent, newName);
+  // the parent as it was given: its file may have another extension than the page moved under it (a canvas under a .md page)
+  const move = { ...(await tree.planMove(from, newParent, newName)), parent: newParent };
   const withFiles = move.pageMoves.filter((m) => m.exists).length;
   step(`plan: tree check done in ${ms(t0)} ms: ${move.from} -> ${move.to}, ${move.pageMoves.length} entr${move.pageMoves.length === 1 ? 'y' : 'ies'} in the subtree (${withFiles} with a file, ${move.pageMoves.length - withFiles} folder-only)`);
   if (move.pageMoves.length === 0) {
@@ -200,7 +201,7 @@ async function tryPlan({ tree, index, move, step = () => {}, attempt = 1 }) {
     noop: false,
     root,
     createdAt: new Date().toISOString(),
-    move: { from: move.from, to: move.to },
+    move: { from: move.from, to: move.to, parent: move.parent },
     pageMoves: move.pageMoves,
     files,
     warnings,

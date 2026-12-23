@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { configureNotes } from '@cave-notes/core-tree';
-import { applyPlan, planRename } from '../src/index.js';
+import { applyPlan, planMove, planRename, undo } from '../src/index.js';
 import { setup } from './helpers.js';
 
 const board = (file) => `{
@@ -84,4 +84,32 @@ test('links in the properties of a canvas and in its cards are both rewritten, e
   const json = JSON.parse(text.slice(header.length));
   assert.equal(json.nodes[1].file, 'Notes/Concept.md');
   assert.equal(json.nodes[0].text, 'keep [[Concept]] as it is');
+});
+
+test('a canvas moves under a Markdown page that has no sub-pages yet, and back with undo', async (t) => {
+  const { tree, index, w } = await world(t);
+  await w.write('Diagrams.md', '# Diagrams\n');
+  const plan = await planMove({ tree, index, from: 'Board.canvas', newParent: 'Diagrams.md' });
+  assert.equal(plan.move.to, 'Diagrams/Board.canvas');
+  // the plan crosses to the window and back as JSON
+  await applyPlan(JSON.parse(JSON.stringify(plan)), { tree, index });
+  assert.ok(await w.exists('Diagrams/Board.canvas'));
+  assert.ok(!(await w.exists('Board.canvas')));
+  // a plan from before plans said their parent finds it on disk
+  const back = await planMove({ tree, index, from: 'Diagrams/Board.canvas', newParent: null });
+  await applyPlan(back, { tree, index });
+  const again = await planMove({ tree, index, from: 'Board.canvas', newParent: 'Diagrams.md' });
+  delete again.move.parent;
+  await applyPlan(again, { tree, index });
+  assert.ok(await w.exists('Diagrams/Board.canvas'));
+  // undo puts it back at the top, though its folder is gone
+  await undo({ tree, index });
+  assert.ok(await w.exists('Board.canvas'));
+  // and moving it under the page again, then undoing, finds the .md parent of a canvas whose folder was pruned
+  await applyPlan(await planMove({ tree, index, from: 'Board.canvas', newParent: 'Diagrams.md' }), { tree, index });
+  const out = await planMove({ tree, index, from: 'Diagrams/Board.canvas', newParent: null });
+  await applyPlan(out, { tree, index });
+  assert.ok(!(await w.exists('Diagrams')));
+  await undo({ tree, index });
+  assert.ok(await w.exists('Diagrams/Board.canvas'));
 });

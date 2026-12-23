@@ -162,7 +162,7 @@ export interface LinkPlan {
   noop: boolean;
   root: string;
   createdAt: string;
-  move: { from: string; to: string };
+  move: { from: string; to: string; /** the parent page as it was asked for (its file may have another extension than the page moved) */ parent?: string | null };
   pageMoves: Array<{ from: string; to: string; exists: boolean }>;
   files: Array<{ path: string; newPath: string; sourceHash: string; edits: PlanEdit[] }>;
   warnings: Array<{ file: string; line: number | null; message: string }>;

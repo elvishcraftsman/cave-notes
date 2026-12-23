@@ -1,9 +1,26 @@
 import { fs as fsp, path, utf8Bytes, utf8Text } from '@cave-notes/platform';
-import { parentPage, pageName } from '@cave-notes/core-tree';
+import { parentPage, pageName, extOf, noteExtensions } from '@cave-notes/core-tree';
 import { LinksError } from './errors.js';
 import { sha1 } from './plan.js';
 
 const JOURNAL_DIR = ['.cave-notes', 'journal'];
+
+/**
+ * The page above `p`, by the file it really has: `A/B/C.canvas` may be under `A/B.md`. Without one (a folder only), `parentPage`.
+ */
+async function parentOnDisk(fs, abs, p) {
+  const guess = parentPage(p);
+  if (guess === null) return null;
+  const stem = guess.slice(0, -extOf(p).length);
+  for (const ext of [extOf(p), ...noteExtensions(), '.canvas', '.view']) {
+    try {
+      if ((await fs.stat(abs(stem + ext))).isFile()) return stem + ext;
+    } catch {
+      /* not this one */
+    }
+  }
+  return guess;
+}
 
 /** Where journals live: `dir` when the caller keeps them outside the workspace, else `<root>/.cave-notes/journal`. */
 function journalBase(root, dir) {
@@ -126,9 +143,11 @@ export async function applyPlan(plan, { tree, index, keepJournals = 20, journalD
     const st = await fs.stat(abs(f.path));
     originals.push({ f, buf, mode: st.mode & 0o7777 });
   }
+  // a plan made before it said its parent: the parent is found on disk
+  const newParent = 'parent' in plan.move ? plan.move.parent : await parentOnDisk(fs, abs, plan.move.to);
   let current;
   try {
-    current = await tree.planMove(plan.move.from, parentPage(plan.move.to), pageName(plan.move.to));
+    current = await tree.planMove(plan.move.from, newParent, pageName(plan.move.to));
   } catch (cause) {
     step(`apply: step 1 failed: the move is no longer possible: ${cause.code ?? ''} ${cause.message}`);
     throw new LinksError('STALE', `The move is no longer possible: ${cause.message}`, { cause });
@@ -187,7 +206,7 @@ export async function applyPlan(plan, { tree, index, keepJournals = 20, journalD
 
   // 3b. Move the pages.
   try {
-    await tree.movePage(plan.move.from, parentPage(plan.move.to), pageName(plan.move.to));
+    await tree.movePage(plan.move.from, newParent, pageName(plan.move.to));
   } catch (cause) {
     step(`apply: step 3b failed while moving the pages: ${cause.code ?? ''} ${cause.message}${cause.details ? ` ${JSON.stringify(cause.details)}` : ''}; putting ${written.length} edited file(s) back`);
     await restoreEdits();
@@ -256,7 +275,7 @@ export async function undo({ tree, index, id, force = false, journalDir: jdir, f
     throw new LinksError('UNDO_CONFLICT', `${conflicts.length} file(s) changed since the move`, { files: conflicts });
   }
 
-  await tree.movePage(journal.move.to, parentPage(journal.move.from), pageName(journal.move.from));
+  await tree.movePage(journal.move.to, await parentOnDisk(fs, abs, journal.move.from), pageName(journal.move.from));
   const dir = journalDir(root, journal.id, jdir);
   for (const f of restorable) {
     const orig = await fs.readFile(path.join(dir, 'files', `${f.n}.orig`));
