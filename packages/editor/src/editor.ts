@@ -2,6 +2,7 @@ import { autocompletion, type Completion, type CompletionContext, type Completio
 import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { Compartment, type Extension, EditorState, Facet, Prec, type StateEffect, Transaction } from '@codemirror/state';
 import { drawSelection, EditorView, keymap } from '@codemirror/view';
+import { fixedSelection } from './selectionLayer';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
@@ -402,6 +403,7 @@ export class NoteEditor {
       early ? earlyMode.of(true) : [],
       history(),
       drawSelection(),
+      fixedSelection(),
       replaceWrappingMark(o.smartQuotes !== false), // a lone quote or bracket that is selected is replaced, not wrapped
       closeBrackets(),
       // curly pairs are brackets too, so Backspace between them removes both; the rest is the Markdown default
@@ -636,6 +638,7 @@ export class NoteEditor {
       source ? [sourceMode.of(true), markdownSupport(), syntaxHighlighting(sourceHighlight), EditorView.contentAttributes.of({ class: 'cm-plain cm-source' })] : [plainMode.of(true), yamlDocument(), EditorView.contentAttributes.of({ class: 'cm-plain' })],
       history(),
       drawSelection(),
+      fixedSelection(),
       pairOnlyBesideSpace(),
       closeBrackets(),
       this.listCompartment.of(listConfig.of(this.listOptions)),
