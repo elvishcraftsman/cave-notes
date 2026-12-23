@@ -303,7 +303,8 @@ export function TreeView({ ctl }: { ctl: Controller }): JSX.Element {
             </div>
           );
         })}
-        {drop && (
+        {/* a line only where the page goes between rows; dropped into a page, the page's own highlight says so */}
+        {drop && drop.zone !== 'into' && (
           <div
             class="drop-line"
             style={{ top: `${(drop.zone === 'before' ? drop.index : drop.index + 1) * ROW_H - 1}px`, left: `${8 + drop.depth * 18}px` }}
